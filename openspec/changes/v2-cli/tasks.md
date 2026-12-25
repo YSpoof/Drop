@@ -5,7 +5,7 @@ Requires `v2-signaling-server` and `v2-transfer-engine` to be implemented. Group
 ## 1. Configuration and texts
 
 - [ ] 1.1 Add `internal/config/store.go`: directory per operating system (`%LocalAppData%` on Windows), load, defaults, `Update` with read, change, write to a temporary file and rename, unknown fields and the key `desktop` kept, `.bak` for a damaged file, in-memory mode when the directory cannot be written, `deviceId` creation and repair; verify with unit tests in temporary directories for each scenario of "Configuration file", "Safe writes", "Damaged file", "Configuration cannot be written" and "Device identifier"
-- [ ] 1.2 Add device name with the computer's name as default, the order of download folders, transfer totals with delayed writing, and the start count and reminder rule under the key `cli`; verify with unit tests, with an injected clock, for "Device name", "Download folder", "Transfer totals", "Count of starts" and "Reminder due every 25 starts"
+- [ ] 1.2 Add device name with the computer's name as default, the order of download folders, the default download folder in `downloads.go`, transfer totals with delayed writing, and the start count and reminder rule under the key `cli`; verify with unit tests, with an injected clock, for "Device name", "Download folder", "Default download folder" (Linux with temporary home folders and `user-dirs.dirs` files; for Windows `GOOS=windows go vet` here and the check in 6.6), "Transfer totals", "Count of starts" and "Reminder due every 25 starts"
 - [ ] 1.3 Add `internal/config/server.go`: server address from `DROP_WS_URL`, share link, download link per platform, update check against `internal/build.ClientVersion`; verify with table tests for "Signaling server address", "Share link" and "Update notice"
 - [ ] 1.4 Add `internal/text`: `pt.go` with the strings of tasks 1 and 2 (later tasks add theirs), `format.go` for sizes and remaining time, `clean.go` with `Clean` and `CleanBlock`; verify with table tests for formatting, and for "Foreign text is never interpreted" with escape sequences, C1 characters, direction controls, line breaks and tabs
 
@@ -24,13 +24,13 @@ Requires `v2-signaling-server` and `v2-transfer-engine` to be implemented. Group
 - [ ] 3.3 Add the menu, the donation reminder and the code entry; verify with model and view tests for "Menu", "Code entry", "Failed join", "Shown only at the menu", "Reminder content" and "Copying the PIX key"
 - [ ] 3.4 Add `pathinput.go` with completion, `~` and quotes; verify with tests on a temporary folder tree: single match, several matches, wrong case on Linux, missing folder, more than 1,000 entries
 - [ ] 3.5 Add the settings screen; verify with model and view tests for "Settings screen", "Folder field validation" and "Reset totals"
-- [ ] 3.6 Add the waiting screen with copy keys, connection state, code replacement and update notice; verify with tests for "Waiting screen", "Failed first connection", "Server not reachable", "Unsupported client" and "Peer with another version"
+- [ ] 3.6 Add the waiting screen with copy keys, connection state, code replacement and update notice; verify with tests for "Waiting screen", "Failed first connection", "Server not reachable", "Unsupported client", "Peer with another version" and "Session taken over or without a code"
 
 ## 4. Transfer screen
 
 - [ ] 4.1 Add `tree.go`: rows of one level from relative paths, folders first, `..`, descendants, counts; verify with unit tests, including a file and a folder of the same name and 10,000 items
 - [ ] 4.2 Add the offers list with selection, `d`, `r` and search; verify with tests for "Offers as a folder tree", "Selection", "Download and remove offers" and "Search"
-- [ ] 4.3 Add the downloads list with order, speed, remaining time and `x`; verify with tests for "Downloads list", "Progress of a running transfer", "Cancel a download" and "Download in use by another Drop"
+- [ ] 4.3 Add the downloads list with order, speed, remaining time and `x`; verify with tests for "Downloads list", "Progress of a running transfer", "Cancel a download", "Interrupted downloads", "Download no longer offered" and "Download in use by another Drop"
 - [ ] 4.4 Add the sent items list with states, folder counts, `x` and `r`; verify with tests for "Sent items list", "Declined items" and "Remove sent items"
 - [ ] 4.5 Add `e` with the path field; verify with tests for "Add files and folders"
 - [ ] 4.6 Add the text view with wrapping, scrolling and copy of the original; verify with tests for "Received text"
@@ -42,7 +42,7 @@ Requires `v2-signaling-server` and `v2-transfer-engine` to be implemented. Group
 
 - [ ] 5.1 Add `cmd/drop/quick.go`: line writer, events to lines, received texts, update notice, stdout and stderr; verify with the engine double by comparing the complete output for "Quick mode output" and "Quick mode downloads"
 - [ ] 5.2 Add raw keys, the Ctrl+C line, SIGINT and SIGTERM without a terminal; verify "Quick mode keys" with tests that feed bytes to the key reader and that send SIGINT to a run without a terminal
-- [ ] 5.3 Add the end condition and exit codes; verify with tests for each scenario of "Quick mode completion", "Exit codes" and "Reconnection given up", including a declined file and a download in use by another Drop
+- [ ] 5.3 Add the end condition and exit codes; verify with tests for each scenario of "Quick mode completion", "Quick mode and interrupted downloads", "Exit codes" and "Reconnection given up", and for the exit code of every outcome in `design.md` D3
 
 ## 6. Binary and integration
 
@@ -51,7 +51,7 @@ Requires `v2-signaling-server` and `v2-transfer-engine` to be implemented. Group
 - [ ] 6.3 Add `cmd/drop/e2e_test.go`: two quick mode runs against a test signaling server, one with a file (both exit 0, same content), one with a folder (existing files arrive, a file created later arrives, both exit 0 after the sender leaves), one where the receiver leaves early (sender exits 1), and one where a guest without a working link fails first and a second guest then receives the file; verify it passes 20 times in a row with `-race`
 - [ ] 6.4 Document installation, flags, keys, exit codes, `DROP_WS_URL`, the configuration file, and that new files on network drives may be missed in `README.md`, and in the release instructions the step that raises `internal/build.ClientVersion`; verify every command shown runs as written
 - [ ] 6.5 Verify the whole change: `make vet` and `make test` (with `-race`) exit 0 and `openspec validate v2-cli --strict` passes
-- [ ] 6.6 Check by hand in a real terminal on Linux and on Windows: host and join with the interactive screens, download a folder, cancel, add a file, read a text, lose and regain the network, leave to the menu, exit, and stop the program with a forced internal failure; verify "Terminal restored" and "Language" on every screen and note the result in this file
+- [ ] 6.6 Check by hand in a real terminal on Linux and on Windows: host and join with the interactive screens, download a folder, cancel, add a file, read a text, lose and regain the network, leave to the menu, exit, and stop the program with a forced internal failure, and on Windows receive a file with no folder set after moving the Downloads folder; verify "Terminal restored" and "Language" on every screen and note the result in this file
 
 ## Workflow follow-up
 

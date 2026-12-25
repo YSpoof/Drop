@@ -27,7 +27,7 @@ Measured in a spike with pion v4 and Chrome on loopback under load:
 **Non-Goals:**
 
 - Parallel files in one direction, compression, a content hash of the whole file.
-- Keeping modification times, permissions or empty directories.
+- Keeping permissions or empty directories.
 - ICE restart. A new link with a resume point does the same job with fewer states.
 - An application-level ping between peers. ICE already checks the path.
 - User-visible texts. Events carry codes and data; the clients choose the words.
@@ -66,12 +66,15 @@ Measured in a spike with pion v4 and Chrome on loopback under load:
 
 `Engine` lives longer than a link. `Engine.Serve(ctx, link)` runs one link and returns why it ended (`bye`, version mismatch, or lost). One goroutine, the engine loop, owns the items, the pull queue and the open streams. Commands, messages, watcher results and worker results all arrive there. The loop never touches the disk and never waits for the network.
 
-Two workers do the slow work, one per direction:
+Three workers do the slow work:
 
 - The send worker reads the current item, waits for the window and the link, and writes frames. It takes the next pulled item right after the end-of-stream frame.
 - The receive worker takes frames from one queue in the order of arrival, writes them, and moves finished files.
+- The lookup worker checks each offer on the disk, in order: is the file already stored, and how many bytes are held. `offersEnd` passes through it too, so it cannot overtake an offer.
 
-Each open stream has its own `context`, and cancelling it is the only way to stop an item. Each worker result carries the stream number, so a result of a closed stream is recognized and dropped.
+Each open stream has its own `context`, and cancelling it is the only way to stop an item. Each worker result carries the number of the link and the stream. Stream numbers start at 1 again on each link, so the stream alone would not tell a late result of an old link from a new one. A result of a closed stream is dropped, with one exception: the final step.
+
+The final step of an item (time, move to the final name) runs without the `context` and cannot be cancelled. Its success always marks the item as done, whatever happened to the stream or the link in the meantime. An offer of the same item that arrives during the step waits for the result. Otherwise a link lost at this moment would make the receiver pull a file that it has just stored.
 
 The loop counts the bytes in the receive queue over all streams. This bounds the queue at 8 MiB, and the loop always drains `data`. This matters because both channels share one SCTP receive buffer: an engine that stops reading `data` also stops receiving `ctrl`.
 
@@ -91,9 +94,11 @@ Offers are the only control messages that can be numerous without a request from
 
 `ctrl` and `data` have no common order. The receiver assigns the stream number in `pull`, so it knows each stream before its first frame can arrive, and no message has to announce a transfer. The end of a stream is a frame on `data`, so it cannot overtake content. Everything else follows from one rule: a frame whose stream is not open is dropped.
 
-`stop`, `decline`, `ack` and `pull` all travel from the receiver to the sender on one ordered channel, so they need no stream number. `fail` from the sender does: it can cross a `stop` and a new `pull` of the same item. Without the number the receiver would close the new stream, the sender would send into it, and up to 8 MiB would stay unconfirmed forever and block the direction.
+`stop`, `decline`, `ack` and `pull` all travel from the receiver to the sender on one ordered channel, so they need no stream number. `fail` from the sender does: it can cross a `stop` and a new `pull` of the same item. Without the number the receiver would close the new stream and drop its frames, and the sender would wait for an `ack` that never comes.
 
-The window covers all streams of a direction together. The sender goes on without waiting for `ack`, so a window per stream would not limit what the receiver has to hold.
+**Window.** `credit {bytes}` is one growing count per link and direction: the content bytes the receiver has stored or dropped. The sender subtracts it from the bytes it has sent and keeps the difference at 8 MiB or less. Nothing else frees the window. A sender that freed it on its own `fail` or `withdraw` could overrun a slow receiver that has not read this message yet, and the innocent next item would fail with `protocol`. One count also needs no rule for each way a stream can end, because every byte that arrives is stored or dropped in the end.
+
+The sender keeps a list of the byte ranges of its streams, in the order sent, and reads the progress of each item from the count. When the receiver drops frames of a stopped item while frames of an earlier item still wait for the disk, the progress of the earlier item is ahead of the truth by the dropped bytes, at most 8 MiB, until it catches up. This affects the display only: `delivered` depends on `ack`.
 
 Alternatives considered: the sender numbers the streams and announces them with `start`, which needs rules for frames that arrive early and for a late `start`; waiting for `ack` after each item, which costs one round trip per file.
 
@@ -101,7 +106,7 @@ Alternatives considered: the sender numbers the streams and announces them with 
 
 Own items: `offered` → `queued` → `sending` → `sent` → `delivered`. `stop` and a lost link lead back to `offered`. `fail` leads to `failed` and `decline` to `declined`; both keep the item. A `pull` takes a `failed` item to `queued`. When a restarted or new peer connects, every item becomes `offered`.
 
-Received items: `available` → `pulled` → `receiving` → `done`. `stop` leads back to `available`, `fail` to `failed`; neither is pulled again automatically. A lost link leads from `pulled` and `receiving` to `interrupted`. `dismiss` leads to `dismissed`, which hides the item.
+Received items: `available` → `pulled` → `receiving` → `done`. `stop` leads back to `available`, `fail` to `failed`; neither is pulled again automatically. A lost link leads from `pulled` and `receiving` to `interrupted`. `dismiss` leads to `dismissed`, which hides the item. An interrupted item that its sender has not offered again when `offersEnd` arrives is removed. Its partial file stays for 7 days.
 
 There is no timeout for `ack` or `credit`. A slow disk or a save dialog in a browser is not an error, and a dead peer is detected by the link.
 
@@ -117,9 +122,16 @@ There is no timeout for `ack` or `credit`. A slow disk or a save dialog in a bro
 
 The receiver keeps its memory of finished, dismissed and interrupted items per `deviceId` for the life of the engine, so a later return works also after another device was connected in between. "Still held" means for a native client that the stored file exists with the size and time it had when it was stored.
 
-A finished item is matched by content only across a change of `sessionId`. Inside one session a new `id` is a deliberate second offer and is shown.
+A finished item is matched by content in memory only across a change of `sessionId`.
 
-A native client that restarted as a receiver does not remember finished files. It shows them as offers again, and automatic download stores them a second time under a free name.
+A native client that restarted as a receiver has no such memory, so it looks at the disk. Each finished file gets the `mtime` of its offer. An offer for which a file with the same cleaned name, size and time exists counts as held and is answered with `ack`. Two details:
+
+- The first 64 KiB are compared with `head` as well. Archives and build tools write many files with one fixed time, so equal size and time can hide other content. The bytes are read only when size and time already match.
+- The names `name (1).ext`, `name (2).ext` and so on are checked too, as far as they exist. A file that was stored as `photo (1).jpg` would otherwise arrive again as `photo (2).jpg`.
+
+On a file system that stores times less exactly than milliseconds, such as FAT, the comparison fails and the file is stored again under a free name.
+
+`offersEnd` marks the point where a receiver can tell that an interrupted item is gone. A sender that has just started may still be scanning a folder. If it sent `offersEnd` before the scan had ended, the receiver would drop downloads that are about to be offered. So it waits for the scan and for the 1 second in which files settle, but not for files that keep changing.
 
 ### D7. Frame size and buffers
 
@@ -139,18 +151,22 @@ A partial file belongs to one pulled item at a time. A second item with the same
 
 - An item with durable bytes is locked when it is pulled, because its `offset` must stay true. An item without them is locked at its first frame, so 5,000 pulled files do not mean 5,000 open files.
 - After taking the lock, the client checks that the path still leads to the locked file. The other process may have finished and moved it in between.
-- The lock is held until the file has its final name. On Linux a file can be renamed while it is open. On Windows this works because `os.Root` opens files with `FILE_SHARE_DELETE` (read in the source of Go 1.27); task 3.4 tests it.
+- The lock is held until the file has its final name. On Linux a file can be renamed while it is open. On Windows this should work because `os.Root` opens files with `FILE_SHARE_DELETE` (read in the source of Go 1.27). It has not been run there; see the workflow follow-up in tasks.md.
 - On a file system without locks, the client goes on without one.
 
-Clean-up runs at start. It looks only at names that match the key pattern and that it can lock, so a foreign file in the directory survives.
+Clean-up runs at start. The age of a pair is the time of its metadata file, because the data file gets the `mtime` of the offer before the final move. It looks only at names that match the key pattern and that it can lock, so a foreign file in the directory survives.
 
 ### D9. Final name
 
-All access goes through `os.Root` of the download directory, so neither a name nor a symbolic link can lead outside it. A finished item is moved in two steps: create the final name with `O_EXCL`, trying `name (n).ext` while it exists, and then rename the partial file over this empty file. A plain check followed by a rename could replace a file that appears in between.
+All access goes through `os.Root` of the download directory, so neither a name nor a symbolic link can lead outside it. A finished item gets the `mtime` of its offer and is then moved in two steps: create the final name with `O_EXCL`, trying `name (n).ext` while it exists, and then rename the partial file over this empty file. A plain check followed by a rename could replace a file that appears in between.
 
 The first segment of a received name loses a leading dot. If the download directory is the home directory, a peer could otherwise create `.zshenv` or `.config/autostart/x.desktop`. The same rule keeps a peer out of `.drop-partial`. Below the first segment dots stay, so a project folder arrives as it was.
 
-`testdata/names.json` lists names with their cleaned form or `rejected`, so the browser client cleans names identically.
+This protects a home directory only on Linux. On Windows a peer could place a file under `AppData/.../Startup`, where no name begins with a dot. So the default download directory is the Downloads folder of the system and never the current directory, which is often the home directory in a terminal. A directory that the user chose is used as it is. The engine receives a directory; the default is computed in `internal/config`, which the CLI change adds.
+
+The rules for names are implemented in `names.go`. `testdata/names.json` lists names with their cleaned form or `rejected`, so the browser client cleans names identically.
+
+A file name on Linux can hold bytes that are not UTF-8. The sender replaces them with U+FFFD in `name`, because JSON cannot carry them.
 
 ### D10. Folder watching
 
@@ -177,11 +193,13 @@ Signaling stays connected for the whole session, but link and pairing are indepe
 
 In the third row the guest cannot `join`: the server would answer `state`, because it still sees the pair. It must not `leave` either, because the host would read this as the end of the session. A new offer through the existing pairing avoids both. Each negotiation message carries `link`, so messages of an old connection are recognized. The signaling server passes `data` through unchanged.
 
-When a device changes its network, its signaling connection dies without being closed, and a write to it does not fail for a long time. A new offer sent there would be lost. The client therefore sends `ping` as soon as the link is lost and dials again when nothing arrives within 5 seconds. With the host takeover and the guest return of change 1, the server accepts the new connection at once.
+When a device changes its network, its signaling connection dies without being closed, and a write to it does not fail for a long time. A new offer sent there would be lost. The client of change 1 closes a connection on which nothing arrives within 5 seconds after its periodic `ping`. When a link is lost the session does not wait for the next `ping`: it calls `Alive` with a limit of 5 seconds and dials again when that fails. Each dial has a limit of 10 seconds. With the host takeover and the guest return of change 1, the server accepts the new connection at once.
 
-A guest whose joins were refused with `invalid` while the link worked sends one more `join` when the link is lost. The answer `invalid` then ends the session. A host that gets `hostFailed` after it had a code asks again every 15 seconds.
+After a server restart the code of a lost host can belong to a stranger. A guest that had an open link therefore compares the `deviceId` in `paired` and leaves when it is another one. Otherwise it would offer its files to that host.
 
-The host waits 35 seconds for a link, the guest 30, so that the guest reports `unreachable` before the host's `leave` can reach it.
+The host waits 35 seconds for a link, the guest 30, so the guest normally ends first. When the host's `leave` arrives first, the guest reports `unreachable` as well. For the peer of its last open link the host counts from the latest offer, because this guest stays paired and tries several times.
+
+`leave` means that a user ended the session. A guest that ends for another reason only closes its signaling connection. After a reload, the guest is the peer of the host's last open link, so a `leave` after a failed attempt would end the host's session.
 
 ### D12. Engine and session in use
 
@@ -193,7 +211,7 @@ A client creates one `Engine` with its `deviceId`, its download directory, the a
 | remove | Takes an item `ID` or an `AddedID`; a folder is withdrawn and no longer watched |
 | pull, stop, dismiss | Take received item `ID`s |
 | set automatic download | Pulls what is available when it is switched on |
-| end (session) | `bye`, `leave`, `unhost` |
+| end (session) | `bye`, `leave`, and `unhost` on a host |
 
 The event function is called by the engine loop only, one call at a time and in order. The session hands its events to the loop. The function must return quickly.
 
@@ -206,8 +224,8 @@ Events of the engine:
 | `OwnState` | `ID`, `AddedID`, `State`, `Reason` | `State`: `offered`, `queued`, `sending`, `sent`, `delivered`, `declined`, `failed` |
 | `AddedProblem` | `AddedID`, `Path`, `Reason` | `read`: a file cannot be read and is not offered. `watch`: a folder is not watched |
 | `OfferReceived` | `ID`, `Kind`, `Name` (cleaned), `Size`, `Held`, `Text`, `Replaces` | A new offer. `Held`: durable bytes. `Replaces`: `ID` of an interrupted item with the same content, whose row it takes over |
-| `OfferRemoved` | `ID` | Withdrawn, or not offered on the new link |
-| `ReceivedState` | `ID`, `State`, `Reason`, `SavedAs` | `State`: `available`, `pulled`, `receiving`, `interrupted`, `done`, `failed`, `dismissed`. `SavedAs`: relative path of a stored file |
+| `OfferRemoved` | `ID` | Withdrawn, or not offered on the new link. For an interrupted item, sent when `offersEnd` arrives |
+| `ReceivedState` | `ID`, `State`, `Reason`, `SavedAs` | `State`: `available`, `pulled`, `receiving`, `interrupted`, `done`, `failed`, `dismissed`. `SavedAs`: relative path of a stored file. A file that was already in the download directory gets `OfferReceived` and at once `done` |
 | `Progress` | `ID`, `Own`, `Bytes`, `Size` | At most 10 per second and item |
 
 `Reason` is a `fail` reason. An unknown one from the peer is reported as `unknown`.
@@ -235,7 +253,8 @@ Events of the session:
 - [A peer can offer items without limit and fill memory] → Accepted: the user paired with the peer, and names and texts have a size limit.
 - [The Linux limit for watched directories can be reached in very large trees] → `AddedProblem` names the folder that is not watched. Its existing files are still offered.
 - [Network drives may report no changes and may not support locks] → Existing content is sent; new files there may be missed. To be documented with the CLI.
-- [A restarted native receiver with automatic download stores finished files again] → Free names prevent any loss. See D6.
+- [A user who chooses the home directory on Windows as the download directory lets a peer place files in the startup folder] → Accepted: it is an explicit choice. The default is the Downloads folder.
+- [A file that was edited after it was received, with its size and time kept, counts as held] → Needs a time that was set back on purpose.
 
 ## Migration Plan
 

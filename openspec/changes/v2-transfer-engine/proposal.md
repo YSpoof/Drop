@@ -18,11 +18,14 @@ After `v2-signaling-server` two devices can pair, but nothing moves between them
   - The receiver numbers the data streams, and the sender goes from one file to the next without waiting. Many small files no longer cost a round trip each.
   - The end of a file is marked in the data stream itself, so the wait for late data disappears.
   - The receiver can decline an offer, and the sender sees it.
+  - One running count per direction controls the flow, over all files together.
   - Text snippets are items in the same list as files.
   - Resume from the bytes the receiver holds, identified by sender, name, size, time and a hash of the first 64 KiB.
+  - A file that the receiver already has is confirmed without a transfer.
   - Names from a peer are checked and cleaned. An existing file is never overwritten.
 - Native clients (CLI and desktop):
   - Partial files live in `.drop-partial/` inside the download directory. Files that Drop did not create are never deleted. A lock keeps two Drop programs from writing the same partial file.
+  - Without another choice, files are stored in the Downloads folder of the system, not in the current directory. Received files keep their modification time.
   - Sending a folder offers its contents and then watches it. A file is offered only when it has stopped changing, and offered again when it changes later.
 - Not in this change: any user interface, the browser client, the CLI, saved settings.
 

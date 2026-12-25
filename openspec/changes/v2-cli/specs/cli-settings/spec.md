@@ -69,7 +69,7 @@ The name shown to the peer SHALL be `deviceName`, or the computer's name when it
 - **THEN** the peer sees `notebook-ana`
 
 ### Requirement: Download folder
-Received files SHALL be saved in the folder given by `--out`, else in `downloadDir`, else in the current folder. `--out` SHALL apply to this run only and SHALL NOT be saved. A missing folder SHALL be created. When it cannot be created or written, the CLI SHALL say so before it connects.
+Received files SHALL be saved in the folder given by `--out`, else in `downloadDir`, both used as given, else in the default download folder. `--out` SHALL apply to this run only and SHALL NOT be saved. A missing folder SHALL be created. When it cannot be created or written, the CLI SHALL say so before it connects.
 
 #### Scenario: Order
 - **WHEN** `downloadDir` is `/home/ana/Drop` and the user runs `drop --quick --code 4821 --out /tmp/x`
@@ -77,14 +77,29 @@ Received files SHALL be saved in the folder given by `--out`, else in `downloadD
 
 #### Scenario: Nothing set
 - **WHEN** `downloadDir` is empty and `--out` is absent
-- **THEN** files are saved in the current folder and `downloadDir` stays empty
+- **THEN** files are saved in the Downloads folder of the system, whatever the current folder is, and `downloadDir` stays empty
 
 #### Scenario: Folder not writable
 - **WHEN** the user runs quick mode with `--out /root/x` without permission
 - **THEN** the CLI prints an error that names the folder and exits with code 1 without connecting
 
+### Requirement: Default download folder
+With no `--out` and an empty `downloadDir`, received files SHALL be saved in the Downloads folder of the system. On Linux it SHALL be `XDG_DOWNLOAD_DIR` from the environment, else from `user-dirs.dirs` in the configuration directory, else `~/Downloads`. A value that is not an absolute path, or that is the home folder itself, SHALL be skipped. On Windows it SHALL be the known folder Downloads, also when the user moved it.
+
+#### Scenario: Linux in Portuguese
+- **WHEN** `user-dirs.dirs` holds `XDG_DOWNLOAD_DIR="$HOME/Transferências"` and the environment does not set the variable
+- **THEN** files are saved in `Transferências` in the home folder
+
+#### Scenario: Linux without desktop folders
+- **WHEN** neither the variable nor the file exists and `~/Downloads` is missing
+- **THEN** `~/Downloads` is created and files are saved in it
+
+#### Scenario: Moved on Windows
+- **WHEN** the user moved the Downloads folder to `D:\Baixados`
+- **THEN** files are saved in `D:\Baixados`
+
 ### Requirement: Settings screen
-`Configurações` SHALL show `Nome de exibição`, `Pasta para downloads`, the PIX key with a key to copy it, the transfer totals with an option to reset them, and `Salvar`. `Salvar` SHALL store name and folder and return to the menu. Esc SHALL return without storing them. An empty field SHALL say which default applies.
+`Configurações` SHALL show `Nome de exibição`, `Pasta para downloads`, the PIX key with a key to copy it, the transfer totals with an option to reset them, and `Salvar`. `Salvar` SHALL store name and folder and return to the menu. Esc SHALL return without storing them. An empty name field SHALL say that the computer's name is used, and an empty folder field that the Downloads folder is used.
 
 #### Scenario: Save
 - **WHEN** the user changes the name and activates `Salvar`

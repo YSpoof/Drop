@@ -91,6 +91,28 @@ In `Para baixar`, `d` SHALL download and `r` SHALL remove the selected offers, o
 - **WHEN** a download ends and its name was already taken in the download folder
 - **THEN** the row shows the name it was saved as
 
+### Requirement: Interrupted downloads
+A running or waiting download SHALL keep its row in `Downloads` when the connection is lost, and SHALL say that it waits for the sender to come back. It SHALL count as waiting for the order of the list, for `x` and for the confirmation of `q`. It SHALL continue when the peer offers the file again.
+
+#### Scenario: Connection lost
+- **WHEN** the connection is lost at 40% of a download
+- **THEN** its row shows 40% and that it waits for the sender, without a speed or a remaining time
+
+#### Scenario: Sender returns
+- **WHEN** the peer returns and offers the file again
+- **THEN** the same row shows the download as waiting or running, also when the sender was restarted
+
+### Requirement: Download no longer offered
+When the peer withdraws the file of a running, waiting or interrupted download, or returns after a loss without offering it, the row in `Downloads` SHALL stay and show it as failed because the peer no longer offers it. `d` on it SHALL say the same and request nothing. Finished downloads SHALL NOT change.
+
+#### Scenario: Not offered after the return
+- **WHEN** the peer returns after a loss and has removed the interrupted file from its list
+- **THEN** the row shows that the peer no longer offers the file
+
+#### Scenario: Only offered
+- **WHEN** the peer withdraws a file that the user did not download
+- **THEN** it leaves `Para baixar` and no row appears in `Downloads`
+
 ### Requirement: Download in use by another Drop
 When another Drop program on this computer is already receiving the same file into the same download folder, the download SHALL NOT start. Its row in `Downloads` SHALL say that the file is in use by another Drop, and `d` SHALL try it again. Other downloads SHALL continue. Quick mode SHALL print it as a failed download.
 
@@ -171,6 +193,10 @@ In `Envios`, `x` or `r` SHALL take back the row under the cursor, also while it 
 #### Scenario: Folder cannot be watched completely
 - **WHEN** the system refuses to watch a subfolder of an added folder
 - **THEN** its existing files are offered and the status line names the subfolder that is not watched
+
+#### Scenario: File cannot be read
+- **WHEN** a file of an added folder cannot be read
+- **THEN** it is not offered, the status line names it, and the other files are offered
 
 #### Scenario: Path not found
 - **WHEN** the user enters a path that does not exist

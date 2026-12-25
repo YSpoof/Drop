@@ -95,9 +95,11 @@ Alternative considered: bind the reservation to `deviceId`. Rejected: the paired
 
 ### D5. Rate limiter
 
-Map from address key to `{failures in window, block end, block length, last block}`. The key is the IPv4 address or the IPv6 /64 prefix. Entries with no block and no recent failure are removed by the same periodic sweep. Only joins that fail as `invalid` count, so a user behind a shared address is not blocked by other users' successful joins, and a guest that keeps retrying while its host is `away` is not blocked either. A reserved code answers `away` instead of `invalid`: this tells a guesser that the code exists, which is harmless because a reserved code cannot be joined or taken without its token.
+Map from address key to `{failures in window, block end, block length, last block}`. The key is the IPv4 address or the IPv6 /64 prefix. An IPv6 failure also counts against the /48 prefix with a limit of 20: a /48 is what one customer or one free tunnel gets, and it holds 65,536 different /64 prefixes, so the /64 limit alone would not limit such a client at all. Entries with no block and no recent failure are removed by the same periodic sweep. Only joins that fail as `invalid` count, so a user behind a shared address is not blocked by other users' successful joins, and a guest that keeps retrying while its host is `away` is not blocked either. A reserved code answers `away` instead of `invalid`: this tells a guesser that the code exists, which is harmless because a reserved code cannot be joined or taken without its token.
 
 With 5 guesses per minute at most, and far fewer after repeated blocks, finding one specific host's code takes on the order of days per address. The chance of hitting any waiting host grows with the number of hosts online; see Risks.
+
+A message is at most 16 KiB. Negotiation messages are a few KiB, and 64 queued messages then hold at most 1 MiB per connection.
 
 ### D6. Liveness
 

@@ -37,7 +37,7 @@ The first message of a connection SHALL be `hello {v, kind, version, deviceId, n
 - **THEN** the server closes the connection
 
 ### Requirement: Hello field rules
-The server SHALL accept `kind` values `web`, `cli` and `desktop`. `deviceId` SHALL be 1 to 64 characters from `A-Z a-z 0-9 _ -`. The server SHALL remove control characters from `name`, trim it, and cut it to 40 characters; an empty result SHALL become `Drop`. `publicIpv4` SHALL be kept only when it is a public IPv4 address. A second `hello` on the same connection SHALL be ignored.
+The server SHALL accept `kind` values `web`, `cli` and `desktop`. `deviceId` SHALL be 1 to 64 characters from `A-Z a-z 0-9 _ -`. The server SHALL remove control characters and bidirectional formatting characters from `name`, trim it, and cut it to 40 characters; an empty result SHALL become `Drop`. `publicIpv4` SHALL be kept only when it is a public IPv4 address. A second `hello` on the same connection SHALL be ignored.
 
 #### Scenario: Name with control characters
 - **WHEN** a client sends `hello` with a `name` containing an escape character and a line break
@@ -203,6 +203,17 @@ The server SHALL count joins that fail with reason `invalid` per client IP addre
 - **WHEN** two IPv6 addresses of the same /64 prefix send 3 failing joins each within 60 seconds
 - **THEN** the next join from either of them fails with reason `rateLimited`
 
+### Requirement: Join rate limit for IPv6 networks
+For an IPv6 client the server SHALL count each failed join also against the /48 prefix of its address, with a limit of 20 failures within 60 seconds and the same blocking rules. A join SHALL be refused while either the /64 or the /48 of its sender is blocked.
+
+#### Scenario: Guessing from many addresses of one network
+- **WHEN** 20 joins with unknown codes arrive within 60 seconds from 20 different /64 prefixes of one /48
+- **THEN** a join from any address of that /48 fails with reason `rateLimited`
+
+#### Scenario: Another network
+- **WHEN** a /48 is blocked
+- **THEN** a join with a valid code from an address of another /48 succeeds
+
 ### Requirement: Growing blocks for repeated guessing
 Each further block of the same address SHALL last twice as long as its previous block, up to 15 minutes. The block length SHALL return to 60 seconds after 15 minutes without a block.
 
@@ -259,11 +270,15 @@ The server SHALL reply `pong` to each `ping`. The server SHALL close a connectio
 - **THEN** the server closes its connection and reserves its code as for any disconnect
 
 ### Requirement: Resource limits
-The server SHALL close a connection that sends a message larger than 64 KiB, and a connection whose queue of undelivered outgoing messages exceeds 64. The server SHALL refuse a new connection with HTTP status 429 when its client IP address already has 32 open connections.
+The server SHALL close a connection that sends a message larger than 16 KiB. It SHALL close a connection whose queue of undelivered outgoing messages exceeds 64, discarding the queued messages. It SHALL refuse a new connection with HTTP status 429 when its client IP address, grouped as for the join rate limit by /64, already has 32 open connections. Closing a connection SHALL take a bounded time whatever the client does.
 
 #### Scenario: Oversized message
 - **WHEN** a client sends a 100 KiB message
 - **THEN** the server closes that connection
+
+#### Scenario: Client stalls during the close
+- **WHEN** a client that is being closed sends the start of a message and then nothing, keeping its socket open
+- **THEN** the server releases the connection and its place in the per-address count within 10 seconds
 
 #### Scenario: Too many connections
 - **WHEN** an address with 32 open connections requests another

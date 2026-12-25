@@ -29,7 +29,7 @@ Library versions at the time of writing: Bubble Tea v2.4.1, Bubbles v2.2.2, Lip 
 |---|---|
 | `cmd/drop` | `main.go` (start, exit codes), `args.go` (arguments), `quick.go` (quick mode) |
 | `internal/tui` | The interactive screens, see D2 |
-| `internal/config` | `store.go` (configuration file), `server.go` (server address, share link, download link, update check) |
+| `internal/config` | `store.go` (configuration file), `downloads.go` (default download folder), `server.go` (server address, share link, download link, update check) |
 | `internal/text` | `pt.go` (every user-visible string), `format.go` (sizes, remaining time), `clean.go` (peer text made safe to show) |
 | `internal/clipboard` | `Copy(ctx, text)` with one file per operating system |
 
@@ -75,28 +75,46 @@ One `transfer.Engine` and one host or guest session from `internal/rtc` exist pe
 | automatic download on | quick mode, set before the session starts |
 | end | leaving |
 
-The CLI needs these data in events. This list is a requirement on the engine; the authoritative event names are in the design of change 2.
+The event list in the design of change 2 is authoritative. The CLI uses it as follows:
 
-| Event | Data |
+| Event of change 2 | Use in the CLI |
 |---|---|
-| link state | connecting, waiting with code, connected, reconnecting |
-| first link failed | reported to a host that goes on waiting; for a guest it is the outcome `unreachable` |
-| outcome | `ended`, `lost`, `unreachable`, `updateNeeded` with the version of the peer |
-| server | `clientVersion` from `welcome`; unsupported; not reachable; join failure with reason and `retryAfter`; no free code |
-| peer | name, same-network flag, whether it is the earlier peer or a new one |
-| received item | identifier, kind, cleaned relative path, size, or the text; later: withdrawn |
-| own item | identifier, relative path, size, and the added file or folder it belongs to |
-| item state | for own items: offered, waiting, running, delivered, declined, failed; for received items: offered, waiting, running, done, failed, in use by another Drop; with the failure reason, and for a finished download the name it was saved as |
-| progress | bytes done |
-| folder not watched | the folder |
+| `Server` | `ClientVersion` for the update notice; `disconnected` on the waiting screen |
+| `Code` | waiting screen, header, quick mode line |
+| `LinkState` | `connecting`, `connected`, `reconnecting`; `waiting` with a reason brings a host back to waiting with a text for `unreachable`, `updateNeeded` (with `PeerVersion`) or `left` |
+| `SessionEnded` | one text for each outcome, see below |
+| `OwnItem`, `OwnItemRemoved`, `OwnState` | `Envios`, with `AddedID` for the added file or folder |
+| `OfferReceived`, `OfferRemoved`, `ReceivedState` | `Para baixar` and `Downloads`; an offer with `Replaces` takes over the row of the earlier item |
+| `Progress` | rows of running transfers |
+| `AddedProblem` | status line, quick mode line; an unreadable command-line file counts as not delivered |
+
+| State of change 2 | Shown as |
+|---|---|
+| own: `offered`; `queued`; `sending` and `sent`; `delivered`; `declined`; `failed` | waits for the peer; waiting; running; delivered; declined; failed with the reason |
+| received: `available`; `dismissed` | in `Para baixar`; nowhere |
+| received: `pulled`; `receiving`; `interrupted`; `done` | waiting; running; waits for the sender to come back; done |
+| received: `failed` | failed with the reason; with reason `inUse`, in use by another Drop |
+
+`OfferRemoved` for an item in `Para baixar` removes the row. For a download that did not end, the row becomes failed with the CLI's own reason "no longer offered". This covers `interrupted` items that a returned peer did not offer again before its `offersEnd`.
+
+| Outcome | Interactive | Quick mode |
+|---|---|---|
+| `ended` | transfer screen stays open | exit code by the results |
+| `lost` | transfer screen stays open | 1 |
+| `joinFailed`, `unreachable` | code entry with the reason | 1 |
+| `replaced` | transfer screen stays open with the reason when a link was open, menu with the reason otherwise | 1 |
+| `updateNeeded`, `noCode`, `serverUnreachable` | menu with the reason | 1 |
+| `serverUnsupported` | program ends | 1 |
 
 What the CLI relies on:
 
 - A lost link is replaced by a new one inside `internal/rtc`, with the tokens of change 1. The CLI knows one state for all of it, reconnecting, and never sees a token.
-- A host whose first link fails keeps its code and waits for the next join. The `leave` of that guest does not end the host's session.
+- A host never gets the outcomes `unreachable` and `updateNeeded`. It keeps its code and gets `LinkState` `waiting`. A host that was connected before stays on the transfer screen and shows the reason in the status line, so that finished items and texts are not lost.
 - `remove` accepts an added folder: its offers are withdrawn and watching stops.
 - A dismissed offer is reported to the peer with `decline`, and stays hidden when it is offered again after a reconnection.
-- `end` of a host session gives up the code with `unhost`, from the waiting screen and from a running session, after `leave`. Otherwise the server would keep the code reserved for 10 minutes and answer `away` to a late guest.
+- `end` of a host session gives up the code, from the waiting screen and from a running session.
+
+A new engine is created for each session, so a later session starts with empty lists.
 
 ### D4. Events into the model
 
@@ -143,7 +161,9 @@ Quick mode reads the same events and prints lines. It does not start Bubble Tea.
 - stdin is a terminal: `term.MakeRaw`, one goroutine reads bytes, and the previous mode is restored on every way out. A read that holds only byte 3 is Ctrl+C.
 - In raw mode the terminal does not return to column 0 at a line break, so the one line writer ends lines with `\r\n`. Everything quick mode prints goes through it, including received texts.
 - stdin is not a terminal: no raw mode; SIGINT and SIGTERM end the session.
-- The end condition is one function over the counts of command-line files without a result (delivered, declined or failed), running and waiting downloads, and watched folders. It is checked after each batch of events.
+- The end condition is one function over the counts of command-line files without a result (delivered, declined or failed), running, waiting and interrupted downloads, and watched folders. It is checked after each batch of events.
+- When another device takes the place of the peer, the engine offers all items again. An item that returns to `offered` has no result any more, so quick mode delivers every file to the peer it ends with.
+- `interrupted` downloads keep quick mode running while the session is reconnecting. When the session ends they count as failed.
 
 The confirmation is a printed line instead of the v1 full-screen overlay. The overlay was the only reason for quick mode to draw screens.
 
@@ -170,6 +190,13 @@ Location, shared by CLI and desktop app: `Drop/config.json` in `os.UserConfigDir
 - Two processes that update within the same few milliseconds can lose one of the changes. Only counters are at stake, so there is no lock file.
 - Totals are added in memory and written 1 second after the first change and when the session ends, so 10,000 small files do not cause 10,000 writes.
 - When the directory cannot be found or the file cannot be written, the store works in memory for this run.
+
+The default download folder comes from one function in `internal/config`, `downloads.go` with one file per operating system, used by the desktop app too:
+
+- Linux: `XDG_DOWNLOAD_DIR` from the environment, then from `user-dirs.dirs`, then `~/Downloads`. The file holds shell-like lines; only `XDG_DOWNLOAD_DIR="..."` with an absolute path or a leading `$HOME` is read, and nothing is executed. A value equal to the home folder is how a user switches the folder off, so it is skipped.
+- Windows: `windows.KnownFolderPath` with `FOLDERID_Downloads` from `golang.org/x/sys`.
+
+v1 used the current folder. With `drop --host .` that folder was watched and received files at the same time.
 
 The PIX key is the one of v1 (`develop:crates/cli/src/config.rs`) and lives in `internal/text`, because the web app shows it too.
 
@@ -202,7 +229,7 @@ Alternative considered: the clipboard escape sequence of the terminal (OSC 52), 
 
 - [`ClientVersion` is raised by hand, so a release can be published without a notice] → `README.md` names the step in the release instructions.
 - [CLI and desktop on one computer have the same `deviceId` and may share the download folder at the same time] → The engine does not start a download whose partial file another program uses, and reports it; the CLI shows it as in use by another Drop.
-- [A sender is not told that the receiver could not start because of another Drop, so a sender in quick mode keeps waiting] → The wait ends when either side leaves.
+- [A receiver whose other Drop program holds the partial file answers `fail` with reason `inUse`, and a sender in quick mode exits with code 1 although the file may arrive through the other program] → The sender cannot know this. The printed reason names the cause, and the command can be repeated.
 - [Quick mode started in the background of a shell is stopped by the system when it reads the terminal] → As in v1. The usage text names `< /dev/null`.
 - [Bubble Tea v2 releases often] → Versions are pinned in `go.mod`, and all use is inside `internal/tui`.
 

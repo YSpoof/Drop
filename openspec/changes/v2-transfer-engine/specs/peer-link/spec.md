@@ -28,11 +28,18 @@ Peers SHALL negotiate through the signaling message `signal {data}`, where `data
 - **WHEN** a peer receives `data` of type `somethingNew`
 - **THEN** it ignores the message and the negotiation continues
 
-### Requirement: Early candidates
-A peer SHALL keep candidates that arrive before the remote description of the same link and SHALL apply them, in the order received, after that description is set.
+### Requirement: Negotiation order
+A peer SHALL send its description before any candidate of the same `link`. A candidate that it finds earlier SHALL wait until the description was sent.
 
-#### Scenario: Candidate before the answer
-- **WHEN** the guest receives a candidate of the current link before the answer
+#### Scenario: Candidate found at once
+- **WHEN** the guest finds its first candidate before its offer was sent
+- **THEN** the host receives the offer first and the candidate after it
+
+### Requirement: Early candidates
+A peer SHALL apply candidates only after the remote description of the same `link` is set. It SHALL keep candidates that arrive while the description is being applied, and SHALL then apply them in the order received.
+
+#### Scenario: Candidate right after the answer
+- **WHEN** a candidate of the current link arrives while the guest is still applying the answer
 - **THEN** the candidate is applied after the answer and the link opens
 
 ### Requirement: Link identifier
@@ -61,7 +68,7 @@ Each message on `ctrl` SHALL be one text message that holds one JSON object with
 - **THEN** it ignores the message and the link stays open
 
 #### Scenario: Invalid field
-- **WHEN** a peer receives a `credit` whose `received` is a string
+- **WHEN** a peer receives a `credit` whose `bytes` is a string
 - **THEN** it ignores the message
 
 ### Requirement: Control message size
@@ -116,11 +123,15 @@ A guest SHALL give up a link that is not open 30 seconds after its offer. A gues
 - **THEN** its session ends after 30 seconds with outcome `unreachable`
 
 ### Requirement: Host after a failed link
-A host SHALL NOT end its session because a link did not open or its handshake failed. It SHALL report the failure and wait. When a host has no working link 35 seconds after `paired`, it SHALL close the connection, and SHALL send `leave` if the paired device is not the peer of its last open link, so that its code accepts the next join.
+A host SHALL NOT end its session because a link did not open or its handshake failed. It SHALL report the failure and wait. The time limit of the host SHALL be 35 seconds, after which it closes the connection. For the peer of its last open link it SHALL count from the latest offer. For any other device it SHALL count from `paired`, and the host SHALL then also send `leave`, so that its code accepts the next join.
 
 #### Scenario: Guest with a blocked network
 - **WHEN** a guest pairs with a waiting host and the direct connection cannot be established
 - **THEN** the host reports the failure, keeps its code, and another guest can join it
+
+#### Scenario: Several attempts after a loss
+- **WHEN** the guest of a lost link stays paired and its second offer arrives 32 seconds after `paired`
+- **THEN** the host gives this attempt 35 seconds and does not send `leave`
 
 ### Requirement: Lost link
 A link SHALL count as lost when the connection state becomes `failed`, when it stays `disconnected` for more than 5 seconds, or when a channel closes without a `bye`. A peer whose link was open and is lost SHALL close the connection and report that it is reconnecting. There SHALL be no ICE restart.
@@ -138,7 +149,7 @@ A link SHALL count as lost when the connection state becomes `failed`, when it s
 - **THEN** the link counts as lost at once
 
 ### Requirement: New link after a loss
-A guest without a working link SHALL open a new link, with a new `link` identifier, whenever the two devices are paired in signaling: at once after a loss when the pairing still exists, after each `paired`, and after a link that did not open. It SHALL NOT send `leave` or `join` while the pairing exists.
+A guest without a working link SHALL open a new link, with a new `link` identifier, whenever it is paired with its host in signaling: at once after a loss when the pairing still exists, after each `paired`, and after a link that did not open. It SHALL NOT send `leave` or `join` to do so while this pairing exists.
 
 #### Scenario: Signaling still paired
 - **WHEN** a link is lost and neither device lost its signaling connection
@@ -159,6 +170,20 @@ When the pairing ended without `left`, the guest SHALL send `join {code, token}`
 - **WHEN** the guest gets `joinFailed` with reason `invalid` while it has no link
 - **THEN** it stops joining and the session ends with outcome `lost`
 
+### Requirement: Join after a refused code
+A guest that stopped joining after `invalid` while its link worked SHALL send one more `join` when that link is lost.
+
+#### Scenario: Code is still gone
+- **WHEN** the link is lost and the additional `join` is answered with `invalid`
+- **THEN** the session ends with outcome `lost`
+
+### Requirement: Host replaced by a stranger
+After its first open link, a guest that receives `paired` with a `peer.deviceId` other than that of its last open link SHALL send `leave`, SHALL open no link, and SHALL go on as after `joinFailed` with reason `invalid`.
+
+#### Scenario: Code given to another host
+- **WHEN** the server restarted, another host got the same code, and a guest without a link joins again
+- **THEN** the guest sends `leave`, offers nothing to that host, and its session ends with outcome `lost`
+
 ### Requirement: Reconnect time limit
 The guest SHALL stop reconnecting and end the session with outcome `lost` when no new link opened within 10 minutes after the link was lost. A host SHALL have no such limit.
 
@@ -174,7 +199,7 @@ A peer SHALL keep a working link and its transfers when its own signaling connec
 - **THEN** the transfer completes without interruption
 
 ### Requirement: Restoring signaling
-A client that loses its signaling connection during a session SHALL connect again every 5 seconds until it succeeds. The host SHALL then send `host` with its code and token, and the guest SHALL join again. When `paired` for the same device arrives while the link works, both sides SHALL keep the link and the guest SHALL NOT send an offer.
+A client that loses its signaling connection during a session SHALL connect again at once, and 5 seconds after each failed attempt. The host SHALL then send `host` with its code and token, and the guest SHALL join again. When `paired` for the same device arrives while the link works, both sides SHALL keep the link and the guest SHALL NOT send an offer.
 
 #### Scenario: Guest restores the pairing
 - **WHEN** the guest loses and restores its signaling connection while the link works
@@ -188,12 +213,23 @@ A client that loses its signaling connection during a session SHALL connect agai
 - **WHEN** the host sends `host` with its code and token and receives a different code
 - **THEN** it reports the new code and keeps a working link
 
+### Requirement: No free code after a reconnect
+A host that had a code and gets `hostFailed` SHALL keep its session and send `host` again every 15 seconds.
+
+#### Scenario: Code becomes free
+- **WHEN** a host reconnects, gets `hostFailed`, and a code is free 20 seconds later
+- **THEN** the host gets a code within 30 seconds after the first request
+
 ### Requirement: Dead signaling connection
-When a link is lost, a client SHALL send `ping` on its signaling connection. When no message arrives within 5 seconds after a `ping`, it SHALL treat the signaling connection as lost.
+During a session a client SHALL send `ping` every 15 seconds, and SHALL check the connection at once when a link is lost, with `ping` or a WebSocket ping frame. When nothing arrives from the server within 5 seconds after a `ping` or this check, the client SHALL treat the signaling connection as lost. An attempt to connect to the server SHALL fail after 10 seconds.
 
 #### Scenario: Network change
 - **WHEN** a device moves to another network and its link and its signaling connection both stop working without being closed
-- **THEN** it connects to the signaling server again within 10 seconds after the link was lost
+- **THEN** it begins to connect to the signaling server again at most 5 seconds after the link was lost
+
+#### Scenario: Server that does not answer
+- **WHEN** a client connects to an address that never answers
+- **THEN** the attempt fails after 10 seconds
 
 ### Requirement: Other devices during a working link
 A host that receives `paired` for a device with another `deviceId` while its link works SHALL send `leave` and keep the link. A host without a working link SHALL open a link with it.
@@ -228,23 +264,27 @@ When its user ends a session, a client SHALL send `bye {}` on an open link, clos
 - **WHEN** a user ends the session on one device
 - **THEN** the other device reports `ended` and sends no `join`
 
-### Requirement: End of a guest without a first link
-A guest whose session ends before its first link opened SHALL send `leave` when it is paired. A guest that ends its session later without its user, for example after 10 minutes of reconnecting, SHALL close its signaling connection without `leave`, so that the host keeps waiting.
+### Requirement: End of a guest without its user
+A guest whose session ends without its user asking for it SHALL close its signaling connection without `leave`. The host then receives `peerLeft` with reason `disconnected`, keeps its session, and its code accepts the next join.
 
-#### Scenario: Unreachable host
-- **WHEN** the session of a guest ends with outcome `unreachable`
-- **THEN** the guest sends `leave` and the host's code accepts the next join
+#### Scenario: Unreachable after a reload
+- **WHEN** the page of a guest is reloaded, joins again, and its session ends with outcome `unreachable`
+- **THEN** the guest sends no `leave`, the host's session goes on, and its code accepts the next join
 
 ### Requirement: Peer left the pairing
-A guest that receives `peerLeft` with reason `left` SHALL end the session with outcome `ended`. A host SHALL do the same only when the device that left is the peer of its last open link. Otherwise the host SHALL report it and keep waiting on its code. `peerLeft` with reason `disconnected` SHALL NOT end a session.
+A guest that receives `peerLeft` with reason `left` SHALL end the session, with outcome `ended` after its first open link and `unreachable` before it. A host SHALL end its session with outcome `ended` only when the device that left is the peer of its last open link. Otherwise the host SHALL report it and keep waiting on its code. `peerLeft` with reason `disconnected` SHALL NOT end a session.
 
 #### Scenario: Peer leaves while reconnecting
 - **WHEN** a link was open and is lost, and the user of the guest ends the session
 - **THEN** the host receives `peerLeft` with reason `left` and its session ends with outcome `ended`
 
 #### Scenario: Guest cancels before the link opens
-- **WHEN** a guest pairs with a waiting host and leaves before the link opens
+- **WHEN** a guest pairs with a waiting host and its user leaves before the link opens
 - **THEN** the host reports it and keeps waiting with its code
+
+#### Scenario: Host gives up the first link
+- **WHEN** a guest receives `peerLeft` with reason `left` before its first link opened
+- **THEN** its session ends with outcome `unreachable`
 
 ### Requirement: Giving up a code
 Whenever the session of a host ends, except with outcome `replaced`, the host SHALL send `unhost` before it closes the signaling connection. When it is paired it SHALL send `leave` first, because the server ignores `unhost` during a pairing.
@@ -265,7 +305,7 @@ A client that receives `replaced` on its current signaling connection SHALL clos
 - **THEN** the session goes on
 
 ### Requirement: Failed start of a session
-A session SHALL end when its first contact fails: with outcome `serverUnreachable` when the signaling server cannot be reached, `noCode` when a host gets `hostFailed`, and `joinFailed` with the reason and `retryAfter` when the first `join` of a guest fails. A session SHALL end with `serverUnsupported` whenever the server answers `unsupported`.
+A session SHALL end when its first contact fails: with outcome `serverUnreachable` when the signaling server cannot be reached, `noCode` when a host without a code gets `hostFailed`, and `joinFailed` with the reason and `retryAfter` when the first `join` of a guest fails.
 
 #### Scenario: Wrong code
 - **WHEN** a guest joins a code that no host holds
@@ -273,4 +313,11 @@ A session SHALL end when its first contact fails: with outcome `serverUnreachabl
 
 #### Scenario: Server lost later
 - **WHEN** the signaling server goes away while a host waits for a guest
-- **THEN** the session goes on and the host connects again every 5 seconds
+- **THEN** the session goes on and the host keeps trying to connect
+
+### Requirement: Unsupported by the server
+A client that receives `unsupported` SHALL NOT contact the signaling server again. Without a working link its session SHALL end at once with outcome `serverUnsupported`. With a working link the session SHALL go on and end with this outcome when the link is lost.
+
+#### Scenario: Server updated during a transfer
+- **WHEN** the server restarts with another protocol version while a file is being sent, and answers `unsupported` to the reconnecting client
+- **THEN** the transfer completes, and the session ends when the link is lost

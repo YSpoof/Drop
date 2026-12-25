@@ -41,7 +41,7 @@ The CLI SHALL check all arguments before it connects. It SHALL exit with code 1 
 
 #### Scenario: Help
 - **WHEN** the user runs `drop --help`
-- **THEN** stdout lists every flag and the exit code is 0
+- **THEN** stdout lists every flag, says that `--out` replaces the configured folder or the Downloads folder for this run, and the exit code is 0
 
 #### Scenario: Version
 - **WHEN** a CLI built with identifier `3372a14` runs with `--version`
@@ -206,6 +206,10 @@ When the two devices pair but the direct connection cannot be established, a hos
 - **WHEN** `drop --quick --code 4821` pairs and the direct connection fails
 - **THEN** the CLI prints the failure to stderr and exits with code 1
 
+#### Scenario: Host taken by another device
+- **WHEN** `drop --quick --code 4821` pairs and the host turns to another device before the connection was established
+- **THEN** the CLI prints an `erro:` line that says that the connection could not be established and exits with code 1
+
 ### Requirement: Server not reachable
 When the signaling server cannot be reached at the start of a session, interactive mode SHALL return to the menu with the reason, and quick mode SHALL print it and exit with code 1. When the server is lost after a session started, the CLI SHALL keep trying to reach it.
 
@@ -313,6 +317,29 @@ Quick mode started with files and no folder SHALL exit by itself when every file
 - **WHEN** the only file fails because the peer's disk is full
 - **THEN** the CLI prints the reason and exits with code 1
 
+#### Scenario: In use by another Drop at the peer
+- **WHEN** the only file cannot be received because another Drop program of the peer is receiving it
+- **THEN** the CLI prints this reason, counts the file as not delivered and exits with code 1
+
+#### Scenario: File cannot be read
+- **WHEN** the only file from the command line cannot be read when it is to be offered
+- **THEN** the CLI prints the reason and exits with code 1
+
+### Requirement: Quick mode and interrupted downloads
+Quick mode SHALL NOT exit by itself while the session is reconnecting and a download is interrupted. An interrupted download SHALL count as failed when the session ends before it continued, or when the peer returns and no longer offers the file.
+
+#### Scenario: Loss after the own files were delivered
+- **WHEN** `drop --quick --host ./a.txt` delivered its file and the connection is lost at 50% of a download
+- **THEN** the CLI waits for the peer, finishes the download after the peer returned, and exits with code 0
+
+#### Scenario: Peer does not return
+- **WHEN** a guest in quick mode has an interrupted download and the reconnection is given up
+- **THEN** the download is printed as failed and the exit code is 1
+
+#### Scenario: File no longer offered
+- **WHEN** the peer returns without offering the interrupted file and all own files were delivered
+- **THEN** the download is printed as failed and the CLI exits with code 1
+
 ### Requirement: Exit codes
 The exit code SHALL be 0 when the program did what was asked or the user chose to leave, and 1 for every error. Quick mode SHALL exit with code 1 when it ends by itself or by the peer and a file from the command line, given directly or in a folder, was not delivered, or a download failed and was not received later. A declined file SHALL count as not delivered. Every exit with code 1 SHALL print a line that starts with `erro:` to stderr.
 
@@ -351,15 +378,38 @@ When the server answers that the client's protocol version is not supported, the
 - **THEN** the interactive screens close, and the error and the link are printed to the normal terminal
 
 ### Requirement: Peer with another version
-When the peer speaks another version of the peer protocol, the CLI SHALL end the session and say which of the two devices must be updated. When it is this one, the download link SHALL be shown. Interactive mode SHALL show it in the menu. Quick mode SHALL print it to stderr and exit with code 1.
+When the peer speaks another version of the peer protocol, the CLI SHALL say which of the two devices must be updated, with the download link when it is this one. A host SHALL then return to waiting with the same code. A guest SHALL end the session: interactive mode SHALL show the text in the menu, and quick mode SHALL print it to stderr and exit with code 1.
 
-#### Scenario: Newer peer
-- **WHEN** the peer reports a higher version than the CLI speaks
-- **THEN** the text says that this device must be updated and shows the download link for its platform
+#### Scenario: Guest is older
+- **WHEN** `drop --quick --code 4821` connects to a host that reports a higher version
+- **THEN** the CLI prints an `erro:` line that says that this device must be updated, with the download link for its platform, and exits with code 1
 
-#### Scenario: Older peer
-- **WHEN** the peer reports a lower version
-- **THEN** the text says that the other device must be updated
+#### Scenario: Host meets an older guest
+- **WHEN** a guest with a lower version joins `drop --quick --host ./a.txt`
+- **THEN** the CLI prints that the other device must be updated and keeps waiting with the same code
+
+#### Scenario: Host is older
+- **WHEN** a guest with a higher version joins a host in interactive mode
+- **THEN** the waiting screen says that this device must be updated, shows the download link, and still shows the same code
+
+### Requirement: Session taken over or without a code
+When another copy of this client took its place on the server, and when the server has no free code for a host, the session SHALL end with a text of its own for each case. Interactive mode SHALL return to the menu and show the text there; when a peer was connected before, it SHALL keep the transfer screen open with the text in the status line. Quick mode SHALL print an `erro:` line and exit with code 1. The CLI SHALL NOT connect again by itself.
+
+#### Scenario: Another copy took over
+- **WHEN** the server reports to a CLI in quick mode that another copy took its place
+- **THEN** the CLI prints an `erro:` line that says so and exits with code 1
+
+#### Scenario: Taken over after a connection
+- **WHEN** another copy takes the place of an interactive CLI that received a text
+- **THEN** the transfer screen stays open with the reason in the status line, the text can still be copied, and `q` returns to the menu
+
+#### Scenario: Taken over before a connection
+- **WHEN** another copy takes the place of an interactive CLI that was never connected to a peer
+- **THEN** the menu is shown with the reason
+
+#### Scenario: No free code
+- **WHEN** the user picks `Gerar um código` and the server has no free code
+- **THEN** the menu is shown with a text that says that no code is free now
 
 ### Requirement: Foreign text is never interpreted
 Names, paths and texts from the peer, and file names of this computer, SHALL be shown without any effect on the terminal. Control characters, and characters that change the writing direction, SHALL be left out. Only line breaks and tabs of a received text SHALL be kept as layout.

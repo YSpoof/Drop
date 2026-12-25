@@ -23,6 +23,7 @@ Drop v2 needs its command-line client: the signaling server (change 1) and the t
 - **BREAKING**: settings move from `~/.dropConfig` to `Drop/config.json` in the configuration directory of the operating system, shared with the desktop app. The v1 file is not read.
 - The donation reminder counts only interactive starts of the CLI. v1 also counted quick mode.
 - An item the peer declined is shown as declined, and quick mode does not wait for it.
+- **BREAKING**: without `--out` and without a configured folder, received files go into the Downloads folder of the system. v1 used the current folder.
 - User-visible text says "código" everywhere. v1 mixed "PIN" and "código".
 
 ## Capabilities
@@ -42,7 +43,7 @@ None. v2 starts with no specs.
 
 - New code: `cmd/drop`, `internal/tui`, `internal/config`, `internal/text`. The last two are used by the desktop app later; `internal/text` also by the web app.
 - Depends on `v2-signaling-server` and `v2-transfer-engine`. The CLI holds no protocol logic. `design.md` lists what it needs from the engine.
-- Dependencies: `charm.land/bubbletea/v2`, `charm.land/bubbles/v2`, `charm.land/lipgloss/v2`, `golang.org/x/term`.
+- Dependencies: `charm.land/bubbletea/v2`, `charm.land/bubbles/v2`, `charm.land/lipgloss/v2`, `golang.org/x/term`, `golang.org/x/sys`.
 - `Makefile` gains `build-cli`.
 - The web change serves the two binaries under `/downloads/` and accepts the new share link.
 - Not in this change: sending text, remembered devices, a language other than pt-BR, macOS.

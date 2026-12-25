@@ -7,7 +7,7 @@ Moves files and text snippets between two linked devices. Defines the messages a
 ## ADDED Requirements
 
 ### Requirement: File offers
-A sender SHALL announce each file with `offer {id, kind: "file", name, size, mtime, head}`. `name` SHALL be a relative path with `/` separators, 1 to 1,024 bytes long. `size` SHALL be the length in bytes. `mtime` SHALL be the modification time in whole milliseconds since 1970-01-01 UTC. `head` SHALL be the lowercase hexadecimal SHA-256 of the first min(`size`, 65,536) bytes. `size` and `mtime` SHALL fit in 53 bits.
+A sender SHALL announce each file with `offer {id, kind: "file", name, size, mtime, head}`. `name` SHALL be a relative path in valid UTF-8 with `/` separators, 1 to 1,024 bytes long. `size` SHALL be the length in bytes. `mtime` SHALL be the modification time in whole milliseconds since 1970-01-01 UTC. `head` SHALL be the lowercase hexadecimal SHA-256 of the first min(`size`, 65,536) bytes. `size` and `mtime` SHALL fit in 53 bits.
 
 #### Scenario: Single file
 - **WHEN** a user adds `/tmp/report.pdf` of 100,000 bytes
@@ -121,15 +121,15 @@ Each message on `data` SHALL be the stream number as a 4-byte big-endian unsigne
 - **THEN** the sender sends one end-of-stream frame, and the receiver replies `ack`
 
 ### Requirement: Frames of closed streams
-A receiver SHALL drop every frame whose stream is not open. Dropped frames SHALL NOT be stored, counted or confirmed.
+A receiver SHALL drop every frame whose stream is not open. The content of a dropped frame SHALL NOT be stored, and SHALL count in `credit`.
 
 #### Scenario: Late frames of a stopped item
 - **WHEN** the receiver stopped the item of stream 3 and frames of stream 3 arrive before those of stream 4
 - **THEN** they are dropped and the file of stream 4 contains only its own bytes
 
 #### Scenario: Unknown stream
-- **WHEN** a frame arrives for a stream number the receiver never used
-- **THEN** it is dropped
+- **WHEN** a frame with 1,000 content bytes arrives for a stream number the receiver never used
+- **THEN** it is dropped and the next `credit` includes the 1,000 bytes
 
 ### Requirement: Frame size
 A frame, including its 4-byte header, SHALL be at most the maximum message size of the other peer's connection and at most 262,144 bytes. When the other peer states no maximum, the limit SHALL be 65,536 bytes. When it states that it has no limit, the limit SHALL be 262,144 bytes. A receiver SHALL accept frames of any size up to 262,144 bytes and SHALL NOT expect equal sizes.
@@ -143,41 +143,52 @@ A frame, including its 4-byte header, SHALL be at most the maximum message size 
 - **THEN** no frame is larger than 65,536 bytes
 
 ### Requirement: Send window
-The sender SHALL have at most 8,388,608 content bytes (8 MiB) sent and not confirmed, over all streams of its direction together. A `credit` SHALL confirm the bytes of its stream up to `received`, and an `ack` all bytes of its item. Bytes of a stream that ended in another way SHALL no longer count.
+The sender SHALL keep the content bytes it has sent on a link minus the last `credit` at or below 8,388,608 (8 MiB), over all streams together. Only a `credit` SHALL free the window: `ack`, `stop`, `fail`, `withdraw` and the end of a stream SHALL NOT. The sender SHALL ignore a `credit` that is lower than an earlier one or above the bytes it has sent.
 
 #### Scenario: Slow receiver
 - **WHEN** a receiver stores bytes slower than the network delivers them
-- **THEN** the sender pauses with at most 8 MiB unconfirmed and the receiver holds at most 8 MiB in memory
+- **THEN** the sender pauses 8 MiB ahead of the last `credit` and the receiver holds at most 8 MiB in memory
 
 #### Scenario: Several files in the window
 - **WHEN** a receiver that stores nothing yet pulled ten files of 2 MiB
 - **THEN** the sender pauses after 8 MiB in total
 
-#### Scenario: Stop frees the window
+#### Scenario: Stop with a full window
 - **WHEN** the window is full with bytes of one item and the receiver stops that item
-- **THEN** the sender goes on with the next pulled item
+- **THEN** the receiver drops these bytes, sends a `credit` that includes them, and the sender goes on with the next pulled item
 
-### Requirement: Window errors
-The sender SHALL ignore a `credit` for a stream it is not sending or waiting to have confirmed, one that is lower than an earlier one of the stream, and one above the bytes it has sent. When a frame would make a receiver hold more than 8 MiB of content that is not stored yet, the receiver SHALL end that item with `fail` and reason `protocol`.
+#### Scenario: Sender ends an item with a full window
+- **WHEN** the window is full and the sender sends `fail` or `withdraw` for the item it was sending
+- **THEN** it sends no frame of the next item before a `credit` arrives
 
-#### Scenario: Old credit
-- **WHEN** a `credit` arrives for a stream that was stopped
-- **THEN** the sender ignores it
+### Requirement: Window overrun
+When a frame would make a receiver hold more than 8 MiB of content that it has neither stored nor dropped, the receiver SHALL drop the frame and end its item with `fail` and reason `protocol`.
 
 #### Scenario: Sender ignores the window
 - **WHEN** a peer sends 20 MiB while the receiver can store nothing
 - **THEN** the receiver sends `fail` with reason `protocol` and holds at most 8 MiB
 
 ### Requirement: Credit
-The receiver SHALL confirm stored bytes with `credit {stream, received}`, where `received` is the absolute number of bytes of the item it has stored, including the start offset. It SHALL send a `credit` each time 1 MiB more has been stored since the last one, and when the last byte is stored. Bytes that arrived and are not stored yet SHALL NOT be counted.
+`credit {bytes}` SHALL tell how many content bytes the receiver has disposed of since the link opened, over all streams: stored, or dropped. Frame headers SHALL NOT count. Each `credit` SHALL be higher than the one before. The receiver SHALL send one at the latest when it has disposed of 1 MiB more since the last one, and whenever it has disposed of everything it received. Each direction and each link SHALL have its own count, starting at 0.
 
 #### Scenario: Resumed item
-- **WHEN** an item starts at `offset` 5,000,000 and 1,048,576 more bytes are stored
-- **THEN** the receiver sends `credit` with `received` 6048576
+- **WHEN** the first item of a link starts at `offset` 5,000,000 and 1,048,576 bytes of it are stored
+- **THEN** the receiver sends `credit` with `bytes` 1048576
 
-#### Scenario: Progress on the sender
-- **WHEN** a sender has sent 6 MiB of an item and received a `credit` for 4 MiB
-- **THEN** it reports 4 MiB as transferred
+#### Scenario: Two items
+- **WHEN** a receiver has stored an item of 300 bytes and dropped 200 bytes of a stopped one, and nothing else arrived
+- **THEN** its last `credit` carries `bytes` 500
+
+#### Scenario: Bytes not stored yet
+- **WHEN** 4 MiB arrived and 1 MiB of them is stored
+- **THEN** no `credit` is above 1 MiB
+
+### Requirement: Progress of a sent item
+The sender SHALL derive the progress of each item from `credit`, because it knows which part of the bytes it sent belongs to which item. The progress of a resumed item SHALL include its `offset`. It SHALL be used for display only.
+
+#### Scenario: Second item of a link
+- **WHEN** a sender sent an item of 3 MiB and then 2 MiB of a second item, and receives `credit` with 4 MiB
+- **THEN** it reports 3 MiB for the first item and 1 MiB for the second
 
 ### Requirement: Completion
 When the end-of-stream frame arrives and the stored bytes equal `size`, the receiver SHALL finish storing the item and then send `ack {id}`. When fewer bytes are stored it SHALL send `fail` with reason `size`. The sender SHALL report an item as delivered only after `ack`. There SHALL be no time limit for `ack` or `credit`.
@@ -189,6 +200,17 @@ When the end-of-stream frame arrives and the stored bytes equal `size`, the rece
 #### Scenario: Missing bytes
 - **WHEN** the end-of-stream frame arrives after 900 of 1,000 bytes
 - **THEN** the receiver sends `fail` with reason `size` and does not store the item as finished
+
+### Requirement: Finishing an item
+Once the last step of storing an item has begun, a stop, a dismissal, a `withdraw` or the loss of the link SHALL NOT cancel it. When it succeeds, the receiver SHALL treat the item as finished, and SHALL send `ack` on the link on which the item was received if that link is still open. An offer of the same item that arrives during this step SHALL be answered after its result.
+
+#### Scenario: Link lost during the final move
+- **WHEN** the link is lost while a file is moved to its final name, and the peer returns and offers the item before the move has ended
+- **THEN** the receiver replies `ack` after the move, sends no `pull`, and the file exists only once
+
+#### Scenario: Final step fails after a reconnect
+- **WHEN** the final step fails and the item was offered again in the meantime
+- **THEN** the receiver sends `fail` with reason `write` and no `stream`
 
 ### Requirement: Size limit of a received item
 A receiver SHALL never store more than `size` bytes for an item. When a frame would exceed `size`, the receiver SHALL store nothing of that frame, discard what it holds of the item, and send `fail` with reason `size`.
@@ -238,7 +260,7 @@ Either side SHALL report an error of one item with `fail {id, reason, stream?}`.
 - **THEN** it sends `fail` with reason `space` and the user can pull the item again later
 
 ### Requirement: Stream of a failure
-`fail` SHALL carry the `stream` of the pull it belongs to, and SHALL omit it only when a receiver reports an item that has no open stream (reasons `name` and `inUse`). A receiver SHALL ignore a `fail` whose `stream` is not open.
+`fail` SHALL carry the `stream` of the pull it belongs to. Only a receiver SHALL omit it, and only for an item that has no open stream, for example with reason `name` or `inUse`. A receiver SHALL ignore a `fail` whose `stream` is not open.
 
 #### Scenario: Failure of an earlier pull
 - **WHEN** a receiver stops an item on stream 3, pulls it again on stream 5, and then receives `fail` with `stream` 3
@@ -284,6 +306,17 @@ After the handshake on a link with any other peer, a sender SHALL offer every it
 - **WHEN** another device connects after the first peer declined a file
 - **THEN** the sender offers that file to it
 
+### Requirement: End of the first offers
+On each new link, each side SHALL send `offersEnd {}` once, after the offers of the items it has when the link opens, also when it has none. A native client SHALL count the files of folders that were added before the link opened, and SHALL first finish the scan of these folders. It SHALL NOT wait for files that are still changing. Items offered later SHALL follow without another `offersEnd`.
+
+#### Scenario: Nothing to offer
+- **WHEN** a link opens and a side has no items
+- **THEN** it sends `offersEnd` after the handshake
+
+#### Scenario: Restarted sender with a folder
+- **WHEN** a sender restarts, adds a folder of 10,000 files, and the link opens before the scan has ended
+- **THEN** it sends `offersEnd` after the offers of these files
+
 ### Requirement: Available offers
 A receiver SHALL treat only offers received on the current link as available. When a new link opens, it SHALL remove the earlier offers that were not pulled from its list before it shows new ones.
 
@@ -306,10 +339,17 @@ When a peer with the same `deviceId` offers an item whose transfer was interrupt
 - **WHEN** the user stops an interrupted item while there is no link
 - **THEN** the item is not pulled when the peer returns
 
-### Requirement: Receiver without its earlier state
-A receiver that lost its state SHALL treat every offer as new. It SHALL still use bytes it holds durably for the same content as `offset` when the item is pulled, by the user or by automatic download.
+### Requirement: Interrupted items that are gone
+When `offersEnd` arrives, a receiver SHALL remove the interrupted items of this sender that were not offered on the link, and SHALL report them as no longer offered.
 
-#### Scenario: Receiver reloaded
+#### Scenario: File deleted while offline
+- **WHEN** a download is interrupted, the sender removes the file while there is no link, and the peer returns
+- **THEN** the item leaves the receiver's list when `offersEnd` arrives
+
+### Requirement: Receiver without its earlier state
+A receiver that lost its state SHALL treat every offer as new, except one it can tell from its storage to hold completely. It SHALL still use bytes it holds durably for the same content as `offset` when the item is pulled, by the user or by automatic download.
+
+#### Scenario: Receiver restarted
 - **WHEN** a receiver restarts during a download with automatic download off, and the sender offers the file again
 - **THEN** the file is shown as an offer, and when the user pulls it, the pull carries the bytes held durably as `offset`
 
@@ -324,12 +364,8 @@ A receiver SHALL answer an offer with `ack {id}`, without a pull and without sho
 - **WHEN** a sender returns with another `sessionId` and offers content that the receiver finished before and still has
 - **THEN** the receiver replies `ack` and no data frame is sent
 
-#### Scenario: File sent again on purpose
-- **WHEN** a sender removes a delivered file and adds it again in the same session
-- **THEN** the receiver shows it as a new offer
-
 ### Requirement: Rejected names
-A receiver SHALL treat `name` as untrusted. It SHALL reply `fail {id, reason: "name"}` to an offer, and not show it, when the name is empty or longer than 1,024 bytes, when a segment between `/` is empty, `.` or `..`, or when the first segment is one letter followed by `:`.
+A receiver SHALL treat `name` as untrusted. It SHALL reply `fail` with reason `name`, and not show the offer, when the received name is empty, longer than 1,024 bytes or not valid UTF-8, when a segment between `/` is empty, `.` or `..`, or when the whole first segment is one ASCII letter followed by `:`.
 
 #### Scenario: Path traversal
 - **WHEN** a peer offers `../../.bashrc`
@@ -339,8 +375,12 @@ A receiver SHALL treat `name` as untrusted. It SHALL reply `fail {id, reason: "n
 - **WHEN** a peer offers `/etc/passwd` or `C:/Windows/x.dll`
 - **THEN** the receiver replies `fail` with reason `name` to both
 
+#### Scenario: Colon that is no drive
+- **WHEN** a peer offers `C:x.dll` or `a/C:/x`
+- **THEN** they are accepted and shown as `C_x.dll` and `a/C_/x`
+
 ### Requirement: Cleaned names
-For each segment of a name, the receiver SHALL in this order: remove control characters and the characters U+202A to U+202E and U+2066 to U+2069; replace each of `< > : " \ | ? *` with `_`; remove trailing dots and spaces; in the first segment, replace a leading dot with `_`; use `_` when nothing is left; and prefix `_` when the part before the first dot is a Windows device name. The receiver SHALL use only the result for display and storage.
+For each segment of a name, the receiver SHALL in this order: remove control characters and the characters U+202A to U+202E and U+2066 to U+2069; replace each of `< > : " \ | ? *` with `_`; remove trailing dots and spaces (U+0020); in the first segment, replace one leading dot with `_`; use `_` when nothing is left; and prefix `_` when the segment is a Windows device name. The receiver SHALL use only the result for display and storage.
 
 #### Scenario: Characters that are invalid on Windows
 - **WHEN** a peer offers `notes/what?.txt`
@@ -354,9 +394,16 @@ For each segment of a name, the receiver SHALL in this order: remove control cha
 - **WHEN** a peer offers `.zshenv`, `.config/autostart/x` and `project/.gitignore`
 - **THEN** they are stored as `_zshenv`, `_config/autostart/x` and `project/.gitignore`
 
-#### Scenario: Device name
-- **WHEN** a peer offers `nul.txt`
-- **THEN** it is stored as `_nul.txt`
+### Requirement: Characters and device names
+Control characters SHALL be U+0000 to U+001F and U+007F to U+009F. A segment SHALL be a Windows device name when the part before its first dot, without spaces at its end, is `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, or `COM` or `LPT` followed by one of `0` to `9`, `¹`, `²` or `³`. ASCII letters SHALL be compared without regard to case. A cleaned name MAY be longer than 1,024 bytes.
+
+#### Scenario: Device names
+- **WHEN** a peer offers `nul.txt`, `con .txt`, `com¹.txt` and `x/aux/y`
+- **THEN** they are stored as `_nul.txt`, `_con .txt`, `_com¹.txt` and `x/_aux/y`
+
+#### Scenario: Names that only look like devices
+- **WHEN** a peer offers `com10`, `console.log` and `file.nul`
+- **THEN** they are stored unchanged
 
 ### Requirement: No overwriting
 A receiver that stores files by name SHALL never replace an existing file. When the name is taken it SHALL use the first free name of the form `name (n).ext` with `n` from 1, in the same directory. The extension SHALL begin at the last dot of the last segment, unless that dot is its first character.
@@ -364,6 +411,17 @@ A receiver that stores files by name SHALL never replace an existing file. When 
 #### Scenario: Name taken
 - **WHEN** `photo.jpg` and `photo (1).jpg` exist and a file named `photo.jpg` is received
 - **THEN** it is stored as `photo (2).jpg` and the existing files are unchanged
+
+### Requirement: Default download directory
+When the user has neither configured nor given a download directory, a native client SHALL use the Downloads folder of the system, and SHALL NOT use the current directory: on Linux the XDG download directory, or `~/Downloads` when none is set, and on Windows the known folder Downloads. A directory that the user chose SHALL be used as it is.
+
+#### Scenario: Started in the home directory
+- **WHEN** a native client without a configured download directory is started in `/home/ana` and receives `photo.jpg`
+- **THEN** the file is stored in the Downloads folder of the user and not in `/home/ana`
+
+#### Scenario: Directory chosen by the user
+- **WHEN** the user chose `/home/ana` as the download directory
+- **THEN** received files are stored in `/home/ana`
 
 ### Requirement: Partial files of native clients
 A native client SHALL store an unfinished item in the directory `.drop-partial` inside the download directory, as one data file and one metadata file, identified by the content identity of the item. An unfinished file SHALL NOT appear under its final name. A partial file from an earlier run of the client SHALL be used as a resume point.
@@ -422,6 +480,28 @@ A native client SHALL move a finished item to its cleaned name inside the downlo
 #### Scenario: Symbolic link to another place
 - **WHEN** `photos` in the download directory is a symbolic link to a directory outside it and `photos/a.jpg` is finished
 - **THEN** nothing is written outside the download directory and the item fails with reason `write`
+
+### Requirement: Modification time of received files
+A native client SHALL set the modification time of a finished file to the `mtime` of its offer before the file gets its final name. A file system that refuses the time SHALL NOT make the item fail.
+
+#### Scenario: Old photo
+- **WHEN** a file with an `mtime` in 2019 is received
+- **THEN** the stored file has that modification time
+
+### Requirement: Files already in the download directory
+A native client SHALL treat an offer as held when the download directory has a file with the cleaned name, or with a name `name (n).ext` that storing the item would have to skip, whose size, modification time and first 65,536 bytes match `size`, `mtime` and `head`. It SHALL reply `ack {id}` without a pull and show the item as finished with the name of that file.
+
+#### Scenario: Receiver restarted
+- **WHEN** a native client with automatic download received `photo.jpg`, restarts, and the sender offers it again
+- **THEN** the client replies `ack`, no data frame is sent, and no `photo (1).jpg` appears
+
+#### Scenario: Received file deleted
+- **WHEN** the user deleted the received file and the sender removes it and adds it again
+- **THEN** the receiver shows it as a new offer
+
+#### Scenario: Same size and time, other content
+- **WHEN** a file with the same name, size and modification time exists and its first bytes differ
+- **THEN** the item is offered to the user as any other
 
 ### Requirement: Removing own items
 The user SHALL be able to remove an item, or a folder that was added, at any time. Removing a folder SHALL withdraw every item of it that is not delivered, and SHALL stop watching it. A single file that the user removed from an added folder SHALL NOT be offered again while the folder is watched, also when it changes.
