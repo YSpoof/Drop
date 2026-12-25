@@ -192,7 +192,7 @@ const restored = {
       await next.server.welcome();
       next.expectSent(join("token-1"));
       await next.server.receive(answer);
-      await next.pass(14 * second);
+      await next.pass(4 * second);
       next.expectSent();
       await next.pass(second);
       next.expectSent(join("token-1"));

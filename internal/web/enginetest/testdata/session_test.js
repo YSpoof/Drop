@@ -347,9 +347,10 @@ const reconnect = {
 
   async hostReturns() {
     const tab = await reconnectingGuest();
-    for (let i = 0; i < 4; i++) {
+    // The joins come at 0, 5, 20, 35 and 50 seconds.
+    for (const [i, pause] of [5, 15, 15, 15].entries()) {
       await tab.server.receive(i % 2 ? {type: "joinFailed", reason: "busy"} : away);
-      await tab.pass(14 * second);
+      await tab.pass((pause - 1) * second);
       tab.expectSent();
       await tab.pass(second);
       tab.expectSent(join("token-1"));
@@ -417,8 +418,11 @@ const reconnect = {
     await tab.pass(second);
     tab.expectSent(join("token-1"));
     await tab.server.receive(away);
+    await tab.pass(5 * second);
+    tab.expectSent(join("token-1"));
+    await tab.server.receive(away);
     // The time counts from the loss and not from the join.
-    for (let passed = 15; passed < 600; passed += 15) {
+    for (let passed = 20; passed < 600; passed += 15) {
       equal(tab.session.active, true);
       await tab.pass(15 * second);
       await tab.server.receive(away);
@@ -486,7 +490,7 @@ const reconnect = {
     const tab = await reconnectingGuest();
     await tab.server.receive(away);
     tab.clock.jump(120 * minute);
-    await tab.pass(15 * second);
+    await tab.pass(5 * second);
     tab.expectSent(join("token-1"));
     await tab.pass(8 * minute);
     equal(tab.session.active, true);

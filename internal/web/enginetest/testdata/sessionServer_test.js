@@ -59,6 +59,44 @@ export const tests = {
     equal(hosting.link.isClosed, false);
   },
 
+  async hostPageReloaded() {
+    const tab = await reconnectingGuest();
+    await tab.server.receive(away);
+    await tab.pass(5 * second - 1); // The host is back after 2 seconds.
+    tab.expectSent();
+    await tab.pass(1);
+    tab.expectSent(join("token-1"));
+    await tab.paired(host, "token-2");
+    await tab.link.open();
+    tab.expect(joinFailed("away"), connecting(host), connected(host, "returned"));
+
+    // The next loss begins with the short pause again.
+    await tab.server.receive(disconnected);
+    await tab.link.lose();
+    tab.expectSent(join("token-2"));
+    await tab.server.receive(away);
+    await tab.pass(5 * second);
+    tab.expectSent(join("token-2"));
+    await tab.server.receive(away);
+    await tab.pass(15 * second - 1);
+    tab.expectSent();
+    await tab.pass(1);
+    tab.expectSent(join("token-2"));
+  },
+
+  // The join after the wait is the first repeat.
+  async hostAwayAfterARefusedJoin() {
+    const tab = await reconnectingGuest();
+    await tab.server.receive({type: "joinFailed", reason: "rateLimited", retryAfter: 60});
+    await tab.pass(minute);
+    tab.expectSent(join("token-1"));
+    await tab.server.receive(away);
+    await tab.pass(15 * second - 1);
+    tab.expectSent();
+    await tab.pass(1);
+    tab.expectSent(join("token-1"));
+  },
+
   async hostChangesItsNetwork() {
     const tab = new Tab();
     await tab.linkedHost();

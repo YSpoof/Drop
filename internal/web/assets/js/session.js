@@ -16,10 +16,10 @@ const linkRetryPause = second;
 // hello.
 const byeLimit = 2 * second;
 const redialPause = 5 * second;
-// Between two requests to host or join, and between the joins of a guest that
-// was never paired.
+// Between two requests to host or join. The short one is for a guest that was
+// never paired, and for the first repeat when a guest joins again.
 const askPause = 15 * second;
-const firstJoinPause = 5 * second;
+const shortAskPause = 5 * second;
 // How long a guest tries to restore a link, or to join a host that is away.
 const reconnectLimit = 10 * minute;
 const countInterval = 5 * second;
@@ -242,6 +242,7 @@ function run(config, kept, {write, holds}, onOver) {
 
   // Of a guest:
   let isCodeGone = false; // so it does not join
+  let joinPause = shortAskPause; // before the next repeat when it joins again
   let hasHostLeft = false; // between two links; the next join tells why
   let counted = 0;
   let lastTick = 0;
@@ -625,6 +626,7 @@ function run(config, kept, {write, holds}, onOver) {
       pair = peer;
       ({token} = message);
       hasHostLeft = false;
+      joinPause = shortAskPause;
       save();
       if (isNew()) {
         tick.stop(); // It counted the time that the host was away.
@@ -653,7 +655,7 @@ function run(config, kept, {write, holds}, onOver) {
       }
       report("connecting", null, {reason});
       if (!tick.isRunning()) startCounting();
-      askTimer.start(firstJoinPause, ask);
+      askTimer.start(shortAskPause, ask);
       return;
     }
     switch (reason) {
@@ -662,10 +664,12 @@ function run(config, kept, {write, holds}, onOver) {
         break;
       case joinReasons.rateLimited:
         askTimer.start(Math.min(Math.max(retryAfter ?? 0, 1) * second, maxRetryAfter), ask);
+        joinPause = askPause;
         break;
       default:
         hasHostLeft = false;
-        askTimer.start(askPause, ask);
+        askTimer.start(joinPause, ask);
+        joinPause = askPause;
     }
   }
 
