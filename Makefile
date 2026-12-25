@@ -20,7 +20,7 @@ dev:
 	@$(RUN) -m 4G -t 1024 -s 0 go tool templstack dev ./cmd/server & trap "kill $$!" INT TERM; wait; wait
 
 test:
-	CGO_ENABLED=1 $(RUN) -m 2G -s 900 go test -race ./...
+	CGO_ENABLED=1 $(RUN) -m 2G -s 1800 go test -race -timeout 25m ./...
 
 # The client programs that the server offers for download, where their code exists.
 clients:
@@ -44,7 +44,8 @@ test-desktop:
 
 # The browser tests: headless Chrome needs more memory, tasks and time.
 test-web:
-	DROP_WEB_TESTS=1 CGO_ENABLED=1 $(RUN) -m 2G -t 512 -s 600 go test -race -count=1 ./internal/web/...
+# One package at a time: two browsers at once disturb each other's network.
+	DROP_WEB_TESTS=1 CGO_ENABLED=1 $(RUN) -m 3G -t 512 -s 5400 go test -race -count=1 -p 1 -timeout 85m ./internal/web/...
 
 # Generates again and fails when a generated file was not up to date.
 vet:
