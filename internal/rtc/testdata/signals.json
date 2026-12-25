@@ -1,0 +1,28 @@
+{
+  "offer": {
+    "type": "description",
+    "link": "00000000000000aa",
+    "description": {
+      "type": "offer",
+      "sdp": "v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=ice-ufrag:4ZcD\r\na=ice-pwd:2/1muCWoOi3uLifh0NuRHlig\r\na=setup:actpass\r\na=mid:0\r\na=sctp-port:5000\r\na=max-message-size:262144\r\n"
+    }
+  },
+  "answer": {
+    "type": "description",
+    "link": "00000000000000aa",
+    "description": {
+      "type": "answer",
+      "sdp": "v=0\r\no=- 7614219274584779017 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=ice-ufrag:h9Xk\r\na=ice-pwd:Zt5vN2mQpL8sRyWc3KdFgHj1\r\na=setup:active\r\na=mid:0\r\na=sctp-port:5000\r\na=max-message-size:262144\r\n"
+    }
+  },
+  "candidate": {
+    "type": "candidate",
+    "link": "00000000000000aa",
+    "candidate": {
+      "candidate": "candidate:842163049 1 udp 1677729535 192.0.2.7 46154 typ srflx raddr 0.0.0.0 rport 0 generation 0 ufrag 4ZcD network-cost 999",
+      "sdpMid": "0",
+      "sdpMLineIndex": 0,
+      "usernameFragment": "4ZcD"
+    }
+  }
+}
