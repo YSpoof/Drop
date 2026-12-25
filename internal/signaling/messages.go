@@ -93,8 +93,12 @@ type Hello struct {
 
 // Welcome accepts a Hello.
 type Welcome struct {
-	Version    string      `json:"version"`
-	ICEServers []ICEServer `json:"iceServers"`
+	// Version is the server build identifier.
+	Version string `json:"version"`
+	// ClientVersion is the number of the newest native client release. A
+	// native client with a lower number shows an update notice.
+	ClientVersion int         `json:"clientVersion"`
+	ICEServers    []ICEServer `json:"iceServers"`
 }
 
 // ICEServer is one STUN or TURN server of Welcome.
@@ -126,9 +130,14 @@ type HostFailed struct {
 	Reason string `json:"reason"`
 }
 
-// Join asks to pair with the host of a code.
+// Unhost gives up the code of a host that is not paired.
+type Unhost struct{}
+
+// Join asks to pair with the host of a code. Token, from an earlier Paired,
+// lets a returning guest replace its own stale connection.
 type Join struct {
-	Code string `json:"code"`
+	Code  string `json:"code"`
+	Token string `json:"token,omitzero"`
 }
 
 // JoinFailed rejects a Join. RetryAfter is in seconds and is set only with
@@ -138,11 +147,13 @@ type JoinFailed struct {
 	RetryAfter int    `json:"retryAfter,omitzero"`
 }
 
-// Paired tells both sides that they are paired.
+// Paired tells both sides that they are paired. Token is set only for the
+// guest; see Join.
 type Paired struct {
-	Role string `json:"role"`
-	Peer Peer   `json:"peer"`
-	LAN  bool   `json:"lan"`
+	Role  string `json:"role"`
+	Peer  Peer   `json:"peer"`
+	LAN   bool   `json:"lan"`
+	Token string `json:"token,omitzero"`
 }
 
 // Peer describes the other side of a pairing.
@@ -157,7 +168,7 @@ type Signal struct {
 	Data jsontext.Value `json:"data"`
 }
 
-// Leave ends a pairing, or gives up a code.
+// Leave ends a pairing.
 type Leave struct{}
 
 // PeerLeft tells a peer that the pairing ended.
@@ -175,6 +186,7 @@ func (Hello) messageType() string       { return "hello" }
 func (Welcome) messageType() string     { return "welcome" }
 func (Unsupported) messageType() string { return "unsupported" }
 func (Host) messageType() string        { return "host" }
+func (Unhost) messageType() string      { return "unhost" }
 func (Code) messageType() string        { return "code" }
 func (HostFailed) messageType() string  { return "hostFailed" }
 func (Join) messageType() string        { return "join" }
@@ -232,6 +244,8 @@ func Decode(data []byte) (Message, error) {
 		return decodeAs[Unsupported](data)
 	case "host":
 		return decodeAs[Host](data)
+	case "unhost":
+		return decodeAs[Unhost](data)
 	case "code":
 		return decodeAs[Code](data)
 	case "hostFailed":

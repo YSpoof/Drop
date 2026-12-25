@@ -83,6 +83,10 @@ The owner chose 4-digit codes that stay valid while the host is online. A phone 
 
 The server gives the host a random token (128 bits, hex) with the code. Only `host {code, token}` gets a reserved code back. The reservation lasts 10 minutes and is kept in the hub as `code → {token, expiry}`. Expired reservations are removed when codes are drawn and by a periodic sweep.
 
+The same token takes a code over from a connection that still looks alive. A host that moves from Wi-Fi to mobile data reconnects at once, while the server needs up to 45 seconds to notice that the old socket is dead. Without the takeover the host would get a new code and the guest could not come back. The guest has the same problem, so each pairing gives the guest a token of its own in `paired`, and `join {code, token}` replaces the guest's stale connection instead of failing as `busy`.
+
+`leave` ends a pairing and nothing else. Giving up a code is a separate message, `unhost`: a `leave` that crosses a `peerLeft` on the wire would otherwise release the host's code by accident.
+
 Alternative considered: bind the reservation to `deviceId`. Rejected: the paired peer learns the `deviceId`.
 
 ### D5. Rate limiter
@@ -104,7 +108,9 @@ Browsers cannot observe WebSocket protocol pings, so clients need an application
 
 ### D8. Build identifier
 
-`internal/build.Version` is set with `-ldflags -X` from `BUILD_SHA`, default `dev`. It is the value in `/health` and in `welcome.version`. Native clients carry the same variable; when both sides are not `dev` and differ, the client shows an update notice. One identifier, no version numbers to maintain.
+`internal/build.Version` is set with `-ldflags -X` from `BUILD_SHA`, default `dev`. It is the value in `/health` and in `welcome.version`.
+
+`internal/build.ClientVersion` is an integer constant in the source, raised by hand when a release should make installed native clients show an update notice. The server sends it as `welcome.clientVersion`; a native client compares it with its own. The build identifier cannot serve for this: it changes on every deployment, also when only the web app changed.
 
 ### D9. Server configuration
 

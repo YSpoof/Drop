@@ -19,9 +19,9 @@
 
 ## 4. Hub
 
-- [ ] 4.1 Add `internal/signaling/hub.go`: connection states, `host` with random unique codes and tokens, `hostFailed` when none is free; verify with tests for the "Hosting a code" scenarios, using a fake clock and in-memory queues
-- [ ] 4.2 Add `join`, `paired` with roles and the same-network hint, `joinFailed` reasons, and the limiter call; verify with tests for the "Joining by code", "Failed join" and "Same-network hint" scenarios
-- [ ] 4.3 Add `signal` relay, `leave`, disconnect handling, `peerLeft`, code lifetime and the 10-minute reservation with its sweep; verify with tests for the "Signal relay", "End of a pairing", "Code lifetime" and "Code reservation" scenarios
+- [ ] 4.1 Add `internal/signaling/hub.go`: connection states, `host` with random unique codes and tokens, `hostFailed` when none is free; verify with tests for the "Hosting a code" and "Host takeover of a live code" scenarios, using a fake clock and in-memory queues
+- [ ] 4.2 Add `join`, `paired` with roles and the same-network hint, `joinFailed` reasons, and the limiter call; verify with tests for the "Joining by code", "Guest return", "Failed join" and "Same-network hint" scenarios
+- [ ] 4.3 Add `signal` relay, `leave`, `unhost`, disconnect handling, `peerLeft`, code lifetime and the 10-minute reservation with its sweep; verify with tests for the "Signal relay", "End of a pairing", "Code lifetime" and "Code reservation" scenarios
 - [ ] 4.4 Add the bounded outgoing queue (64 messages, overflow closes the connection); verify with a test of the "Slow reader" scenario and run all hub tests with `-race`
 
 ## 5. WebSocket server and client

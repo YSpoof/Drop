@@ -18,11 +18,11 @@ The server SHALL exchange signaling messages at `GET /ws` as WebSocket text fram
 - **THEN** the server sends no reply and keeps the connection open
 
 ### Requirement: Version handshake
-The first message of a connection SHALL be `hello {v, kind, version, deviceId, name, publicIpv4?}`, where `v` is the protocol version (2). When `v` is 2 and the fields are valid, the server SHALL reply `welcome {version, iceServers}`. When the first message is not a valid `hello` with `v` equal to 2, the server SHALL reply `unsupported {v: 2}` and close the connection. The server SHALL close a connection that sends no `hello` within 10 seconds.
+The first message of a connection SHALL be `hello {v, kind, version, deviceId, name, publicIpv4?}`, where `v` is the protocol version (2). When `v` is 2 and the fields are valid, the server SHALL reply `welcome {version, clientVersion, iceServers}`. When the first message is not a valid `hello` with `v` equal to 2, the server SHALL reply `unsupported {v: 2}` and close the connection. The server SHALL close a connection that sends no `hello` within 10 seconds.
 
 #### Scenario: Supported client
 - **WHEN** a client sends `hello` with `v` 2, `kind` `cli`, a valid `deviceId` and a `name`
-- **THEN** the server replies `welcome` with its build version and the ICE server list
+- **THEN** the server replies `welcome` with its build version, the native client release number and the ICE server list
 
 #### Scenario: Client of another protocol version
 - **WHEN** a client sends `hello` with `v` 3
@@ -78,15 +78,19 @@ After the handshake a client that is not paired MAY send `host {code?, token?}`.
 - **THEN** all 500 codes differ
 
 ### Requirement: Code lifetime
-A code SHALL stay valid while its host is connected. While the host is paired, the code SHALL remain owned by the host but SHALL NOT accept another join. When the pairing ends and the host is still connected, the code SHALL accept joins again. The code SHALL be released when the host sends `leave` while not paired.
+A code SHALL stay valid while its host is connected. While the host is paired, the code SHALL remain owned by the host but SHALL NOT accept another join. When the pairing ends and the host is still connected, the code SHALL accept joins again. The code SHALL be released when the host sends `unhost {}` while not paired. An `unhost` from a client that does not host, or that is paired, SHALL be ignored.
 
 #### Scenario: Code reused after a session
 - **WHEN** the guest of host code `4821` disconnects and another client joins `4821`
 - **THEN** the join succeeds
 
 #### Scenario: Host gives the code up
-- **WHEN** a host that is not paired sends `leave`
+- **WHEN** a host that is not paired sends `unhost`
 - **THEN** a later join with its code fails with reason `invalid`
+
+#### Scenario: Leave does not release a code
+- **WHEN** a host that is not paired sends `leave`
+- **THEN** the host keeps its code and a join with it succeeds
 
 ### Requirement: Code reservation across host reconnects
 When a host disconnects, the server SHALL reserve its code for 10 minutes. During that time a join with the code SHALL fail with reason `away`, and no other host SHALL receive the code. A client that sends `host {code, token}` with the reserved code and its token SHALL become the host of that code again. A `host` request with a wrong or missing token, or for a code that is not reserved, SHALL be answered with a new random code.
@@ -103,12 +107,38 @@ When a host disconnects, the server SHALL reserve its code for 10 minutes. Durin
 - **WHEN** 10 minutes pass after the host of `4821` disconnected
 - **THEN** `4821` is free and may be assigned to any host
 
+### Requirement: Host takeover of a live code
+When a client that neither hosts nor is paired sends `host {code, token}`, the code is held by another connection, and the token is that code's token, the server SHALL end the other connection as if it had disconnected, without reserving the code, and SHALL make the sender the host of the code with the same token. With a wrong token the sender SHALL receive a new random code and the other connection SHALL NOT be affected.
+
+#### Scenario: Host changes network
+- **WHEN** the host of `4821` opens a second connection and sends `host` with `4821` and its token while the first connection is still open
+- **THEN** the server closes the first connection and replies `code` with `4821` on the second
+
+#### Scenario: Takeover during a pairing
+- **WHEN** a paired host takes over its code from a second connection
+- **THEN** the guest receives `peerLeft` with reason `disconnected`, and a join with the code succeeds afterwards
+
+#### Scenario: Wrong token
+- **WHEN** a client sends `host` with the code of a connected host and a wrong token
+- **THEN** the client receives a different code and the connected host keeps its code
+
 ### Requirement: Joining by code
-After the handshake a client MAY send `join {code}`. When the code belongs to a connected host that is not paired, the server SHALL pair the two connections and send `paired {role, peer: {deviceId, name}, lan}` to both, with `role` `host` for the host and `guest` for the joiner, and `peer` describing the other side.
+After the handshake a client MAY send `join {code}`. When the code belongs to a connected host that is not paired, the server SHALL pair the two connections and send `paired {role, peer: {deviceId, name}, lan}` to both, with `role` `host` for the host and `guest` for the joiner, and `peer` describing the other side. The message to the guest SHALL also carry `token`, a secret created for this pairing.
 
 #### Scenario: Successful join
 - **WHEN** a client sends `join` with the code of a waiting host
 - **THEN** the host receives `paired` with role `host` and the guest's name and device identifier, and the guest receives `paired` with role `guest` and the host's name and device identifier
+
+### Requirement: Guest return
+When a client that neither hosts nor is paired sends `join {code, token}`, the host of the code is paired, and the token is the one given to the guest of that pairing, the server SHALL end the old guest connection as if it had disconnected and then pair the sender with the host as for any join. With a wrong or missing token the join SHALL fail with reason `busy`.
+
+#### Scenario: Guest changes network
+- **WHEN** the guest of a pairing opens a second connection and sends `join` with the code and its pairing token while its first connection is still open
+- **THEN** the server closes the first connection, the host receives `peerLeft` with reason `disconnected` and then `paired`, and the second connection receives `paired` with role `guest` and a new token
+
+#### Scenario: Another device tries the code
+- **WHEN** a client sends `join` with the code of a paired host and no token
+- **THEN** the server replies `joinFailed` with reason `busy` and the pairing is not affected
 
 ### Requirement: Failed join
 The server SHALL answer a `join` that cannot pair with `joinFailed {reason}`. The reason SHALL be `invalid` for a malformed or unknown code, `away` for a reserved code (its host is disconnected and may return), `busy` when the host is already paired, and `state` when the sender hosts a code or is paired.
@@ -189,7 +219,7 @@ While two connections are paired, the server SHALL deliver each `signal {data}` 
 - **THEN** no connection receives it
 
 ### Requirement: End of a pairing
-A pairing SHALL end when either peer sends `leave` or disconnects. The other peer SHALL receive `peerLeft {reason}` with `left` or `disconnected`. After that the host SHALL be hosting its code again and the guest SHALL be neither hosting nor paired.
+A pairing SHALL end when either peer sends `leave` or disconnects. A `leave` from a client that is not paired SHALL be ignored. The other peer SHALL receive `peerLeft {reason}` with `left` or `disconnected`. After that the host SHALL be hosting its code again and the guest SHALL be neither hosting nor paired.
 
 #### Scenario: Guest leaves
 - **WHEN** a paired guest sends `leave`

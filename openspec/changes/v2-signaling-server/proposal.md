@@ -11,8 +11,8 @@ Drop v2 is a rewrite from scratch in Go. Every other part (transfer engine, CLI,
 - Signaling over WebSocket at `/ws`:
   - Version handshake (`hello` / `welcome`). A client with another protocol version is told so and disconnected.
   - The server assigns the peer ID of each connection. Clients no longer choose it.
-  - The server sends the ICE server list and its build version in `welcome`. Native clients use the version to show an update notice.
-  - 4-digit pairing codes over the full range `0000`–`9999`, valid while the host stays connected and is not paired.
+  - The server sends the ICE server list, its build version and the native client release number in `welcome`. Native clients use the release number to show an update notice.
+  - 4-digit pairing codes over the full range `0000`–`9999`, valid while the host stays connected and is not paired. A host or a guest that reconnects from another network takes its place back with a token.
   - Failed joins are rate limited per client IP address.
   - Signals are relayed only between the two paired peers. The pairing lasts until one of them leaves or disconnects, so an ICE restart can be signaled during a session.
   - Idle connections are closed. Message size, queue length, and connections per IP address are bounded.
