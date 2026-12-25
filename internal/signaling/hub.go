@@ -316,6 +316,8 @@ func (h *Hub) end(c *Conn, now time.Time) {
 // replace ends c because another connection took its place, and tells it so
 // unless its queue is full.
 func (h *Hub) replace(c *Conn, now time.Time) {
+	// Nothing queued matters any more, and replaced must not wait behind it.
+	discard(c)
 	h.send(c, Replaced{}, now)
 	h.end(c, now)
 }
@@ -336,14 +338,20 @@ func (h *Hub) send(c *Conn, m Message, now time.Time) bool {
 	}
 	// The peer does not read. Without the queued messages the writer closes
 	// the socket sooner, and the memory is free.
+	discard(c)
+	h.end(c, now)
+	return false
+}
+
+// discard empties the queue of c. Only the hub sends, under its mutex, so the
+// queue cannot grow meanwhile.
+func discard(c *Conn) {
 	for len(c.out) > 0 {
 		select {
 		case <-c.out:
 		default: // the writer took the last one
 		}
 	}
-	h.end(c, now)
-	return false
 }
 
 // reclaim reports whether token proves ownership of code, which is then free

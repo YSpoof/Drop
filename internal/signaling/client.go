@@ -140,11 +140,12 @@ func (c *Client) Alive(ctx context.Context) error {
 	return nil
 }
 
-// Close ends the connection. It waits up to 10 seconds for a server that does
-// not answer.
+// Close ends the connection at once, without a closing handshake: a handshake
+// would wait for a server that may be unreachable, which is the usual reason
+// to close and dial again.
 func (c *Client) Close() error {
 	c.stopPing()
-	err := c.ws.Close(websocket.StatusNormalClosure, "")
+	err := c.ws.CloseNow()
 	c.pinging.Wait()
 	return err
 }
@@ -169,8 +170,8 @@ func (c *Client) ping(ctx context.Context) {
 				c.ws.CloseNow()
 			}
 		})
-		// Not derived from ctx: ending a write early would break the closing
-		// handshake of Close.
+		// Not derived from ctx: the library closes a connection whose write
+		// is cancelled.
 		sendCtx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 		err := c.Send(sendCtx, Ping{})
 		cancel()

@@ -597,7 +597,7 @@ func TestHostTakeover(t *testing.T) {
 		host := ht.client("host")
 		ht.handle(host, Host(code))
 		ht.expect(host, code)
-		ht.expectEnded(old)
+		ht.expectEnded(old, Replaced{}) // replaced is not lost behind a full queue
 		ht.checkReservations()
 	})
 	t.Run("takeover evicts no reservation", func(t *testing.T) {
