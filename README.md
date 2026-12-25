@@ -71,7 +71,7 @@ drop --quick --host -- -notas.txt
 
 ### Pastas
 
-Ao enviar uma pasta, seguem os arquivos que já estão nela e, até o fim da sessão, os novos e os alterados. Arquivos e pastas com nome iniciado por ponto e links simbólicos dentro dela são ignorados.
+Ao enviar uma pasta, seguem os arquivos que já estão nela e, até o fim da sessão, os novos e os alterados. Quem recebe nunca tem um arquivo substituído: a versão alterada chega ao lado da anterior, com um número no nome, como `foto (1).jpg`. Arquivos e pastas com nome iniciado por ponto e links simbólicos dentro dela são ignorados.
 
 No Linux, arquivos novos em pastas de rede (SMB, NFS) podem não ser percebidos. Os que já estavam na pasta são enviados.
 

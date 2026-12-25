@@ -57,3 +57,7 @@ Requires `v2-signaling-server` and `v2-transfer-engine` to be implemented. Group
 
 - Tell the web change about the share link `/?c=<code>` and the two download paths.
 - Archive the change after review.
+
+## Notes
+
+- 2026-12-25, toward 6.6, hands-free between this PC and an Alpine 3.25 computer on another network (build `712b306`, signaling through the development tunnel, the path between the two over Tailscale, direct): quick mode both ways with 1, 200 and 512 MiB (12.7 to 15.1 MiB/s, hashes equal), both directions at once, a folder of 305 files with files created later, sender and receiver frozen for 20 seconds (resumed without resending), the receiver ended with SIGINT and run again (resumed from the kept bytes), an unknown and a busy code (exit 1 with the catalog's sentences), and the menu, settings and code screen in tmux with the terminal restored. Not covered: a path without Tailscale, the double Ctrl+C at a real terminal, Windows.

@@ -166,6 +166,13 @@ A link SHALL count as lost when the connection state becomes `failed`, when it s
 - **WHEN** the `data` channel closes and no `bye` was received
 - **THEN** the link counts as lost at once
 
+### Requirement: Link after a suspension
+A native client that did not run for more than 12 seconds, as after a suspended computer or a stopped process, SHALL count its open link as lost at once when it runs again, without waiting for the connection state: its peer gave the link up after at most 10 seconds without packets. It SHALL notice this from the wall clock, with the timer of "Counting the reconnect time".
+
+#### Scenario: Laptop wakes up
+- **WHEN** a receiving computer is suspended for 20 seconds during a transfer and wakes up
+- **THEN** it reports that it is reconnecting within 6 seconds and the file continues on a new link
+
 ### Requirement: Messages before the end of a link
 When the other side closes the link, a peer SHALL first handle the `ctrl` messages that arrived before, in their order, and only then treat the link as ended. A link on which a `bye` arrived SHALL NOT count as lost.
 
