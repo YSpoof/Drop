@@ -136,6 +136,8 @@ Browsers cannot observe WebSocket protocol pings, so clients need an application
 - [10,000 codes and no host approval: a guesser can land in a waiting host's session] → Rate limit per address; the host sees the peer's name and can disconnect. A guesser that gets in can still pull files the host has already queued. Accepted by the owner for v2.0; host approval of joins is the fix if this proves a problem.
 - [Users behind one shared address share the rate limit] → Only failed joins count, and the block starts at 60 seconds.
 - [A wrong `DROP_CLIENT_IP_HEADER` in production puts every user on one address, or lets clients forge their address] → Documented in the deployment notes of change 4; the server logs the address source at start.
+- [The limits of 32 connections and 4 reservations count per /64, so the holder of a whole /48 could occupy all 10,000 codes] → Accepted for v2.0: it blocks pairing but exposes no data, and a botnet of IPv4 addresses could do the same. A cap per /48 in the hub is the fix if it happens.
+- [After a server-side close a client sees a dropped socket, not a close code] → Clients act on the last message (`unsupported`, `replaced`), never on the close code.
 - [Server restart loses codes and reservations] → Clients reconnect and hosts get a new code. Same as v1.
 - [The client reports its own `publicIpv4`, so `lan` can be forged] → `lan` is a display hint only. Kept by the owner's choice.
 

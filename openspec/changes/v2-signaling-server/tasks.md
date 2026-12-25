@@ -32,7 +32,7 @@
 ## 6. Server binary
 
 - [x] 6.1 Add `cmd/server`: configuration from `PORT`, `DROP_CLIENT_IP_HEADER`, `DROP_ALLOWED_ORIGINS`, `DROP_STUN_URLS`; `/ws`; `/health`; listen on IPv6 and IPv4; shutdown within 5 seconds on SIGINT or SIGTERM; log the address source at start; verify with tests for both `server-health` requirements and for configuration parsing
-- [ ] 6.2 Verify the whole change: `make vet` and `make test` (with `-race`) exit 0, `openspec validate v2-signaling-server --strict` passes, and a manual run of `bin/server` answers `GET /health` and pairs two `client.go` test clients on a real port
+- [x] 6.2 Verify the whole change: `make vet` and `make test` (with `-race`) exit 0, `openspec validate v2-signaling-server --strict` passes, and a manual run of `bin/server` answers `GET /health` and pairs two `client.go` test clients on a real port
 
 ## Workflow follow-up
 
