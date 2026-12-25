@@ -1,0 +1,98 @@
+{
+  "messages": [
+    {
+      "name": "hello",
+      "json": {
+        "type": "hello",
+        "v": 2,
+        "deviceId": "b7Qk2-x9_LmZ4pRt",
+        "sessionId": "9f86d081884c7d659a2feaa0c55ad015"
+      }
+    },
+    {
+      "name": "offer of a file",
+      "json": {
+        "type": "offer",
+        "kind": "file",
+        "id": "0cc175b9c0f1b6a831c399e269772661",
+        "name": "photos/trip/a.jpg",
+        "size": 100000,
+        "mtime": 1735129800123,
+        "head": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      }
+    },
+    {
+      "name": "offer of an empty file",
+      "json": {
+        "type": "offer",
+        "kind": "file",
+        "id": "92eb5ffee6ae2fec3ad71c777531578f",
+        "name": "empty.txt",
+        "size": 0,
+        "mtime": 0,
+        "head": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "offer of a text",
+      "json": {
+        "type": "offer",
+        "kind": "text",
+        "id": "4a8a08f09d37b73795649038408b5f33",
+        "text": "https://example.com/?a=1&b=<2>\n\t\"quoted\" \\ é 😀"
+      }
+    },
+    {
+      "name": "offersEnd",
+      "json": { "type": "offersEnd" }
+    },
+    {
+      "name": "withdraw",
+      "json": { "type": "withdraw", "id": "0cc175b9c0f1b6a831c399e269772661" }
+    },
+    {
+      "name": "pull",
+      "json": {
+        "type": "pull",
+        "items": [
+          { "id": "0cc175b9c0f1b6a831c399e269772661", "offset": 0, "stream": 1 },
+          { "id": "92eb5ffee6ae2fec3ad71c777531578f", "offset": 5000000, "stream": 4294967295 }
+        ]
+      }
+    },
+    {
+      "name": "credit",
+      "json": { "type": "credit", "bytes": 1048576 }
+    },
+    {
+      "name": "ack",
+      "json": { "type": "ack", "id": "0cc175b9c0f1b6a831c399e269772661" }
+    },
+    {
+      "name": "stop",
+      "json": { "type": "stop", "id": "0cc175b9c0f1b6a831c399e269772661" }
+    },
+    {
+      "name": "decline",
+      "json": { "type": "decline", "id": "0cc175b9c0f1b6a831c399e269772661" }
+    },
+    {
+      "name": "fail with stream",
+      "json": { "type": "fail", "id": "0cc175b9c0f1b6a831c399e269772661", "reason": "read", "stream": 3 }
+    },
+    {
+      "name": "fail without stream",
+      "json": { "type": "fail", "id": "0cc175b9c0f1b6a831c399e269772661", "reason": "inUse" }
+    },
+    {
+      "name": "bye",
+      "json": { "type": "bye" }
+    }
+  ],
+  "frames": [
+    { "name": "three bytes on stream 7", "stream": 7, "hex": "00000007616263" },
+    { "name": "end of stream 7", "stream": 7, "hex": "00000007" },
+    { "name": "byte order of the stream number", "stream": 16909060, "hex": "0102030400ff" },
+    { "name": "highest stream number", "stream": 4294967295, "hex": "ffffffff" }
+  ]
+}
