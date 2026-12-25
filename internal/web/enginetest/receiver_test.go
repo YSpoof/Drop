@@ -7,5 +7,5 @@ import (
 )
 
 func TestReceiver(t *testing.T) {
-	enginetest.Unit(t, "receiver_test.js")
+	enginetest.Unit(t, "receiver_test.js", "receiverReturned_test.js")
 }
