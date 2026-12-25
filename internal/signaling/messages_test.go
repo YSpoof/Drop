@@ -24,6 +24,7 @@ var wireTypes = map[string]Message{
 	"signal":      Signal{},
 	"leave":       Leave{},
 	"unhost":      Unhost{},
+	"replaced":    Replaced{},
 	"peerLeft":    PeerLeft{},
 	"ping":        Ping{},
 	"pong":        Pong{},

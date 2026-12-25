@@ -176,6 +176,11 @@ type PeerLeft struct {
 	Reason string `json:"reason"`
 }
 
+// Replaced is the last message to a connection whose place another connection
+// of the same client took (host takeover or guest return). The client must not
+// reconnect automatically.
+type Replaced struct{}
+
 // Ping keeps a connection alive.
 type Ping struct{}
 
@@ -195,6 +200,7 @@ func (Paired) messageType() string      { return "paired" }
 func (Signal) messageType() string      { return "signal" }
 func (Leave) messageType() string       { return "leave" }
 func (PeerLeft) messageType() string    { return "peerLeft" }
+func (Replaced) messageType() string    { return "replaced" }
 func (Ping) messageType() string        { return "ping" }
 func (Pong) messageType() string        { return "pong" }
 
@@ -262,6 +268,8 @@ func Decode(data []byte) (Message, error) {
 		return decodeAs[Leave](data)
 	case "peerLeft":
 		return decodeAs[PeerLeft](data)
+	case "replaced":
+		return decodeAs[Replaced](data)
 	case "ping":
 		return decodeAs[Ping](data)
 	case "pong":

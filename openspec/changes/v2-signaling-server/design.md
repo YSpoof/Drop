@@ -85,6 +85,10 @@ The server gives the host a random token (128 bits, hex) with the code. Only `ho
 
 The same token takes a code over from a connection that still looks alive. A host that moves from Wi-Fi to mobile data reconnects at once, while the server needs up to 45 seconds to notice that the old socket is dead. Without the takeover the host would get a new code and the guest could not come back. The guest has the same problem, so each pairing gives the guest a token of its own in `paired`, and `join {code, token}` replaces the guest's stale connection instead of failing as `busy`.
 
+A connection that loses its place receives `replaced` first. A duplicated browser tab holds the same token as the original; without this message the two tabs would take the place from each other on every automatic reconnect.
+
+Reservations are capped at 4 per address. `host` has no rate limit, and each host that disconnects reserves a code for 10 minutes, so one address could otherwise reserve all 10,000 codes.
+
 `leave` ends a pairing and nothing else. Giving up a code is a separate message, `unhost`: a `leave` that crosses a `peerLeft` on the wire would otherwise release the host's code by accident.
 
 Alternative considered: bind the reservation to `deviceId`. Rejected: the paired peer learns the `deviceId`.

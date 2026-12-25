@@ -36,6 +36,10 @@
     "json": { "type": "host", "code": "0482", "token": "9f86d081884c7d659a2feaa0c55ad015" }
   },
   {
+    "name": "replaced",
+    "json": { "type": "replaced" }
+  },
+  {
     "name": "unhost",
     "json": { "type": "unhost" }
   },

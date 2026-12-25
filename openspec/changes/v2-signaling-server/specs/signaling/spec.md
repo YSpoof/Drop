@@ -122,6 +122,24 @@ When a client that neither hosts nor is paired sends `host {code, token}`, the c
 - **WHEN** a client sends `host` with the code of a connected host and a wrong token
 - **THEN** the client receives a different code and the connected host keeps its code
 
+### Requirement: Replaced connections
+Before the server ends a connection because another connection took its place, by host takeover or by guest return, it SHALL send `replaced {}` to the connection it ends. A client that receives `replaced` does not reconnect by itself, so that two copies of one client cannot take each other's place in a loop.
+
+#### Scenario: Old connection is told
+- **WHEN** a host takes over its code from a second connection
+- **THEN** the first connection receives `replaced` and is then closed
+
+#### Scenario: Old guest connection is told
+- **WHEN** a guest returns on a second connection with its pairing token
+- **THEN** its first connection receives `replaced` and is then closed
+
+### Requirement: Limit of reservations per address
+The server SHALL hold at most 4 code reservations per client IP address, grouped as for the join rate limit. A further reservation from the same address SHALL replace that address's oldest reservation, whose code becomes free.
+
+#### Scenario: Many hosts from one address disconnect
+- **WHEN** 5 hosts of one address disconnect one after the other
+- **THEN** 4 codes are reserved, and the code of the first host to disconnect is free
+
 ### Requirement: Joining by code
 After the handshake a client MAY send `join {code}`. When the code belongs to a connected host that is not paired, the server SHALL pair the two connections and send `paired {role, peer: {deviceId, name}, lan}` to both, with `role` `host` for the host and `guest` for the joiner, and `peer` describing the other side. The message to the guest SHALL also carry `token`, a secret created for this pairing.
 
@@ -171,7 +189,7 @@ The server SHALL answer a `join` that cannot pair with `joinFailed {reason}`. Th
 - **THEN** both `paired` messages carry `lan` false
 
 ### Requirement: Join rate limit
-The server SHALL count joins that fail with reason `invalid` per client IP address, grouping IPv6 addresses by their /64 prefix. When an address reaches 5 such failures within 60 seconds, the server SHALL refuse every join from it for 60 seconds with `joinFailed {reason: "rateLimited", retryAfter}`, `retryAfter` in seconds.
+The server SHALL count joins that fail with reason `invalid` per client IP address, grouping IPv6 addresses by their /64 prefix. When an address reaches 5 such failures within 60 seconds, the server SHALL refuse every join from it that comes from a client that neither hosts nor is paired, for 60 seconds, with `joinFailed {reason: "rateLimited", retryAfter}`, `retryAfter` in seconds.
 
 #### Scenario: Guessing codes
 - **WHEN** one address sends 5 joins with unknown codes within 60 seconds and then a sixth join
