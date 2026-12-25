@@ -56,12 +56,15 @@ func TestHelloName(t *testing.T) {
 		{"scenario Name with control characters", "Ana\x1b[31m\r\nPC", "Ana[31mPC"},
 		{"C1 control", "a\u0085b\u009bc", "abc"},
 		{"bidirectional override", "gpj.\u202eexe", "gpj.exe"},
+		{"every bidirectional character", "a\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069b", "ab"},
+		{"zero-width joiner emoji kept", "\U0001f469\u200d\U0001f4bb PC", "\U0001f469\u200d\U0001f4bb PC"},
+		{"zero-width non-joiner kept", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"},
 		{"trimmed", "  \u00a0Ana  ", "Ana"},
 		{"control characters removed before trimming", " \x00 Ana \x07 ", "Ana"},
 		{"cut to 40 characters", strings.Repeat("é", 41), strings.Repeat("é", 40)},
 		{"40 characters kept", strings.Repeat("🙂", 40), strings.Repeat("🙂", 40)},
 		{"empty", "", "Drop"},
-		{"only spaces and controls", " \t\u200b\n ", "Drop"},
+		{"only spaces and controls", " \t\u202e\n ", "Drop"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

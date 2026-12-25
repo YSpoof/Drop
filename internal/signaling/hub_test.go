@@ -597,10 +597,7 @@ func TestHostTakeover(t *testing.T) {
 		host := ht.client("host")
 		ht.handle(host, Host(code))
 		ht.expect(host, code)
-		messages, ended := drain(t, old)
-		if len(messages) != SendQueueLength || messages[len(messages)-1] != (Pong{}) || !ended {
-			t.Errorf("old connection has %d messages, ended %v", len(messages), ended)
-		}
+		ht.expectEnded(old)
 		ht.checkReservations()
 	})
 	t.Run("takeover evicts no reservation", func(t *testing.T) {

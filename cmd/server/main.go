@@ -26,10 +26,15 @@ const (
 	shutdownTimeout = 3 * time.Second
 	// headerTimeout bounds how long a client may take to send its request.
 	headerTimeout = 10 * time.Second
+	// idleTimeout closes an HTTP connection without a request. It does not
+	// apply to WebSocket connections.
+	idleTimeout = 60 * time.Second
 )
 
+var shutdownSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM}
+
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), shutdownSignals...)
 	defer stop()
 	if err := run(ctx, os.Getenv, listen, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "server:", err)
@@ -61,6 +66,7 @@ func run(ctx context.Context, getenv func(string) string, listen func(port strin
 	webServer := &http.Server{
 		Handler:           routes(signalingServer),
 		ReadHeaderTimeout: headerTimeout,
+		IdleTimeout:       idleTimeout,
 		ErrorLog:          logger,
 	}
 

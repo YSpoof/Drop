@@ -8,8 +8,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/signal"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -127,8 +130,9 @@ func TestRunShutsDownWithClients(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, shutDown := context.WithCancel(t.Context())
-	defer shutDown()
+	// Wired as in main: the test process sends itself the signal below.
+	ctx, stop := signal.NotifyContext(t.Context(), shutdownSignals...)
+	defer stop()
 	var logged bytes.Buffer // read only after run has returned
 	var port string
 	exited := make(chan error, 1)
@@ -165,7 +169,9 @@ func TestRunShutsDownWithClients(t *testing.T) {
 	}
 	defer silent.Close()
 
-	shutDown()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case err := <-exited:
 		if err != nil {

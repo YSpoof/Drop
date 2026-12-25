@@ -229,9 +229,7 @@ func TestGuestReturn(t *testing.T) {
 		ht.handle(guest, Join{Code: code, Token: token})
 		ht.expect(guest, JoinFailed{Reason: JoinAway})
 		ht.expectEnded(old, Replaced{}) // scenario Old guest connection is told
-		if messages, ended := drain(t, host); len(messages) != SendQueueLength || !ended {
-			t.Errorf("host has %d messages, ended %v", len(messages), ended)
-		}
+		ht.expectEnded(host)
 	})
 }
 
@@ -370,9 +368,7 @@ func TestSlowReader(t *testing.T) {
 			ht.expect(partner)
 			ht.handle(partner, signal)
 			ht.expect(partner, PeerLeft{Reason: PeerLeftByDisconnect})
-			if messages, ended := drain(t, slow); len(messages) != SendQueueLength || !ended {
-				t.Errorf("slow reader has %d messages, ended %v", len(messages), ended)
-			}
+			ht.expectEnded(slow) // the queued signals are discarded
 			if hostIsSlow {
 				next := ht.client("next")
 				ht.handle(next, Join{Code: code.Code})
@@ -393,9 +389,7 @@ func TestJoinWithFullQueue(t *testing.T) {
 		ht.handle(guest, Ping{})
 	}
 	ht.handle(guest, Join{Code: code.Code})
-	if _, ended := drain(t, guest); !ended {
-		t.Error("guest is still open")
-	}
+	ht.expectEnded(guest)
 	ht.expect(host)
 	ht.join(host, ht.client("next"), code.Code)
 }

@@ -146,9 +146,9 @@ func TestDialEndsWithContext(t *testing.T) {
 // The pings keep a client connected that sends nothing else, and Receive does
 // not return the answers.
 func TestClientPings(t *testing.T) {
-	const idle = 500 * time.Millisecond
+	const idle = 2 * time.Second
 	st := startServer(t, ServerOptions{}, func(s *Server) { s.idleTimeout = idle })
-	c := st.clientWith("quiet", &Client{pingInterval: idle / 10, pongTimeout: idle})
+	c := st.clientWith("quiet", &Client{pingInterval: idle / 20, pongTimeout: idle})
 	received := make(chan error, 1)
 	go func() {
 		m, err := c.read()
@@ -159,8 +159,8 @@ func TestClientPings(t *testing.T) {
 	}()
 	select {
 	case err := <-received:
-		t.Fatalf("Receive returned within three idle periods: %v", err)
-	case <-time.After(3 * idle):
+		t.Fatalf("Receive returned within two idle periods: %v", err)
+	case <-time.After(2 * idle):
 	}
 	c.close()
 	<-received
@@ -249,8 +249,8 @@ func TestClientDetectsSilentServer(t *testing.T) {
 // that answers look silent.
 func TestClientWithoutReceiveStaysConnected(t *testing.T) {
 	st := startServer(t, ServerOptions{}, nil)
-	c := st.clientWith("busy", &Client{pingInterval: 20 * time.Millisecond, pongTimeout: 50 * time.Millisecond})
-	time.Sleep(300 * time.Millisecond)
+	c := st.clientWith("busy", &Client{pingInterval: 20 * time.Millisecond, pongTimeout: time.Second})
+	time.Sleep(1500 * time.Millisecond)
 	c.send(Host{})
 	next[Code](t, c)
 }

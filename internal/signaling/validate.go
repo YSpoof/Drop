@@ -45,11 +45,13 @@ func ValidCode(s string) bool {
 	return len(s) == CodeLength && strings.Trim(s, "0123456789") == ""
 }
 
-// cleanName removes control and format characters, which could disturb a
-// terminal or reorder the surrounding text, then trims and shortens the name.
+// cleanName removes control characters, which could disturb a terminal, and
+// bidirectional formatting characters, which could reorder the surrounding
+// text. Then it trims and shortens the name. Other format characters stay:
+// joined emoji and Persian text need them.
 func cleanName(name string) string {
 	name = strings.Map(func(r rune) rune {
-		if unicode.In(r, unicode.Cc, unicode.Cf) {
+		if unicode.In(r, unicode.Cc, unicode.Bidi_Control) {
 			return -1
 		}
 		return r

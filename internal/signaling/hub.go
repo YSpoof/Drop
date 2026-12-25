@@ -320,8 +320,8 @@ func (h *Hub) replace(c *Conn, now time.Time) {
 	h.end(c, now)
 }
 
-// send queues a message for c. When the queue is full it ends c and returns
-// false.
+// send queues a message for c. When the queue is full it discards the queue,
+// ends c and returns false.
 func (h *Hub) send(c *Conn, m Message, now time.Time) bool {
 	data, err := Encode(m)
 	if err != nil {
@@ -333,9 +333,17 @@ func (h *Hub) send(c *Conn, m Message, now time.Time) bool {
 	case c.out <- data:
 		return true
 	default:
-		h.end(c, now)
-		return false
 	}
+	// The peer does not read. Without the queued messages the writer closes
+	// the socket sooner, and the memory is free.
+	for len(c.out) > 0 {
+		select {
+		case <-c.out:
+		default: // the writer took the last one
+		}
+	}
+	h.end(c, now)
+	return false
 }
 
 // reclaim reports whether token proves ownership of code, which is then free

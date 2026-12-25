@@ -103,8 +103,8 @@ func (c *Client) Send(ctx context.Context, m Message) error {
 // Receive returns the next message other than pong and skips frames that are
 // not a known message. The connection is closed when ctx ends first.
 //
-// After the server closed the connection, the error wraps a
-// websocket.CloseError, or the network error when there was no close handshake.
+// After the server closed the connection, the error wraps the network error, or
+// a websocket.CloseError when a proxy or the server sent a close frame.
 // It wraps ErrServerSilent after the client gave up a silent server, which it
 // can notice only while a Receive is waiting. Receive also fails after Close.
 func (c *Client) Receive(ctx context.Context) (Message, error) {

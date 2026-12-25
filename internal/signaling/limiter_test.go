@@ -1,6 +1,7 @@
 package signaling
 
 import (
+	"fmt"
 	"net/netip"
 	"testing"
 	"time"
@@ -57,6 +58,41 @@ func TestLimiterRate(t *testing.T) {
 			}
 			checkBlock(t, &l, addr, now, tt.want)
 		})
+	}
+}
+
+func TestLimiterIPv6Site(t *testing.T) {
+	subnet := func(n int) netip.Addr {
+		return netip.MustParseAddr(fmt.Sprintf("2001:db8:1:%x::1", n))
+	}
+	var l Limiter
+	for n := range siteFailLimit {
+		checkBlock(t, &l, subnet(100), start, 0)
+		l.Fail(subnet(n), start)
+	}
+	checkBlock(t, &l, subnet(100), start, time.Minute)
+	checkBlock(t, &l, netip.MustParseAddr("2001:db8:2::1"), start, 0)
+	if want := siteFailLimit + 1; l.Len() != want {
+		t.Errorf("Len = %d, want %d", l.Len(), want)
+	}
+
+	// The /48 and a /64 in it are blocked at once: the longer block counts. The
+	// second block of the /64 starts first and lasts two minutes.
+	again := start.Add(2 * time.Minute)
+	single := subnet(200)
+	failTimes(&l, single, again, failLimit)
+	again = again.Add(time.Minute)
+	failTimes(&l, single, again, failLimit)
+	for n := range siteFailLimit - failLimit {
+		l.Fail(subnet(n), again)
+	}
+	checkBlock(t, &l, single, again, 2*time.Minute)
+	checkBlock(t, &l, subnet(100), again, 2*time.Minute)
+	checkBlock(t, &l, single, again.Add(2*time.Minute), 0)
+
+	l.Sweep(again.Add(time.Hour))
+	if l.Len() != 0 {
+		t.Errorf("Len after a sweep = %d, want 0", l.Len())
 	}
 }
 

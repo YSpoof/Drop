@@ -182,16 +182,17 @@ func (s *Server) readLoop(ws *websocket.Conn, conn *Conn) {
 }
 
 // writeLoop sends the outgoing messages of conn. It closes the socket when the
-// hub ends the connection or a message cannot be sent.
+// hub ends the connection or a message cannot be sent. There is no closing
+// handshake: the library waits for the peer's part of it without a time limit
+// when the peer stops in the middle of a frame.
 func (s *Server) writeLoop(ws *websocket.Conn, conn *Conn) {
+	defer ws.CloseNow()
 	for data := range conn.Outgoing() {
 		ctx, cancel := context.WithTimeout(s.ctx, s.writeTimeout)
 		err := ws.Write(ctx, websocket.MessageText, data)
 		cancel()
 		if err != nil {
-			ws.CloseNow()
 			return
 		}
 	}
-	ws.Close(websocket.StatusNormalClosure, "")
 }

@@ -7,9 +7,11 @@ import (
 )
 
 const (
-	// failLimit failed joins within failWindow start a block.
-	failLimit  = 5
-	failWindow = time.Minute
+	// failLimit failed joins within failWindow start a block. For an IPv6 /48,
+	// which one customer can own as a whole, the limit is siteFailLimit.
+	failLimit     = 5
+	siteFailLimit = 20
+	failWindow    = time.Minute
 	// Each further block of an address is twice the previous one, from
 	// firstBlock up to maxBlock, until blockMemory passes after a block.
 	firstBlock  = time.Minute
@@ -17,8 +19,9 @@ const (
 	blockMemory = 15 * time.Minute
 )
 
-// Limiter blocks an address that sends too many failed joins. IPv6 addresses
-// count by their /64 prefix. The zero value is ready to use. A Limiter is not
+// Limiter blocks an address that sends too many failed joins. An IPv6 address
+// counts for its /64 and for its /48 prefix, each with its own limit and block,
+// and is blocked while either is. The zero value is ready to use. A Limiter is not
 // safe for concurrent use: the hub's mutex guards it.
 type Limiter struct {
 	entries map[netip.Prefix]*limiterEntry
@@ -32,11 +35,12 @@ type limiterEntry struct {
 
 // Blocked reports whether joins from addr are refused, and for how much longer.
 func (l *Limiter) Blocked(addr netip.Addr, now time.Time) (retryAfter time.Duration, blocked bool) {
-	e := l.entries[limiterKey(addr)]
-	if e == nil || !now.Before(e.blockedUntil) {
-		return 0, false
+	for _, g := range limiterGroups(addr) {
+		if e := l.entries[g.key]; e != nil {
+			retryAfter = max(retryAfter, e.blockedUntil.Sub(now))
+		}
 	}
-	return e.blockedUntil.Sub(now), true
+	return retryAfter, retryAfter > 0
 }
 
 // Fail records one failed join from addr. It does nothing while addr is
@@ -45,18 +49,25 @@ func (l *Limiter) Fail(addr netip.Addr, now time.Time) {
 	if _, blocked := l.Blocked(addr, now); blocked {
 		return
 	}
-	key := limiterKey(addr)
-	e := l.entries[key]
-	if e == nil {
-		if l.entries == nil {
-			l.entries = map[netip.Prefix]*limiterEntry{}
-		}
-		e = &limiterEntry{}
-		l.entries[key] = e
+	if l.entries == nil {
+		l.entries = map[netip.Prefix]*limiterEntry{}
 	}
+	for _, g := range limiterGroups(addr) {
+		e := l.entries[g.key]
+		if e == nil {
+			e = &limiterEntry{}
+			l.entries[g.key] = e
+		}
+		e.fail(now, g.limit)
+	}
+}
+
+// fail records a failure and starts a block when it is the limit-th one of the
+// window.
+func (e *limiterEntry) fail(now time.Time, limit int) {
 	e.prune(now)
 	e.failures = append(e.failures, now)
-	if len(e.failures) < failLimit {
+	if len(e.failures) < limit {
 		return
 	}
 	if e.blockLength == 0 || now.Sub(e.blockedUntil) >= blockMemory {
@@ -68,7 +79,7 @@ func (l *Limiter) Fail(addr netip.Addr, now time.Time) {
 	e.failures = nil
 }
 
-// Sweep forgets the addresses whose past no longer matters: no recent failure,
+// Sweep forgets the prefixes whose past no longer matters: no recent failure,
 // and no block that is active or ended recently.
 func (l *Limiter) Sweep(now time.Time) {
 	for key, e := range l.entries {
@@ -79,7 +90,7 @@ func (l *Limiter) Sweep(now time.Time) {
 	}
 }
 
-// Len returns the number of addresses the limiter remembers.
+// Len returns the number of prefixes the limiter remembers.
 func (l *Limiter) Len() int {
 	return len(l.entries)
 }
@@ -91,6 +102,23 @@ func (e *limiterEntry) prune(now time.Time) {
 	})
 }
 
+// limiterGroup is a prefix that failed joins count for, with its limit.
+type limiterGroup struct {
+	key   netip.Prefix
+	limit int
+}
+
+func limiterGroups(addr netip.Addr) []limiterGroup {
+	groups := []limiterGroup{{limiterKey(addr), failLimit}}
+	if addr = addr.Unmap(); addr.Is6() {
+		site, _ := addr.Prefix(48)
+		groups = append(groups, limiterGroup{site, siteFailLimit})
+	}
+	return groups
+}
+
+// limiterKey returns the prefix that stands for one client: the address itself
+// for IPv4, the /64 for IPv6.
 func limiterKey(addr netip.Addr) netip.Prefix {
 	addr = addr.Unmap()
 	bits := 64

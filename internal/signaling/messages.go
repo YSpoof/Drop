@@ -17,7 +17,7 @@ const (
 	// CodeLength is the number of decimal digits of a pairing code.
 	CodeLength = 4
 	// MaxMessageSize is the largest message a peer may send, in bytes.
-	MaxMessageSize = 64 << 10
+	MaxMessageSize = 16 << 10
 	// HelloTimeout is how long a new connection may take to send hello.
 	HelloTimeout = 10 * time.Second
 	// IdleTimeout closes a connection that sends nothing for this long.

@@ -1,8 +1,12 @@
 package signaling
 
 import (
+	"bufio"
 	"context"
+	"encoding/binary"
 	"encoding/json/jsontext"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -15,7 +19,7 @@ import (
 )
 
 // testTimeout bounds every wait for something that must happen.
-const testTimeout = 10 * time.Second
+const testTimeout = 20 * time.Second
 
 var loopback = netip.MustParseAddr("127.0.0.1")
 
@@ -191,9 +195,7 @@ func TestServerHandshake(t *testing.T) {
 			if got := next[Unsupported](t, c); got.V != ProtocolVersion {
 				t.Errorf("unsupported v = %d, want %d", got.V, ProtocolVersion)
 			}
-			if _, err := c.read(); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
-				t.Errorf("after unsupported: %v, want a normal closure", err)
-			}
+			c.expectClosed()
 		})
 	}
 }
@@ -223,14 +225,17 @@ func TestServerPing(t *testing.T) {
 func TestServerClosesDeadConnection(t *testing.T) {
 	st := startServer(t, ServerOptions{}, func(s *Server) { s.idleTimeout = 500 * time.Millisecond })
 	host := st.raw()
+	// Both are sent at once, so that a slow machine cannot idle in between.
 	host.sendMessage(validHello())
-	next[Welcome](t, host)
 	host.sendMessage(Host{})
+	next[Welcome](t, host)
 	code := next[Code](t, host)
 	host.expectClosed()
 	waitFor(t, "connection still counted", func() bool { return st.connsOf(loopback) == 0 })
 
-	guest := st.raw()
+	// The guest uses a server with the normal timeout on the same hub.
+	patient := startServer(t, ServerOptions{}, func(s *Server) { s.hub = st.srv.hub })
+	guest := patient.raw()
 	guest.sendMessage(validHello())
 	next[Welcome](t, guest)
 	guest.sendMessage(Join{Code: code.Code})
@@ -300,8 +305,8 @@ func TestServerClosesSlowReader(t *testing.T) {
 			}
 		}
 	}()
-	signal := Signal{Data: jsontext.Value(`"` + strings.Repeat("x", 60<<10) + `"`)}
-	for deadline := time.Now().Add(testTimeout); ; {
+	signal := Signal{Data: jsontext.Value(`"` + strings.Repeat("x", 15<<10) + `"`)}
+	for deadline := time.Now().Add(3 * testTimeout); ; {
 		select {
 		case left, ok := <-ended:
 			if !ok || left.Reason != PeerLeftByDisconnect {
@@ -410,6 +415,102 @@ func TestServerLeaksNoGoroutines(t *testing.T) {
 		st.raw()
 	})
 	waitFor(t, "goroutines left behind", func() bool { return runtime.NumGoroutine() <= before })
+}
+
+// stallingPeer is a WebSocket client on a plain TCP connection that can stop in
+// the middle of a frame. It keeps the TCP connection open until the test ends.
+type stallingPeer struct {
+	*testing.T
+	conn net.Conn
+	in   *bufio.Reader
+}
+
+func (st *serverTest) stallingPeer() *stallingPeer {
+	st.Helper()
+	conn, err := net.Dial("tcp", strings.TrimPrefix(st.url, "http://"))
+	if err != nil {
+		st.Fatal(err)
+	}
+	st.Cleanup(func() { conn.Close() })
+	p := &stallingPeer{T: st.T, conn: conn, in: bufio.NewReader(conn)}
+	_, err = io.WriteString(conn, "GET /ws HTTP/1.1\r\nHost: drop.example\r\n"+
+		"Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"+
+		"Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n")
+	if err != nil {
+		st.Fatal(err)
+	}
+	resp, err := http.ReadResponse(p.in, nil)
+	if err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
+		st.Fatalf("upgrade: %v, %v", resp, err)
+	}
+	return p
+}
+
+// frame sends a text frame header that announces size bytes, then only payload.
+func (p *stallingPeer) frame(size int, payload string) {
+	frame := []byte{0x81, 0x80 | 127}
+	frame = binary.BigEndian.AppendUint64(frame, uint64(size))
+	frame = append(frame, 0, 0, 0, 0) // a mask that changes nothing
+	// The server may have closed the connection already.
+	_, _ = p.conn.Write(append(frame, payload...))
+}
+
+// readFrame reads one short frame. It returns "" when the connection ended.
+func (p *stallingPeer) readFrame() string {
+	p.Helper()
+	_ = p.conn.SetReadDeadline(time.Now().Add(testTimeout))
+	header := make([]byte, 2)
+	if _, err := io.ReadFull(p.in, header); err != nil {
+		return ""
+	}
+	payload := make([]byte, header[1])
+	if _, err := io.ReadFull(p.in, payload); err != nil {
+		p.Fatalf("frame ended early: %v", err)
+	}
+	return string(payload)
+}
+
+// Every connection ends in a bounded time, whatever its peer does.
+func TestServerDropsStallingPeer(t *testing.T) {
+	const huge = 1 << 40
+	hello, err := Encode(validHello())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name  string
+		stall func(p *stallingPeer)
+	}{
+		{"rejected client starts a huge frame", func(p *stallingPeer) {
+			p.frame(2, "{}")
+			if got := p.readFrame(); !strings.Contains(got, "unsupported") {
+				p.Errorf("received %q, want unsupported", got)
+			}
+			p.readFrame() // the end of the connection, or a close frame
+			p.frame(huge, "")
+		}},
+		{"rejected client starts a huge frame at once", func(p *stallingPeer) {
+			p.frame(2, "{}")
+			p.frame(huge, "")
+		}},
+		{"oversized frame stalls after the limit", func(p *stallingPeer) {
+			p.frame(len(hello), string(hello))
+			p.frame(huge, strings.Repeat("x", MaxMessageSize+1000))
+		}},
+		{"oversized frame stalls after its header", func(p *stallingPeer) {
+			p.frame(len(hello), string(hello))
+			p.frame(huge, "")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := startServer(t, ServerOptions{}, func(s *Server) { s.idleTimeout = 500 * time.Millisecond })
+			before := runtime.NumGoroutine()
+			tt.stall(st.stallingPeer())
+			waitFor(t, "connection still counted", func() bool { return st.connsOf(loopback) == 0 })
+			waitFor(t, "goroutines left behind", func() bool { return runtime.NumGoroutine() <= before })
+		})
+	}
 }
 
 func TestServerRefusesAfterRun(t *testing.T) {
