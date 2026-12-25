@@ -49,16 +49,15 @@ func (b *raceBoard) pick(rng *rand.Rand) (host Host, guest Join) {
 
 func TestHubConcurrency(t *testing.T) {
 	const workers, steps = 32, 1500
-	const disconnect = 10 // the action
 	var (
-		hub     = NewHub(HubConfig{})
-		board   raceBoard
-		clock   atomic.Int64 // milliseconds; moves on with every step
-		paired  atomic.Int64
-		relayed atomic.Int64
-		ended   atomic.Int64 // connections that the hub ended by itself
-		conns   [workers]*Conn
-		wg      sync.WaitGroup
+		hub      = NewHub(HubConfig{})
+		board    raceBoard
+		clock    atomic.Int64 // milliseconds; moves on with every step
+		paired   atomic.Int64
+		relayed  atomic.Int64
+		replaced atomic.Int64 // connections that received replaced
+		conns    [workers]*Conn
+		wg       sync.WaitGroup
 	)
 	now := func() time.Time {
 		return start.Add(time.Duration(clock.Add(100)) * time.Millisecond)
@@ -79,8 +78,7 @@ func TestHubConcurrency(t *testing.T) {
 					hub.Handle(c, validHello(), now())
 				}
 				host, guest := board.pick(rng)
-				action := rng.IntN(16)
-				switch action {
+				switch rng.IntN(16) {
 				case 0, 1, 2:
 					hub.Handle(c, Host{}, now())
 				case 3:
@@ -95,14 +93,14 @@ func TestHubConcurrency(t *testing.T) {
 					hub.Handle(c, Unhost{}, now())
 				case 9:
 					hub.Handle(c, Leave{}, now())
-				case disconnect:
+				case 10:
 					hub.Disconnect(c, now())
 				case 11:
 					hub.Sweep(now())
 				default:
 					hub.Handle(c, Signal{Data: jsontext.Value(`1`)}, now())
 				}
-				messages, isEnded := drain(t, c)
+				messages, ended := drain(t, c)
 				for _, m := range messages {
 					board.learn(m, joined)
 					switch m.(type) {
@@ -110,12 +108,11 @@ func TestHubConcurrency(t *testing.T) {
 						paired.Add(1)
 					case Signal:
 						relayed.Add(1)
+					case Replaced:
+						replaced.Add(1)
 					}
 				}
-				if isEnded {
-					if action != disconnect {
-						ended.Add(1)
-					}
+				if ended {
 					hub.Disconnect(c, now())
 					c = nil
 				}
@@ -124,11 +121,11 @@ func TestHubConcurrency(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if paired.Load() == 0 || relayed.Load() == 0 || ended.Load() == 0 {
+	if paired.Load() == 0 || relayed.Load() == 0 || replaced.Load() == 0 {
 		t.Errorf("%d paired and %d signal messages, %d replaced connections, want some of each",
-			paired.Load(), relayed.Load(), ended.Load())
+			paired.Load(), relayed.Load(), replaced.Load())
 	}
-	t.Logf("%d paired, %d signal, %d replaced", paired.Load(), relayed.Load(), ended.Load())
+	t.Logf("%d paired, %d signal, %d replaced", paired.Load(), relayed.Load(), replaced.Load())
 
 	held := map[string]bool{}
 	for _, c := range conns {
@@ -156,6 +153,8 @@ func TestHubConcurrency(t *testing.T) {
 		t.Errorf("hub knows %d codes, connections hold %d", len(hub.hosts), len(held))
 	}
 
+	checkReservationLists(t, hub)
+
 	for _, c := range conns {
 		if c != nil {
 			hub.Disconnect(c, now())
@@ -164,4 +163,5 @@ func TestHubConcurrency(t *testing.T) {
 	if len(hub.conns) != 0 || len(hub.hosts) != 0 {
 		t.Errorf("after disconnecting all: %d addresses, %d codes, want none", len(hub.conns), len(hub.hosts))
 	}
+	checkReservationLists(t, hub)
 }

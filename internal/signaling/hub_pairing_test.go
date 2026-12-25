@@ -184,7 +184,7 @@ func TestGuestReturn(t *testing.T) {
 			guest := ht.clientFrom(addr, validHello())
 			ht.handle(guest, Join{Code: code, Token: token})
 			ht.expect(host, PeerLeft{Reason: PeerLeftByDisconnect}, Paired{Role: RoleHost, Peer: peer})
-			ht.expectEnded(old)
+			ht.expectEnded(old, Replaced{}) // scenario Old guest connection is told
 			got := one[Paired](ht, guest)
 			if got.Role != RoleGuest || got.Token == "" || got.Token == token {
 				t.Errorf("guest received %+v after token %s", got, token)
@@ -228,7 +228,7 @@ func TestGuestReturn(t *testing.T) {
 		guest := ht.clientFrom(addr, validHello())
 		ht.handle(guest, Join{Code: code, Token: token})
 		ht.expect(guest, JoinFailed{Reason: JoinAway})
-		ht.expectEnded(old)
+		ht.expectEnded(old, Replaced{}) // scenario Old guest connection is told
 		if messages, ended := drain(t, host); len(messages) != SendQueueLength || !ended {
 			t.Errorf("host has %d messages, ended %v", len(messages), ended)
 		}

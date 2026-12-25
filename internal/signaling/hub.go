@@ -6,9 +6,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"maps"
 	"math/big"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 )
@@ -20,6 +20,8 @@ const (
 	codeTries = 20
 	// tokenBytes is the size of a token before hex encoding.
 	tokenBytes = 16
+	// maxReservations bounds the reserved codes of one client address.
+	maxReservations = 4
 )
 
 // HubConfig configures a Hub.
@@ -43,17 +45,19 @@ type Hub struct {
 	welcome Welcome
 	rand    io.Reader
 
-	mu       sync.Mutex // guards the fields below and those of every Conn
-	conns    map[netip.Prefix]int
-	hosts    map[string]*Conn // by code, whether hosting or paired
-	reserved map[string]reservation
-	limiter  Limiter
+	mu         sync.Mutex // guards the fields below and those of every Conn
+	conns      map[netip.Prefix]int
+	hosts      map[string]*Conn // by code, whether hosting or paired
+	reserved   map[string]reservation
+	reservedBy map[netip.Prefix][]string // the codes in reserved, oldest first
+	limiter    Limiter
 }
 
 // reservation keeps a code for a host that disconnected.
 type reservation struct {
 	token   string
 	expires time.Time
+	key     netip.Prefix // of the host's address, as in reservedBy
 }
 
 type connState int
@@ -95,10 +99,11 @@ func NewHub(cfg HubConfig) *Hub {
 			ClientVersion: cfg.ClientVersion,
 			ICEServers:    cfg.ICEServers,
 		},
-		rand:     cfg.Rand,
-		conns:    map[netip.Prefix]int{},
-		hosts:    map[string]*Conn{},
-		reserved: map[string]reservation{},
+		rand:       cfg.Rand,
+		conns:      map[netip.Prefix]int{},
+		hosts:      map[string]*Conn{},
+		reserved:   map[string]reservation{},
+		reservedBy: map[netip.Prefix][]string{},
 	}
 }
 
@@ -143,9 +148,11 @@ func (h *Hub) Disconnect(c *Conn, now time.Time) {
 func (h *Hub) Sweep(now time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	maps.DeleteFunc(h.reserved, func(_ string, r reservation) bool {
-		return !now.Before(r.expires)
-	})
+	for code := range h.reserved {
+		if !h.isReserved(code, now) {
+			h.unreserve(code)
+		}
+	}
 	h.limiter.Sweep(now)
 }
 
@@ -206,7 +213,7 @@ func (h *Hub) handleHost(c *Conn, m Host, now time.Time) {
 			}
 			token = h.newToken()
 		}
-		delete(h.reserved, code)
+		h.unreserve(code) // reclaimed, or expired and drawn again
 		h.hosts[code] = c
 		c.code, c.token = code, token
 		c.state = stateHosting
@@ -221,8 +228,7 @@ func (h *Hub) handleUnhost(c *Conn) {
 	if c.state != stateHosting {
 		return
 	}
-	delete(h.hosts, c.code)
-	c.code, c.token = "", ""
+	h.release(c)
 	c.state = stateIdle
 }
 
@@ -240,7 +246,7 @@ func (h *Hub) handleJoin(c *Conn, m Join, now time.Time) {
 	if host != nil && host.state == statePaired && sameToken(m.Token, host.partner.guestToken) {
 		// The guest is back before the server noticed that its old connection
 		// is dead. Telling the host can end the host too, if its queue is full.
-		h.end(host.partner, now)
+		h.replace(host.partner, now)
 		host = h.hosts[m.Code]
 	}
 	switch {
@@ -299,12 +305,19 @@ func (h *Hub) end(c *Conn, now time.Time) {
 	c.state = stateEnded
 	close(c.out)
 	if c.code != "" {
-		delete(h.hosts, c.code)
-		h.reserved[c.code] = reservation{token: c.token, expires: now.Add(ReservationTime)}
+		h.reserve(c, now)
+		h.release(c)
 	}
 	if partner != nil {
 		h.send(partner, PeerLeft{Reason: PeerLeftByDisconnect}, now)
 	}
+}
+
+// replace ends c because another connection took its place, and tells it so
+// unless its queue is full.
+func (h *Hub) replace(c *Conn, now time.Time) {
+	h.send(c, Replaced{}, now)
+	h.end(c, now)
 }
 
 // send queues a message for c. When the queue is full it ends c and returns
@@ -330,9 +343,45 @@ func (h *Hub) send(c *Conn, m Message, now time.Time) bool {
 // its host is back before the server noticed that the connection is dead.
 func (h *Hub) reclaim(code, token string, now time.Time) bool {
 	if old := h.hosts[code]; old != nil && sameToken(token, old.token) {
-		h.end(old, now) // leaves the code reserved for the token
+		// Without its code, the old connection leaves no reservation.
+		h.release(old)
+		h.replace(old, now)
+		return true
 	}
 	return h.isReserved(code, now) && sameToken(token, h.reserved[code].token)
+}
+
+// release takes the code away from its holder.
+func (h *Hub) release(c *Conn) {
+	delete(h.hosts, c.code)
+	c.code, c.token = "", ""
+}
+
+// reserve keeps the code of c for its return. The oldest reservation of the
+// same address makes room when there are too many.
+func (h *Hub) reserve(c *Conn, now time.Time) {
+	key := limiterKey(c.addr)
+	if codes := h.reservedBy[key]; len(codes) >= maxReservations {
+		h.unreserve(codes[0])
+	}
+	h.reserved[c.code] = reservation{token: c.token, expires: now.Add(ReservationTime), key: key}
+	h.reservedBy[key] = append(h.reservedBy[key], c.code)
+}
+
+// unreserve removes the reservation of a code, if there is one.
+func (h *Hub) unreserve(code string) {
+	r, ok := h.reserved[code]
+	if !ok {
+		return
+	}
+	delete(h.reserved, code)
+	codes := h.reservedBy[r.key]
+	if len(codes) == 1 {
+		delete(h.reservedBy, r.key)
+		return
+	}
+	i := slices.Index(codes, code)
+	h.reservedBy[r.key] = slices.Delete(codes, i, i+1)
 }
 
 func (h *Hub) isReserved(code string, now time.Time) bool {

@@ -444,6 +444,127 @@ func TestCodeReservation(t *testing.T) {
 	})
 }
 
+// hostFrom returns a hosting client of an address and its code message.
+func (ht *hubTest) hostFrom(addr netip.Addr) (*Conn, Code) {
+	ht.Helper()
+	c := ht.clientFrom(addr, validHello())
+	ht.handle(c, Host{})
+	return c, one[Code](ht, c)
+}
+
+// hostsFrom connects n hosts of an address, disconnects them in order and
+// returns their codes.
+func (ht *hubTest) hostsFrom(addr netip.Addr, n int) (codes []string) {
+	ht.Helper()
+	conns := make([]*Conn, n)
+	for i := range conns {
+		c, code := ht.hostFrom(addr)
+		conns[i] = c
+		codes = append(codes, code.Code)
+	}
+	for _, c := range conns {
+		ht.disconnect(c)
+	}
+	return codes
+}
+
+// checkReservations checks that exactly the given codes are reserved, and that
+// the lists per address agree with them.
+func (ht *hubTest) checkReservations(want ...string) {
+	ht.Helper()
+	for _, code := range want {
+		if !ht.hub.isReserved(code, ht.now) {
+			ht.Errorf("code %s is not reserved", code)
+		}
+	}
+	if n := len(ht.hub.reserved); n != len(want) {
+		ht.Errorf("%d reservations, want %d", n, len(want))
+	}
+	checkReservationLists(ht, ht.hub)
+}
+
+// checkReservationLists checks that each reservation is listed once, under its
+// address, and that no address exceeds the limit.
+func checkReservationLists(t testing.TB, h *Hub) {
+	t.Helper()
+	listed := 0
+	for key, codes := range h.reservedBy {
+		listed += len(codes)
+		if len(codes) == 0 || len(codes) > maxReservations {
+			t.Errorf("address %v holds %d reservations", key, len(codes))
+		}
+		for _, code := range codes {
+			if h.reserved[code].key != key {
+				t.Errorf("code %s is listed under %v by mistake", code, key)
+			}
+		}
+	}
+	if listed != len(h.reserved) {
+		t.Errorf("%d reservations are listed, %d exist", listed, len(h.reserved))
+	}
+}
+
+func TestReservationLimit(t *testing.T) {
+	five := []string{"0001", "0002", "0003", "0004", "0005"}
+	t.Run("scenario Many hosts from one address disconnect", func(t *testing.T) {
+		ht := newHubTest(t, HubConfig{Rand: drawing(five...)})
+		ht.hostsFrom(addr, 5)
+		ht.checkReservations(five[1:]...)
+		guest := ht.client("guest")
+		ht.handle(guest, Join{Code: "0001"})
+		ht.expect(guest, JoinFailed{Reason: JoinInvalid})
+		ht.handle(guest, Join{Code: "0002"})
+		ht.expect(guest, JoinFailed{Reason: JoinAway})
+		ht.hub.rand = drawing("0001")
+		if _, code := ht.host("next"); code.Code != "0001" {
+			t.Errorf("code = %s, want 0001", code.Code)
+		}
+	})
+	t.Run("IPv6 neighbors share the limit", func(t *testing.T) {
+		ht := newHubTest(t, HubConfig{Rand: drawing(five...)})
+		ht.hostsFrom(netip.MustParseAddr("2001:db8::1"), 3)
+		ht.hostsFrom(netip.MustParseAddr("2001:db8::2"), 2)
+		ht.checkReservations(five[1:]...)
+	})
+	t.Run("other addresses are not affected", func(t *testing.T) {
+		ht := newHubTest(t, HubConfig{})
+		first := ht.hostsFrom(ht.freshAddr(), maxReservations)
+		second := ht.hostsFrom(ht.freshAddr(), maxReservations)
+		ht.checkReservations(append(first, second...)...)
+	})
+	t.Run("a reclaimed code makes room", func(t *testing.T) {
+		ht := newHubTest(t, HubConfig{Rand: drawing(five...)})
+		conns := make([]*Conn, 4)
+		codes := make([]Code, 4)
+		for i := range conns {
+			conns[i], codes[i] = ht.hostFrom(addr)
+		}
+		for _, c := range conns {
+			ht.disconnect(c)
+		}
+		// Reclaimed from another address, it frees a place of the first one.
+		host := ht.client("host")
+		ht.handle(host, Host(codes[1]))
+		ht.expect(host, codes[1])
+		ht.checkReservations("0001", "0003", "0004")
+		ht.hostsFrom(addr, 1)
+		ht.checkReservations("0001", "0003", "0004", "0005")
+	})
+	t.Run("expired reservations", func(t *testing.T) {
+		ht := newHubTest(t, HubConfig{Rand: drawing("0001", "0002", "0003", "0001")})
+		ht.hostsFrom(addr, 2)
+		ht.now = ht.now.Add(ReservationTime / 2)
+		ht.hostsFrom(addr, 1)
+		ht.now = ht.now.Add(ReservationTime / 2)
+		ht.host("next") // draws the expired 0001
+		checkReservationLists(t, ht.hub)
+		ht.hub.Sweep(ht.now)
+		ht.checkReservations("0003")
+		ht.hub.Sweep(ht.now.Add(ReservationTime))
+		ht.checkReservations()
+	})
+}
+
 func TestHostTakeover(t *testing.T) {
 	t.Run("scenario Host changes network", func(t *testing.T) {
 		ht := newHubTest(t, HubConfig{})
@@ -451,8 +572,8 @@ func TestHostTakeover(t *testing.T) {
 		host := ht.client("host")
 		ht.handle(host, Host(code))
 		ht.expect(host, code)
-		ht.expectEnded(old)
-		ht.disconnect(old) // must not touch the code of the new connection
+		ht.expectEnded(old, Replaced{}) // scenario Old connection is told
+		ht.disconnect(old)              // must not touch the code of the new connection
 		ht.join(host, ht.client("guest"), code.Code)
 	})
 	t.Run("scenario Takeover during a pairing", func(t *testing.T) {
@@ -464,8 +585,32 @@ func TestHostTakeover(t *testing.T) {
 		ht.handle(host, Host(code))
 		ht.expect(host, code)
 		ht.expect(guest, PeerLeft{Reason: PeerLeftByDisconnect})
-		ht.expectEnded(old)
+		ht.expectEnded(old, Replaced{}) // scenario Old connection is told
 		ht.join(host, guest, code.Code)
+	})
+	t.Run("old queue is full", func(t *testing.T) {
+		ht := newHubTest(t, HubConfig{})
+		old, code := ht.host("host")
+		for range SendQueueLength {
+			ht.handle(old, Ping{})
+		}
+		host := ht.client("host")
+		ht.handle(host, Host(code))
+		ht.expect(host, code)
+		messages, ended := drain(t, old)
+		if len(messages) != SendQueueLength || messages[len(messages)-1] != (Pong{}) || !ended {
+			t.Errorf("old connection has %d messages, ended %v", len(messages), ended)
+		}
+		ht.checkReservations()
+	})
+	t.Run("takeover evicts no reservation", func(t *testing.T) {
+		ht := newHubTest(t, HubConfig{Rand: drawing("0001", "0002", "0003", "0004", "0005")})
+		codes := ht.hostsFrom(addr, maxReservations)
+		_, code := ht.hostFrom(addr)
+		host := ht.clientFrom(addr, validHello())
+		ht.handle(host, Host(code))
+		ht.expect(host, code)
+		ht.checkReservations(codes...)
 	})
 	t.Run("scenario Wrong token", func(t *testing.T) {
 		ht := newHubTest(t, HubConfig{})
