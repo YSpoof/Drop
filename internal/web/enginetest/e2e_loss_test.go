@@ -28,28 +28,33 @@ import (
 // lossFile is the size of the files that are on their way when a link is lost.
 const lossFile = 32 << 20
 
+// lossServerFile is the size of those that are on their way when the signaling
+// server stops.
+const lossServerFile = 48 << 20
+
 // lossPair is an enginePair whose clients meet over a lossNet. Both can change
 // during a test.
 type lossPair struct {
 	enginePair
 	net     *lossNet
-	profile *enginetest.Profile
 	browser *enginetest.Browser
 	sources map[string]string // the paths of the files of the Go peer
+
+	mu    sync.Mutex
+	begun []string // the names of all downloads
 }
 
 func newLossPair(t *testing.T) *lossPair {
 	t.Helper()
 	n := newLossNet(t)
-	profile := enginetest.NewProfile(t)
-	p := &lossPair{net: n, profile: profile, browser: profile.Start(t), sources: map[string]string{}}
+	p := &lossPair{net: n, browser: enginetest.NewProfile(t).Start(t), sources: map[string]string{}}
 	p.enginePair = enginePair{t: t, server: n.server}
 	p.startPeer(t.TempDir())
 	p.page = feedTab{p.browser.Open(t, n.server.URL+enginetest.AssetPath+"test/engineLoss.html"), t}
 	p.page.Timeout = endToEndTimeout
 	t.Cleanup(func() { p.page.Close() })
 	p.page.Wait(t, `globalThis.tab?.last("resetEnd")`)
-	p.logDownloads()
+	p.watchDownloads()
 	t.Cleanup(func() {
 		if !t.Failed() {
 			return
@@ -64,34 +69,19 @@ func newLossPair(t *testing.T) *lossPair {
 	return p
 }
 
-// logDownloads logs what the browser tells of its downloads when the test fails.
-func (p *lossPair) logDownloads() {
+// watchDownloads notes each download that a page begins.
+func (p *lossPair) watchDownloads() {
 	p.t.Helper()
-	var mu sync.Mutex
-	var lines []string
 	err := chromedp.ListenBrowser(p.page.Context(), func(ev any) {
-		mu.Lock()
-		defer mu.Unlock()
-		now := time.Now().Format("05.000")
-		switch ev := ev.(type) {
-		case *browser.EventDownloadWillBegin:
-			lines = append(lines, fmt.Sprintf("%s begins %+v", now, *ev))
-		case *browser.EventDownloadProgress:
-			if ev.State != browser.DownloadProgressStateInProgress {
-				lines = append(lines, fmt.Sprintf("%s ends %+v", now, *ev))
-			}
+		if ev, ok := ev.(*browser.EventDownloadWillBegin); ok {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.begun = append(p.begun, ev.SuggestedFilename)
 		}
 	})
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	p.t.Cleanup(func() {
-		mu.Lock()
-		defer mu.Unlock()
-		if p.t.Failed() {
-			p.t.Logf("downloads:\n%s", strings.Join(lines, "\n"))
-		}
-	})
 }
 
 // startPeer starts the Go peer without a session.
@@ -276,20 +266,12 @@ func (p *lossPair) wantOnce(inPeer []string, downloads int) {
 		p.t.Errorf("%d items in the states %q, want %q: %+v", len(items), got, want, items)
 	}
 	p.wantOnceAtPeer(inPeer...)
-	saved, err := os.ReadDir(p.profile.Downloads)
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	if len(saved) != downloads {
-		p.t.Errorf("the browser saved %d files, want %d", len(saved), downloads)
-		for _, entry := range saved {
-			info, err := entry.Info()
-			if err != nil {
-				p.t.Error(err)
-				continue
-			}
-			p.t.Logf("%s with %d bytes of %s", entry.Name(), info.Size(), info.ModTime().Format("05.000"))
-		}
+	// Not the files in the folder: Chrome also puts files of its own there, which
+	// no page asked for and no event names.
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.begun) != downloads {
+		p.t.Errorf("the browser began the downloads %q, want %d", p.begun, downloads)
 	}
 }
 
@@ -355,9 +337,9 @@ func TestEndToEndLossOfLink(t *testing.T) {
 // and its transfers go on.
 func (p *lossPair) serverDown(hub *signaling.Hub) {
 	p.t.Helper()
-	p.source("go.bin", bigFile, goSeed)
+	p.source("go.bin", lossServerFile, goSeed)
 	p.addSource("go.bin")
-	p.page.addGenerated("browser.bin", bigFile, browserSeed)
+	p.page.addGenerated("browser.bin", lossServerFile, browserSeed)
 	offer := p.peer.waitOffer("browser.bin")
 	p.peer.engine.Pull(offer.ID)
 	p.pullInPage("go.bin")
@@ -375,7 +357,7 @@ func (p *lossPair) serverDown(hub *signaling.Hub) {
 			p.net.startHub(hub)
 		}
 	}
-	p.wantBoth("browser.bin", "go.bin", bigFile)
+	p.wantBoth("browser.bin", "go.bin", lossServerFile)
 	for _, name := range []string{"browser.bin", "go.bin"} {
 		p.page.want(fmt.Sprintf(`tab.offsets(%q)`, name), "[0]")
 	}
