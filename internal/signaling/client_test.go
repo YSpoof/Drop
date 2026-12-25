@@ -22,17 +22,18 @@ type testClient struct {
 
 func (st *serverTest) client(name string) *testClient {
 	st.Helper()
-	return st.pingingClient(name, PingInterval)
+	return st.clientWith(name, &Client{pingInterval: PingInterval, pongTimeout: PongTimeout})
 }
 
-func (st *serverTest) pingingClient(name string, interval time.Duration) *testClient {
+// clientWith connects a Client that has only its durations set.
+func (st *serverTest) clientWith(name string, c *Client) *testClient {
 	st.Helper()
 	// Cancelled on return: the context must not outlive the handshake.
 	ctx, cancel := context.WithTimeout(st.Context(), testTimeout)
 	defer cancel()
 	hello := validHello()
 	hello.Name = name
-	c, welcome, err := dial(ctx, st.url, hello, interval)
+	welcome, err := c.dial(ctx, st.url, hello)
 	if err != nil {
 		st.Fatalf("dial: %v", err)
 	}
@@ -147,7 +148,7 @@ func TestDialEndsWithContext(t *testing.T) {
 func TestClientPings(t *testing.T) {
 	const idle = 500 * time.Millisecond
 	st := startServer(t, ServerOptions{}, func(s *Server) { s.idleTimeout = idle })
-	c := st.pingingClient("quiet", idle/10)
+	c := st.clientWith("quiet", &Client{pingInterval: idle / 10, pongTimeout: idle})
 	received := make(chan error, 1)
 	go func() {
 		m, err := c.read()
@@ -165,19 +166,9 @@ func TestClientPings(t *testing.T) {
 	<-received
 }
 
-func TestClientAlive(t *testing.T) {
-	st := startServer(t, ServerOptions{}, nil)
-	c := st.client("connected")
-	go c.Receive(context.Background())
-	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
-	defer cancel()
-	if err := c.Alive(ctx); err != nil {
-		t.Errorf("Alive with a server that answers: %v", err)
-	}
-}
-
-func TestClientAliveStalledServer(t *testing.T) {
-	// After the handshake this server keeps the socket open and reads nothing.
+// stalledServer returns the URL of a server that completes the handshake, then
+// keeps the socket open and neither reads nor writes.
+func stalledServer(t *testing.T) string {
 	release := make(chan struct{})
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ws, err := websocket.Accept(w, r, nil)
@@ -190,15 +181,33 @@ func TestClientAliveStalledServer(t *testing.T) {
 			[]byte(`{"type":"welcome","version":"x","clientVersion":1,"iceServers":[]}`))
 		<-release
 	}))
-	defer web.Close()
+	t.Cleanup(func() {
+		close(release)
+		web.Close()
+	})
+	return web.URL
+}
+
+func TestClientAlive(t *testing.T) {
+	st := startServer(t, ServerOptions{}, nil)
+	c := st.client("connected")
+	go c.Receive(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
+	defer cancel()
+	if err := c.Alive(ctx); err != nil {
+		t.Errorf("Alive with a server that answers: %v", err)
+	}
+}
+
+func TestClientAliveStalledServer(t *testing.T) {
+	url := stalledServer(t)
 	dialCtx, cancel := context.WithTimeout(t.Context(), testTimeout)
 	defer cancel()
-	c, _, err := Dial(dialCtx, web.URL, validHello())
+	c, _, err := Dial(dialCtx, url, validHello())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
-	defer close(release)
+	defer c.ws.CloseNow() // Close would wait for the server
 	go c.Receive(context.Background())
 
 	const limit = 200 * time.Millisecond
@@ -211,6 +220,39 @@ func TestClientAliveStalledServer(t *testing.T) {
 	if took := time.Since(began); took > limit+2*time.Second {
 		t.Errorf("Alive took %v with a limit of %v", took, limit)
 	}
+}
+
+func TestClientDetectsSilentServer(t *testing.T) {
+	const interval, timeout = 100 * time.Millisecond, 200 * time.Millisecond
+	url := stalledServer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
+	defer cancel()
+	c := &Client{pingInterval: interval, pongTimeout: timeout}
+	if _, err := c.dial(ctx, url, validHello()); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	began := time.Now()
+	if _, err := c.Receive(ctx); !errors.Is(err, ErrServerSilent) {
+		t.Errorf("pending Receive: %v, want ErrServerSilent", err)
+	}
+	// The second is slack for a busy machine.
+	if took := time.Since(began); took > interval+timeout+time.Second {
+		t.Errorf("a silent server was noticed after %v, want %v", took, interval+timeout)
+	}
+	if _, err := c.Receive(ctx); !errors.Is(err, ErrServerSilent) {
+		t.Errorf("later Receive: %v, want ErrServerSilent", err)
+	}
+}
+
+// A caller that is busy between two calls of Receive does not make a server
+// that answers look silent.
+func TestClientWithoutReceiveStaysConnected(t *testing.T) {
+	st := startServer(t, ServerOptions{}, nil)
+	c := st.clientWith("busy", &Client{pingInterval: 20 * time.Millisecond, pongTimeout: 50 * time.Millisecond})
+	time.Sleep(300 * time.Millisecond)
+	c.send(Host{})
+	next[Code](t, c)
 }
 
 func TestClientReceiveSkipsUnknownFrames(t *testing.T) {

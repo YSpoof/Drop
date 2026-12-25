@@ -5,48 +5,67 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
 )
 
-// ErrUnsupported means that the server rejected the hello of the client, most
-// likely because it speaks another protocol version.
-var ErrUnsupported = errors.New("signaling: the server does not support this client")
+// PongTimeout is how long the server may stay silent after a ping of the client.
+const PongTimeout = 5 * time.Second
+
+var (
+	// ErrUnsupported means that the server rejected the hello of the client,
+	// most likely because it speaks another protocol version.
+	ErrUnsupported = errors.New("signaling: the server does not support this client")
+	// ErrServerSilent means that the client closed the connection because
+	// nothing arrived within PongTimeout after a ping.
+	ErrServerSilent = errors.New("signaling: the server is silent")
+)
 
 // Client is a connection to a signaling server that has completed the
 // handshake. It does not reconnect. Its methods may be called from several
 // goroutines at once, except that only one may call Receive.
 type Client struct {
+	pingInterval time.Duration
+	pongTimeout  time.Duration
+
 	ws       *websocket.Conn
 	stopPing context.CancelFunc
 	pinging  sync.WaitGroup
+	reads    atomic.Uint64 // goes up when a read starts and when it ends: odd while one waits
+	silent   atomic.Bool   // set before the client closes a silent connection
 }
 
 // Dial connects to the signaling endpoint at url, sends hello and waits for the
 // answer of the server. It sets hello.V itself. It fails with ErrUnsupported
 // when the server rejects the hello. ctx bounds only the handshake.
 func Dial(ctx context.Context, url string, hello Hello) (*Client, Welcome, error) {
-	return dial(ctx, url, hello, PingInterval)
+	c := &Client{pingInterval: PingInterval, pongTimeout: PongTimeout}
+	welcome, err := c.dial(ctx, url, hello)
+	if err != nil {
+		return nil, Welcome{}, err
+	}
+	return c, welcome, nil
 }
 
-// dial is Dial with a ping interval that tests can shorten.
-func dial(ctx context.Context, url string, hello Hello, pingInterval time.Duration) (*Client, Welcome, error) {
+// dial connects a Client that has only its durations set.
+func (c *Client) dial(ctx context.Context, url string, hello Hello) (Welcome, error) {
 	ws, _, err := websocket.Dial(ctx, url, nil)
 	if err != nil {
-		return nil, Welcome{}, fmt.Errorf("signaling: dial: %w", err)
+		return Welcome{}, fmt.Errorf("signaling: dial: %w", err)
 	}
 	ws.SetReadLimit(MaxMessageSize)
-	c := &Client{ws: ws}
+	c.ws = ws
 	welcome, err := c.handshake(ctx, hello)
 	if err != nil {
 		ws.CloseNow()
-		return nil, Welcome{}, err
+		return Welcome{}, err
 	}
 	pingCtx, stopPing := context.WithCancel(context.Background())
 	c.stopPing = stopPing
-	c.pinging.Go(func() { c.ping(pingCtx, pingInterval) })
-	return c, welcome, nil
+	c.pinging.Go(func() { c.ping(pingCtx) })
+	return welcome, nil
 }
 
 func (c *Client) handshake(ctx context.Context, hello Hello) (Welcome, error) {
@@ -86,11 +105,17 @@ func (c *Client) Send(ctx context.Context, m Message) error {
 //
 // After the server closed the connection, the error wraps a
 // websocket.CloseError, or the network error when there was no close handshake.
-// Receive also fails after Close.
+// It wraps ErrServerSilent after the client gave up a silent server, which it
+// can notice only while a Receive is waiting. Receive also fails after Close.
 func (c *Client) Receive(ctx context.Context) (Message, error) {
 	for {
+		c.reads.Add(1)
 		_, data, err := c.ws.Read(ctx)
+		c.reads.Add(1)
 		if err != nil {
+			if c.silent.Load() {
+				err = ErrServerSilent
+			}
 			return nil, fmt.Errorf("signaling: receive: %w", err)
 		}
 		m, err := Decode(data)
@@ -124,9 +149,10 @@ func (c *Client) Close() error {
 	return err
 }
 
-// ping keeps the connection alive until ctx ends or a ping cannot be sent.
-func (c *Client) ping(ctx context.Context, interval time.Duration) {
-	ticker := time.NewTicker(interval)
+// ping keeps the connection alive until ctx ends or a ping cannot be sent, and
+// closes it when the server is silent after a ping.
+func (c *Client) ping(ctx context.Context) {
+	ticker := time.NewTicker(c.pingInterval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -134,6 +160,15 @@ func (c *Client) ping(ctx context.Context, interval time.Duration) {
 			return
 		case <-ticker.C:
 		}
+		// The server is silent if one read waits all the time from here to the
+		// timeout. Without a waiting read nobody knows what has arrived.
+		read := c.reads.Load()
+		time.AfterFunc(c.pongTimeout, func() {
+			if read%2 == 1 && c.reads.Load() == read {
+				c.silent.Store(true)
+				c.ws.CloseNow()
+			}
+		})
 		// Not derived from ctx: ending a write early would break the closing
 		// handshake of Close.
 		sendCtx, cancel := context.WithTimeout(context.Background(), writeTimeout)
