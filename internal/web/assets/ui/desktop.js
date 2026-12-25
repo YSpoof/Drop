@@ -7,32 +7,44 @@ import {connectDesktopShell} from "./desktopShell.js";
 import {addShowInFolder} from "./desktopTrays.js";
 import {shellReady, start} from "./start.js";
 
-async function firstState(feed) {
-  const {promise, resolve} = Promise.withResolvers();
-  const leave = feed.subscribe(({type}) => {
-    if (type === "resetEnd") resolve();
+/**
+ * Listens before the page does. `firstState` is fulfilled when the app has sent
+ * its state. The app tells the problems with the paths of its start only once,
+ * directly after it, so `pageFeed` hands them to the page when that listens.
+ */
+function listenEarly(feed) {
+  const {promise: firstState, resolve} = Promise.withResolvers();
+  const problems = [];
+  const leave = feed.subscribe((event) => {
+    if (event.type === "resetEnd") resolve();
+    if (event.type === "addedProblem") problems.push(event);
   });
-  await promise;
-  leave();
+  const pageFeed = {
+    ...feed,
+    subscribe(listener) {
+      // New files are followed also in a folder that the system cannot watch, so
+      // the page says nothing about it.
+      const receive = (event) => {
+        if (event.type !== "addedProblem" || event.reason !== "watch") listener(event);
+      };
+      const end = feed.subscribe(receive);
+      leave();
+      problems.splice(0).forEach(receive);
+      return end;
+    },
+  };
+  return {firstState, pageFeed};
 }
-
-// New files are followed also in a folder that the system cannot watch, so the
-// page says nothing about it.
-const withoutWatchProblems = (feed) => ({
-  ...feed,
-  subscribe: (listener) => feed.subscribe((event) => {
-    if (event.type !== "addedProblem" || event.reason !== "watch") listener(event);
-  }),
-});
 
 async function startPage() {
   document.documentElement.dataset.desktop = "";
   const {feed, store, host} = createDesktopFeed();
+  const {firstState, pageFeed} = listenEarly(feed);
   await shellReady();
   connectDesktopShell({feed, openLink: host.openLink});
   // Before it, the store does not know whether the first run is over.
-  await firstState(feed);
-  const {toasts, model} = await start({feed: withoutWatchProblems(feed), store, host});
+  await firstState;
+  const {toasts, model} = await start({feed: pageFeed, store, host});
   addShowInFolder({model, send: feed.send});
   tellFailures({feed, toasts, texts: JSON.parse(document.getElementById("texts").dataset.desktopFailures)});
 }

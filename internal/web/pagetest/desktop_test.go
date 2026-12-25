@@ -201,10 +201,19 @@ func TestDesktopFolders(t *testing.T) {
 		d.attach(linuxInfo(nil), desktopFolder("f1", "fotos"))
 		d.tell(event{"type": "addedProblem", "addedId": "f1", "path": "/home/ana/fotos", "reason": "watch"},
 			event{"type": "addedProblem", "addedId": "", "path": "/tmp/x.txt", "reason": "read"})
-		d.waitToast("error", text.AddedProblem("read", "/tmp/x.txt")) // "Missing path"
+		d.waitToast("error", text.AddedProblem("read", "/tmp/x.txt"))
 		d.wantToasts("error: " + text.AddedProblem("read", "/tmp/x.txt"))
 		d.wantText(watchedFolders, "fotos Acompanhando")
 	})
+}
+
+// Covers "Missing path": the app tells it once, directly after its state, when the
+// interface has not started yet.
+func TestDesktopMissingPath(t *testing.T) {
+	d := openDesktop(t, "")
+	d.load()
+	d.say(append(snapshot(linuxInfo(nil), usedBefore), event{"type": "addedProblem", "addedId": "", "path": "/tmp/x.txt", "reason": "read"})...)
+	d.waitToast("error", text.AddedProblem("read", "/tmp/x.txt"))
 }
 
 // Covers "Show in folder".

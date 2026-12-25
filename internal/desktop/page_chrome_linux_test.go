@@ -250,8 +250,10 @@ func TestPageInTheWindow(t *testing.T) {
 	wa.ends(0, "")
 	wa.isFree()
 
-	wa.start()
+	missing := filepath.Join(dir, "x.txt") // "Missing path"
+	wa.start(missing)
 	page = wa.openedWindow()
+	page.until(`document.getElementById("toasts")?.textContent.includes("` + missing + `")`)
 	page.until(`document.querySelector("#host:enabled")`)
 	if page.eval(`document.querySelector("dialog[open]") === null`) != true {
 		t.Error("the first run is there again at the second start")
