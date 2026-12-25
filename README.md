@@ -1,204 +1,295 @@
-# 💧 Drop
+# Drop
 
-[**Drop**](https://drop.lzart.com.br) é um aplicativo de compartilhamento de arquivos P2P, inspirado na simplicidade do [SnapDrop](https://github.com/SnapDrop/snapdrop/), mas desenvolvido com recursos adicionais para tornar a transferência de arquivos mais prática, eficiente e flexível.
+O [Drop](https://drop.lzart.com.br) compartilha arquivos entre dois dispositivos, direto de um para o outro, por WebRTC. É inspirado no [SnapDrop](https://github.com/SnapDrop/snapdrop/) e existe como app web, cliente de linha de comando e aplicativo desktop.
 
-As transferências acontecem diretamente entre os dispositivos utilizando **WebRTC**, enquanto um servidor **WebSocket** é utilizado apenas para sinalização da conexão.
+Um dispositivo gera um código de 4 dígitos e o outro entra com o código ou com o link. A partir daí os dois enviam e recebem arquivos e pastas. O servidor só apresenta os dispositivos um ao outro: os arquivos não passam por ele nem ficam guardados nele.
 
----
+## Cliente de linha de comando
 
-## ✨ Recursos
+Envia e recebe pelo terminal, no Linux e no Windows (x64). O outro dispositivo pode usar o app web, o aplicativo desktop ou outro cliente.
 
-### 🚀 Transferências P2P
+### Instalação
 
-- Comunicação direta entre os dispositivos utilizando WebRTC.
-- O servidor **não armazena seus arquivos**.
-- Menor latência, maior velocidade e privacidade.
-- Comunicação full-duplex (envie e receba ao mesmo tempo).
+Baixe o programa:
 
----
+- [Linux](https://drop.lzart.com.br/downloads/Drop-cli-linux_x64)
+- [Windows](https://drop.lzart.com.br/downloads/Drop-cli-win_x64.exe)
 
-### 📂 Arquivos de qualquer tamanho
+No Linux, na pasta do arquivo baixado:
 
-Diferente de muitas implementações que carregam o arquivo inteiro em memória antes do recebimento, o Drop realiza a transferência em **streaming**.
+```sh
+chmod +x Drop-cli-linux_x64
+mkdir -p ~/.local/bin
+mv Drop-cli-linux_x64 ~/.local/bin/drop
+```
 
-Isso significa:
+A pasta `~/.local/bin` precisa estar no `PATH`. No Windows, use o nome do arquivo baixado no lugar de `drop`.
 
-- sem necessidade de buffer completo em memória;
-- uso reduzido de RAM;
-- suporte a arquivos muito grandes.
+No Linux, para copiar o código, o link ou um texto, instale `wl-copy`, `xclip` ou `xsel`.
 
----
+### Uso
 
-### 📁 Envio de pastas
+Modo interativo, com telas (precisa de um terminal):
 
-Além de arquivos individuais, é possível enviar **pastas completas**, preservando sua estrutura de diretórios.
+```sh
+drop
+drop --host arquivo.zip
+drop --code 4821
+```
 
-Ideal para compartilhar projetos, coleções de fotos, documentos e backups.
+Sem `--host` e sem `--code` abre o menu: **Gerar um código**, **Possuo um código** e **Configurações**. Os caminhos informados são enviados na primeira sessão que conectar. Nada é baixado sem a tecla `d`.
 
----
+Modo rápido, que só imprime linhas e baixa tudo o que for oferecido:
 
-### 🔗 Códigos e links de conexão
+```sh
+drop --quick --host arquivo.zip pasta
+drop --quick --code 4821 --out recebidos
+drop --quick --host arquivo.zip < /dev/null
+```
 
-A tela inicial oferece dois caminhos: **Gerar um código** e **Possuo um código**.
+- Só com arquivos para enviar, ele sai sozinho quando todos forem entregues, recusados ou falharem e não houver download pendente.
+- Com uma pasta, ou sem nada para enviar, continua até você sair ou o outro dispositivo encerrar.
+- Para deixar em segundo plano, use `< /dev/null`.
+- Textos recebidos são impressos inteiros. O cliente não envia textos.
 
-Ao gerar, uma sessão é criada e o servidor sorteia um **PIN de 4 dígitos**. Quem gerou recebe um link pronto para compartilhar e o próprio código, ambos copiáveis, e fica aguardando o outro dispositivo.
+### Opções
 
-Do outro lado, é possível:
+| Opção | O que faz |
+|---|---|
+| `--host` | Gera um código e espera o outro dispositivo |
+| `--code <código>` | Entra em uma sessão com um código de 4 dígitos |
+| `--quick` | Modo rápido; exige `--host` ou `--code` |
+| `--out <pasta>` | Pasta dos arquivos recebidos, só nesta execução |
+| `--help` | Mostra a ajuda |
+| `--version` | Mostra a versão |
 
-- abrir o link recebido; ou
-- tocar em **Possuo um código** e digitar o PIN de 4 dígitos.
+As opções podem vir antes, entre ou depois dos caminhos, e o valor também pode ser escrito como `--code=4821`. Tudo depois de `--` é caminho:
 
-E pronto, a conexão será estabelecida e você poderá transferir arquivos de forma bidirecional.
+```sh
+drop --quick --host -- -notas.txt
+```
 
----
+### Pastas
 
-### 📥 Download seletivo
+Ao enviar uma pasta, seguem os arquivos que já estão nela e, até o fim da sessão, os novos e os alterados. Arquivos e pastas com nome iniciado por ponto e links simbólicos dentro dela são ignorados.
 
-Nem sempre é desejável baixar tudo o que está sendo enviado.
+No Linux, arquivos novos em pastas de rede (SMB, NFS) podem não ser percebidos. Os que já estavam na pasta são enviados.
 
-Por isso o Drop permite ativar/desativar o download automático.
+### Teclas
 
-Quando essa opção está desabilitada, o destinatário pode:
+No menu, `↑` `↓` movem, `Enter` confirma e `q` sai. Em qualquer tela, `Ctrl+C` fecha o programa; durante uma sessão ele pede confirmação.
 
-- visualizar os arquivos disponíveis;
-- escolher apenas os arquivos desejados;
-- ignorar os demais.
+| Tela | Teclas |
+|---|---|
+| Aguardando o outro dispositivo | `c` copia o código, `C` copia o link, `Esc` ou `q` volta |
+| Digitar o código | dígitos (ou cole o código ou o link), `Enter` entra, `Esc` volta |
+| Configurações | `↑` `↓` movem, `Enter` confirma, `Tab` completa o caminho, `Esc` volta sem salvar |
+| Lembrete de doação | `←` `→` movem, `Enter` confirma |
 
----
+Na tela de transferência há três listas:
 
-### 💻 Versão desktop (Windows e Linux)
+| Onde | Teclas |
+|---|---|
+| Todas as listas | `↑` `↓` movem, `Tab` e `Shift+Tab` trocam de lista, `e` envia um arquivo ou pasta, `q` sai da sessão |
+| Quem gerou o código | `c` copia o código, `C` copia o link |
+| Para baixar | `Enter` abre a pasta, `Esc` volta, `Espaço` marca, `a` marca todos, `d` baixa, `r` remove, `f` busca |
+| Downloads | `x` cancela, `d` tenta de novo, `Enter` abre um texto |
+| Envios | `Enter` abre a pasta, `Esc` volta, `x` ou `r` retira |
+| Texto aberto | `↑` `↓` rolam, `PgUp` e `PgDn` mudam de página, `c` copia, `Esc` volta |
+| Busca | digite para filtrar, `↑` `↓` escolhem, `Enter` vai ao arquivo, `Esc` cancela |
+| Campo de caminho | `Tab` completa, `Enter` envia, `Esc` cancela |
 
-No Windows e no Linux, o botão **Instalar Aplicativo** na barra oferece duas opções: a versão desktop ou a PWA.
+Quando há confirmação, repita a tecla que a abriu para confirmar ou use `Esc` para continuar.
 
-A versão desktop traz recursos extras:
+No modo rápido, `c` copia o código, `C` copia o link e `Ctrl+C` duas vezes seguidas sai.
 
-- transferências retomáveis;
-- pasta de download personalizada;
-- detecção automática de itens novos nas pastas;
-- envio/recebimento mais estáveis.
+### Códigos de saída
 
-[Baixar para Windows](https://drop.lzart.com.br/downloads/Drop-win_x64.exe)
+| Código | Quando |
+|---|---|
+| `0` | O programa fez o que foi pedido, ou você saiu (`q`, `Ctrl+C`, `SIGINT` ou `SIGTERM`) |
+| `1` | Qualquer erro, com uma linha que começa com `erro:` na saída de erro |
 
-[Baixar para Linux](https://drop.lzart.com.br/downloads/Drop-linux_x64)
+No modo rápido, quando ele encerra sozinho ou o outro dispositivo encerra a sessão, um arquivo não entregue (inclusive recusado) ou um download que falhou dá `1`. Quando você sai, o código é `0` mesmo com transferências pendentes.
 
-A versão desktop abre o Drop em uma janela do Chrome, Chromium ou Edge (no Windows) instalado no sistema. Para apontar para outro endereço, defina `DROP_URL` (padrão `https://drop.lzart.com.br`).
+### Servidor
 
----
+O cliente usa `wss://drop.lzart.com.br/ws`. Para usar outro servidor, defina `DROP_WS_URL` com um endereço `ws://` ou `wss://`:
 
-### ⌨️ Linha de comando (Windows e Linux)
+```sh
+DROP_WS_URL=ws://127.0.0.1:4321/ws drop --quick --host arquivo.zip
+```
 
-O `dropcli` envia e recebe arquivos pelo terminal, conectando-se a navegadores, à versão desktop ou a outro `dropcli`.
+O link de compartilhamento e o de atualização seguem esse endereço.
 
-[Baixar para Windows](https://drop.lzart.com.br/downloads/Drop-cli-win_x64.exe)
+### Arquivo de configuração
 
-[Baixar para Linux](https://drop.lzart.com.br/downloads/Drop-cli-linux_x64)
+| Sistema | Arquivo |
+|---|---|
+| Linux | `~/.config/Drop/config.json` (ou `$XDG_CONFIG_HOME/Drop/config.json`) |
+| Windows | `%LocalAppData%\Drop\config.json` |
 
-Sem argumentos, abre o menu interativo (**Gerar um código**, **Possuo um código**, **Configurações**). Opções (somente na forma longa, antes ou depois dos caminhos):
+| Campo | Conteúdo |
+|---|---|
+| `deviceId` | Identificador do dispositivo, criado no primeiro uso |
+| `deviceName` | Nome mostrado ao outro dispositivo; vazio usa o nome do computador |
+| `downloadDir` | Pasta dos arquivos recebidos; vazio usa a pasta Downloads |
+| `transferStats` | Totais de arquivos e bytes enviados e recebidos |
+| `cli` | Contagem de aberturas e controle do lembrete de doação |
+| `desktop` | Valores do aplicativo desktop, que usa o mesmo arquivo |
 
-- `--host` — gera um código e aguarda a conexão
-- `--code <pin>` — conecta-se a um código de 4 dígitos
-- `--quick` — modo rápido, com saída em linhas (requer `--host` ou `--code`)
-- `--out <pasta>` — pasta de download apenas desta execução
-- `--help` — mostra a ajuda
+Nome, pasta e estatísticas podem ser alterados em **Configurações**. Um arquivo inválido é copiado para `config.json.bak` antes de ser substituído.
 
-Exemplo: `./Drop-cli-linux_x64 --quick --host ./arquivo.zip ./pasta`
+Os arquivos recebidos vão para a pasta de `--out`, senão para `downloadDir`, senão para a pasta Downloads do sistema. No Linux, ela vem de `XDG_DOWNLOAD_DIR` (variável de ambiente ou `user-dirs.dirs`) e, sem isso, é `~/Downloads`.
 
----
+## Aplicativo desktop
 
-### 📱 Progressive Web App (PWA)
+Abre o Drop em uma janela própria, no Linux e no Windows (x64), usando o Chrome, o Chromium ou o Edge já instalado. Por enquanto ele foi montado e testado com o Chrome no Linux; a versão de Windows só foi compilada, nunca executada.
 
-Em qualquer dispositivo, o Drop também pode ser instalado como PWA, garantindo acesso mais fácil e funcionamento em tela cheia e os mesmos recursos da versão WEB.
+### Instalação
 
----
+Baixe o programa:
 
-### 🤖 Compartilhamento pelo Android
+- [Linux](https://drop.lzart.com.br/downloads/Drop-linux_x64)
+- [Windows](https://drop.lzart.com.br/downloads/Drop-win_x64.exe)
 
-Quando instalado no Android, o Drop pode aparecer no menu **Compartilhar** do sistema.
+É um único arquivo, sem instalador. No Linux, deixe-o em uma pasta fixa e, nessa pasta:
 
-Assim é possível:
+```sh
+chmod +x Drop-linux_x64
+./Drop-linux_x64
+```
 
-- compartilhar arquivos diretamente de outros aplicativos;
-- adicionar esses arquivos à fila de envio;
-- enviá-los assim que um destinatário estiver conectado.
+No Windows, abra o arquivo baixado.
 
----
+O programa não é assinado. No Windows, o SmartScreen avisa antes de abrir, e o Smart App Control, quando ligado, bloqueia o programa sem permitir exceção.
 
-### 📦 Fila de envio
+No Linux, se o sistema não tiver o portal de arquivos (`xdg-desktop-portal`), as janelas de escolha precisam de `zenity`, `qarma` ou `matedialog`. Um desses três também é necessário para a caixa de mensagem de erro; sem ele, o erro aparece só no terminal e no log.
 
-Não é necessário esperar alguém conectar para começar a selecionar arquivos.
+Nas **Configurações**, **Adicionar ao menu** (só no Linux) cria o item do Drop no menu de aplicativos e permite abrir arquivos com ele; **Remover do menu** apaga o item. Se você mover o programa, abra-o uma vez do novo lugar para o item ser corrigido.
 
-Você pode:
+### Navegadores
 
-- adicionar arquivos antecipadamente;
-- organizar tudo que será enviado;
-- iniciar a transferência assim que um dispositivo estiver disponível.
+É preciso a versão 119 ou mais nova. O Drop usa o primeiro que funcionar, nesta ordem:
 
----
+| Sistema | Onde procura |
+|---|---|
+| Linux | `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` e `microsoft-edge-stable`, no `PATH` |
+| Windows | Chrome, Chromium e Edge, pelo caminho registrado no sistema e pelas pastas de instalação usuais |
 
-## 🔒 Privacidade
+A janela usa um perfil só do Drop: o seu perfil do navegador não é lido nem alterado.
 
-O servidor utilizado pelo Drop é responsável **apenas pela sinalização da conexão**.
+### Uso
 
-Os arquivos trafegam diretamente entre os dispositivos através do WebRTC.
+Arquivos e pastas entram pelas janelas **Escolher arquivos** e **Escolher pasta**, arrastando para a janela, colando ou pela linha de comando (os comandos abaixo são do Linux):
 
-O servidor **não armazena** e **não vê** os arquivos enviados.
+```sh
+./Drop-linux_x64 arquivo.zip pasta
+```
 
----
+Eles vão para a lista de envio e são lidos direto do disco, sem cópia; a sessão não começa sozinha. O que não é um arquivo no disco, como uma captura de tela colada, é recusado: salve antes.
 
-## ⚙️ Tecnologias
+Os arquivos recebidos são salvos sozinhos na pasta de downloads, que pode ser trocada nas **Configurações** quando não há sessão. Se ela não puder ser usada, nenhuma sessão começa. **Mostrar na pasta** e **Abrir pasta de downloads** levam até eles; o Drop nunca abre um arquivo recebido.
 
-- [WebRTC](https://developer.mozilla.org/en-US/docs/Glossary/WebRTC)
-- [WebSocket](https://developer.mozilla.org/en-US/docs/Web/API/WebSocket)
-- [Progressive Web App (PWA)](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps)
-- [Rust](https://www.rust-lang.org/) (backend, versão desktop e linha de comando)
-- [Streaming de arquivos](https://developer.mozilla.org/en-US/docs/Web/API/Streams_API)
-- [SvelteKit](https://svelte.dev/docs/kit/introduction)
+Há só um Drop aberto por usuário. Abrir de novo traz a janela para a frente e, se houver caminhos, os coloca na lista.
 
----
+Fechar a janela encerra a sessão e o programa. Com transferências em andamento, o navegador pode pedir confirmação. Um download interrompido continua de onde parou quando o mesmo dispositivo oferecer o arquivo de novo.
 
-## 🚀 Como usar
+### Sem Chrome, Chromium ou Edge
 
-1. Abra o Drop em ambos os dispositivos.
-2. Em um deles, toque em **Gerar um código** e compartilhe o link ou o código de 4 dígitos. No outro, abra o link recebido ou toque em **Possuo um código** e digite o PIN.
-3. Arraste arquivos ou pastas para a janela.
-4. Caso prefira, adicione os arquivos à fila antes mesmo da conexão.
-5. O destinatário poderá aceitar tudo ou selecionar apenas os arquivos desejados.
-6. A transferência acontecerá diretamente entre os dispositivos.
+Sem um navegador que sirva para a janela, o Drop abre em uma aba do navegador padrão. Mantenha a aba aberta. Escolher arquivos, pastas e a pasta de downloads continua funcionando, mas:
 
----
+- arquivos arrastados ou colados são recusados;
+- ao fechar a aba, o programa leva 10 segundos para encerrar, ou 60 se houver transferências;
+- abrir o Drop de novo abre outra aba, em vez de trazer a anterior para a frente;
+- uma aba fechada ou travada não é reaberta sozinha;
+- as notificações dependem da sua permissão.
 
-## 📈 Ideias / Melhorias futuras
+Para encerrar na hora, use **Sair do Drop**.
 
-- Compartilhamento em grupo
+### Servidor, configuração e dados
 
-> Atuamente o WS fica aberto até apenas uma conexão ser feita
+A janela mostra uma página servida pelo próprio programa em `127.0.0.1`, em uma porta nova a cada abertura. Ele só atende programas do mesmo usuário do computador que tenham o segredo daquela execução.
 
-- Servidor atuar como intermediario
+Nome, pasta de downloads e estatísticas são os mesmos do cliente de linha de comando, no mesmo [arquivo de configuração](#arquivo-de-configuração).
 
-> Seria legal se desse para o servidor guardar os arquivos temporáriamente mediante uma configuração no .env para habilitar essa feature com uma senha de acesso
+`DROP_WS_URL` também vale aqui:
 
-- Documentar/Refatorar algumas partes do código
+```sh
+DROP_WS_URL=ws://127.0.0.1:4321/ws ./Drop-linux_x64
+```
 
-> Algumas coisas estão bem complexas, se desse para simplificar seria o ideal.
+| Sistema | Pasta de dados |
+|---|---|
+| Linux | `~/.local/share/Drop` (ou `$XDG_DATA_HOME/Drop`) |
+| Windows | `%LocalAppData%\Drop`, a mesma do `config.json` |
 
----
+Nela ficam os perfis do navegador e o log, `desktop.log` (o da execução anterior é `desktop.log.1`). O log não guarda códigos, textos nem nomes de arquivos transferidos.
 
-## 🛠️ Desenvolvimento
+`./Drop-linux_x64 --version` mostra a versão sem abrir a janela.
 
-Use o `Makefile` na raiz:
+## Desenvolvimento
 
-- `make build` — roda `build-cli`, `build-desktop` e `build-backend`, nessa ordem
-- `make build-backend` — compila o frontend (adapter-static) e o backend em Rust, que embute o frontend e os binários em `downloads/` (`bin/backend`)
-- `make build-cli` — gera `Drop-cli-linux_x64` e `Drop-cli-win_x64.exe` em `downloads/` (altere com `CLI_OUT=…`)
-- `make build-desktop` — gera `Drop-linux_x64` e `Drop-win_x64.exe` em `dist/` (altere com `DESKTOP_OUT=…`)
-- `make dev` — sobe o backend na porta 8080 e o Vite dev server na 4321
-- `make dev-desktop` — sobe backend, Vite e a janela desktop com `DROP_URL=http://localhost:4321`
-- `make preview-desktop` — abre o binário desktop gerado em `dist/`
-- `make test` — roda `cargo test --workspace` e os testes Playwright
-- `make clean` — remove artefatos de build
+É preciso ter Linux com systemd e Go 1.27. `make test`, `make test-web` e `make test-desktop` usam o detector de concorrência do Go, que pede o GCC; os testes de navegador também pedem o Chrome ou o Chromium. Node.js não é usado.
 
-Os binários de cliente (Linux musl e Windows) exigem os alvos `x86_64-unknown-linux-musl` e `x86_64-pc-windows-gnu` do Rust e o `mingw-w64-gcc`.
+Os alvos do `make` passam por `scripts/run.sh`, que limita memória, processador, número de tarefas e tempo e roda com prioridade baixa.
 
-## 📜 Licença
+| Comando | O que faz |
+|---|---|
+| `make dev` | Servidor de desenvolvimento em `http://localhost:4321` |
+| `make generate` | Gera o código Go dos templates e a folha de estilos |
+| `make build` | Compila o servidor em `bin/server` |
+| `make build-cli` | Compila o cliente de linha de comando para Linux e Windows em `bin/` |
+| `make build-desktop` | Compila o aplicativo desktop e o cliente para Linux e Windows em `bin/` |
+| `make clients` | Compila os mesmos programas em `internal/downloads/files`; o servidor compilado depois os oferece em `/downloads/` |
+| `make winres` | Gera os recursos do programa de Windows em `cmd/desktop` |
+| `make test` | Roda os testes |
+| `make test-web` | Roda os testes de `internal/web`, inclusive os de navegador |
+| `make test-desktop` | Roda os testes do aplicativo desktop, inclusive os de navegador |
+| `make vet` | Verifica o código e a formatação e falha se um arquivo gerado estava desatualizado |
 
-Este projeto é distribuído sob a licença MIT.
+`BUILD_SHA` identifica a compilação em `drop --version`, no `--version` do aplicativo desktop e em `/health` (sem ele, `dev`):
+
+```sh
+make build-cli BUILD_SHA=abc1234
+```
+
+### Templates e estilos
+
+`make dev` gera os templates e estilos, sobe o servidor e, a cada mudança, gera de novo, reinicia e recarrega as páginas abertas. Ele não tem limite de tempo; `Ctrl+C` encerra.
+
+Os arquivos gerados fazem parte do repositório: depois de mudar um template (`*.templ`) ou `internal/web/styles/app.css`, rode `make generate` e inclua o resultado no commit. Não use `templ generate`, que grava os arquivos sem a parte do templstack.
+
+Na primeira vez, `make generate`, `make dev` e `make vet` baixam o compilador do Tailwind CSS (cerca de 100 MB, com o hash verificado) para `~/.cache/templstack`. `make build` não precisa dele.
+
+Em desenvolvimento, as páginas só respondem em `localhost`, em nomes terminados em `.localhost` e em endereços IP. Para abrir por outro nome, como o de um túnel, informe-o em `TEMPLSTACK_DEV_HOSTS` (vários são separados por vírgula):
+
+```sh
+TEMPLSTACK_DEV_HOSTS=dev.example.com make dev
+```
+
+### Servidor local
+
+```sh
+make build
+bin/server
+```
+
+`GET /health` responde `{"ok":true,"sha":"dev"}`. O servidor é configurado por variáveis de ambiente:
+
+| Variável | Uso |
+|---|---|
+| `PORT` | Porta (padrão `4321`) |
+| `DROP_CLIENT_IP_HEADER` | Cabeçalho com o endereço do cliente, atrás de um proxy; vazio usa o da conexão |
+| `DROP_ALLOWED_ORIGINS` | Outras origens aceitas em `/ws`, separadas por vírgula |
+| `DROP_STUN_URLS` | Servidores STUN, separados por vírgula (padrão `stun:stun.l.google.com:19302`) |
+
+## Publicar uma versão
+
+Quando os clientes instalados (linha de comando e desktop) precisarem avisar que há atualização, aumente em 1 o número `ClientVersion` em `internal/build/build.go` antes de compilar o servidor e os clientes.
+
+O servidor informa esse número a cada cliente que conecta (mensagem `welcome`). Um cliente com número menor mostra "Há uma versão nova do Drop" com o link de download: no modo interativo, no menu e na tela de espera; no modo rápido, em uma linha na saída de erro. A sessão continua normalmente. O aplicativo desktop mostra o aviso na janela, com o link do arquivo novo; ele não se atualiza sozinho.
+
+## Licença
+
+[MIT](LICENSE).
