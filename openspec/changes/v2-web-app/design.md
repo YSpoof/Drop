@@ -80,12 +80,12 @@ Scripts reach signals through `CustomEvent`s on `window`, read with `DetailOf`. 
 | From scripts to the shell | Detail | Sent |
 |---|---|---|
 | `drop:session` | `Session{Ready, Screen, Link, Role, Code, ShareLink, Peer, Lan, HostAway, ServerLost, Problem, RetryAfter, Outcome}` | On each change, whole |
-| `drop:counts` | `Counts{ToSend, Unfinished, Unsaved}` | When a number changes, at most 4 times per second |
+| `drop:counts` | `Counts{ToSend, ToSendTexts, Unfinished, Unsaved}` | When a number changes, at most 4 times per second |
 | `drop:settings` | `Settings{Name, AutoDownload, Notify, NotifyBlocked, SetupDone, DonationDue, Developer}` | On each change |
 | `drop:stats` | `Stats{SentFiles, SentSize, ReceivedFiles, ReceivedSize}`, sizes as text | When the sheet opens and on change |
-| `drop:browser` | `Browser{Missing, MemoryLimit, DefaultName, CanInstall, Installed, Ios, Phone}` | At start and on change |
+| `drop:browser` | `Browser{Missing, DefaultName, InstallWay, Installed, Phone, CanNotify}`; `InstallWay` is `prompt`, `ios`, `menu` or empty | At start, on change, and again at each `resetEnd` (a desktop feed knows its default name only then) |
 | `drop:toasts` | `[]Toast{Id, Kind, Text, Label}`, at most 3 | On each change |
-| `drop:sheet` | `Sheet{Name, Text}` | A script needs a sheet, for example the text sheet after a paste |
+| `drop:sheet` | `SheetRequest{Name, Text, PasteThere}` | A script needs a sheet, for example the text sheet after a paste. A long text comes as several events that the shell joins, because one detail holds at most 65,536 units; `PasteThere` makes the sheet say to paste there |
 
 | From the shell to scripts | Detail | Effect |
 |---|---|---|
@@ -98,6 +98,9 @@ Scripts reach signals through `CustomEvent`s on `window`, read with `DetailOf`. 
 | `drop:toastAction` | message id | Runs the action the script kept for this message |
 | `drop:notice` | name of a text | Shows a message, for example after a copy |
 | `drop:install`, `drop:reload`, `drop:logo` | none | Browser prompt; load again; tap for the developer mode |
+| `drop:typed` | none | The user typed in the code field: the message of a failed connection disappears |
+| `drop:toastHold` | `{Id, By, Held}` | A message stays while the pointer or the focus is on it |
+| `drop:mismatch` | name of an event | The shell refused a detail (`DetailOf` gave the fallback): reported as an error of the page, so tests fail on it |
 
 - `Ready` is false before the first `resetEnd` and while a session is ending. Both ways to connect are disabled then.
 - `Screen` is `home`, `joining`, `waiting` or `transfer`. `Link` is `none`, `connecting`, `connected`, `reconnecting` or `ended`. `Problem` and `Outcome` are codes. Go functions turn codes into sentences.
@@ -105,7 +108,7 @@ Scripts reach signals through `CustomEvent`s on `window`, read with `DetailOf`. 
 - Item facts do not cross, except the three counts, which the shell needs for its questions and the home screen.
 - `Dispatch` runs listeners before the handler goes on, so a click still counts as the user's action for file dialogs, the clipboard, `save` and the permission question.
 - Copying the link, the code and the PIX key stays in the shell (`ui.CopyText`).
-- Sheets are `<dialog>` elements with references of templstack. `ConfirmLeave` on the body guards closing the page while `Counts.Unfinished` is above 0.
+- Sheets are `<dialog>` elements with references of templstack. `ConfirmLeave` on the page's outer element guards closing the page while a session exists and `Counts.Unfinished` is above 0. Every sheet can be closed, also the update sheet, so received texts stay reachable; the ended banner then offers the update again. A text typed into the text sheet is kept when the sheet closes, until it is sent or the user is back on the home screen.
 
 ### D4. Scripts of the interface
 
@@ -114,13 +117,14 @@ All in `internal/web/assets/ui/`, plain modules under the code rules of change 4
 | Module | Job | Lines | Pure |
 |---|---|---|---|
 | `web.js` | Entry in the browser: creates feed, store and `host`, calls `start` | 60 | no |
-| `start.js` | Connects feed, shell, trays and helpers; address of the page | 120 | no |
+| `start.js` | Connects feed, shell, trays and helpers; address of the page | 340 | no |
+| `publisher.js`, `wayHome.js`, `textSender.js`, `developer.js`, `transferNotices.js`, `device.js` | Parts of the start, one concern each: what crosses the bridge and when; the steps home with `clear`; the text to send; the taps for the developer mode; the finish notification; the kind of device for the default name | 370 | no |
 | `answer.js` | Classic script without imports, first in the head: tells `leaveV1.js` that this page is v2 (D8) | 10 | no |
 | `sessionState.js` | Feed events to `Session`: screens, outcomes, the way home, countdown | 220 | yes |
 | `shell.js` | The bridge | 160 | no |
 | `trayModel.js` | Items, folders, totals, actions of a row, removal with undo | 350 | yes |
 | `rowWindow.js` | Which rows are in view | 60 | yes |
-| `trayView.js` | Rows and summaries in the document, clicks | 350 | no |
+| `trayView.js`, `trayList.js`, `rowTexts.js`, `trayRates.js` | Rows and summaries in the document, clicks; the rows in view; the words of a row; speeds | 890 | no |
 | `format.js` | Sizes, times, filled texts, addresses in a text | 110 | yes |
 | `toasts.js` | At most 3 messages, times, joined messages | 80 | yes |
 | `add.js` | File inputs, drag overlay, paste, clipboard | 140 | no |
@@ -385,7 +389,7 @@ All go through `scripts/run.sh`. The Tailwind program is downloaded at the first
 
 ### D13. Styles, font, analytics
 
-- daisyUI components: `btn`, `modal` (from the bottom on a phone, centred otherwise), `menu`, `input`, `toggle`, `radio`, `progress`, `badge`, `loading`, `alert`. The themes `light` and `dark` get the colours of the mockup. Its extra tones (muted text, control borders, soft backgrounds) are theme variables beside them. `dark --prefersdark` follows the system.
+- daisyUI components: `btn`, `menu`, `input`, `toggle`, `radio`, `progress`, `badge`, `loading`, `alert`. Sheets are plain `<dialog>` elements with utility classes (from the bottom on a phone, centred otherwise), not daisyUI's `modal`. The themes `light` and `dark` get the colours of the mockup. Its extra tones (muted text, control borders, soft backgrounds) are theme variables beside them. `dark --prefersdark` follows the system.
 - One breakpoint, 900 pixels, as `wide:`.
 - Font: Open Sans as one variable `woff2` with weights 400 to 700 and the Latin subset. The file of v1 has weight 400 only, and the mockup uses 600 and 700. Text is shown in the system font until it is loaded.
 - Icons: one SVG sprite in the set, from the paths of the mockup.
