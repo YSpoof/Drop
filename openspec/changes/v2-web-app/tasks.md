@@ -1,0 +1,89 @@
+# Tasks
+
+Requires `v2-signaling-server`. Groups 1 to 3 need nothing else of v2, except that the feed examples of `v2-web-engine` (its task 7.1) must exist for 3.1 and its test harness (its group 1) for the browser tests. Group 4 writes the bridge and starts only when the maintainers of templstack have announced the commit with `rx.DetailOf` and `Dispatch(name, value)`; the branch that builds them must not be pinned. Groups 1, 2 and 3 do not depend on it, and neither do the tasks 7.1, 8.1 and 9.1. Groups 5 and 6 and the other tasks of 7 and 8 need group 4. The end-to-end tests of group 9 need `v2-web-engine` and the Go engine of `v2-transfer-engine` complete.
+
+Every command that builds, generates or tests goes through `scripts/run.sh`, directly or with `make`. "Scripted feed" means the test entry of task 4.1. "Unit page" is the harness of `v2-web-engine`. Browser tests run at 380x800 and 1280x800 unless a task says otherwise.
+
+## 1. Skeleton and build
+
+- [ ] 1.1 Pin `github.com/yspoof/templstack` as module and tool to the newest commit on its main branch (task 4.0 raises this pin, once), and `github.com/a-h/templ` to the version it asks for; add `make generate`; ignore `.templstack-*.tmp`; verify that `go tool templstack generate internal/web` runs, that library and tool have the same version in `go.mod`, and that `go mod download` succeeds in a new `golang:1.27-alpine` container with an empty module cache and no credentials; if it does not, use `go mod vendor` as `design.md` D12 states
+- [ ] 1.2 Add `internal/web` with layout, one page and an error page in pt-BR, `styles/app.css`, daisyUI through `templstack daisyui`, the two themes with the colours of the mockup, the breakpoint and the font with weights 400 to 700; verify with `ui/uitest` for "Unknown addresses" of the page part, and with a Go test that computes the contrast of the theme pairs for "Readable text"
+- [ ] 1.3 Add the kept element of the trays and beside it, outside of it, one row in a `<template>`; verify in a browser that the runtime starts without a console message, that a script that looks the template up by its `id` can clone the row, also after the template was replaced by a new element, and that a change of a signal around the kept element leaves it and its rows untouched
+- [ ] 1.4 Add `assets/assets.go` with the file set, `media/` (icon sprite from the mockup, favicon and app icons of v1, preview image) and the entry script; verify that `internal/web` does not import `internal/downloads`, and "Versioned files" with tests on two sets that differ in one file, including a relative import and the storage worker address
+- [ ] 1.5 Extend `make vet` with the check of generated files and add `make dev`; verify "Generated files match their sources" by changing a template without generating, "Build without other toolchains" by running `make build` with a `PATH` that holds only Go, Git and the system tools, and "Local development" by an edit and a syntax error while `make dev` runs
+- [ ] 1.6 Describe `make generate`, `make dev`, the Tailwind download and `TEMPLSTACK_DEV_HOSTS` in `README.md`; verify that each command shown runs as written
+
+## 2. Server
+
+- [ ] 2.1 Add `internal/web/web.go` with `Config` and mount it in `cmd/server` beside `/ws` and `/health`; verify that a configuration without analytics, service worker and manifest renders a page that names none of them, and "The page", "Addresses of v1" and "Signaling and health unchanged" with the existing tests of change 1 run against the new mux, and a WebSocket that stays open for longer than the idle limit
+- [ ] 2.2 Add the origin function and `qr.go` with `rsc.io/qr`; verify "Origin of links" and "QR code of a share link" with a decoder in the test (a test-only dependency or the QR reader of Chrome) for `http://localhost:4321`, the production origin and a host of 60 characters
+- [ ] 2.3 Add `headers.go`; verify "Security headers" and "Content Security Policy" on every route, with analytics on and off, and with a `Host` that holds a semicolon
+- [ ] 2.4 Add `internal/downloads` with the four names, ranges and `Available`, and `scripts/build-clients.sh` with `make clients`; verify "Client downloads", "Missing clients" and "Partial downloads" with a file system of the test, and "Local builds without clients" on a checkout without programs
+- [ ] 2.5 Add `manifest.go`, `robots.txt` and the preview data; verify "Web manifest", "Installed app of v1", "Files that must stay current" and "Link preview" with tests that compare start address, `id` and share target with those of `develop:frontend/static/manifest.json`
+
+## 3. Texts and pure modules
+
+- [x] 3.1 Add `sessionState.js`; verify with a unit page every row of the two tables on sessions in `design.md` D6, that `connecting` with reason `away` shows the state, that repeated `joinFailed` with `away` neither send a command nor lead home, a restored session that begins with `reconnecting` and no name, the way home from each state (running with and without a link, ended trays, between two answers `away`, `Tentar de novo` that fails before a link), that `end` is never sent without a session, the countdown with a clock that jumps, and that it accepts every event of `feed.json`
+- [x] 3.2 Add `trayModel.js` with folders, totals, actions, removal with undo and the statistics rule; verify with unit pages for "States of received items", "Files that are no longer offered", "States of sent items", "Advice for a failed item", "Folders", "Tray summary", "Downloading", "Removing from the list" and the scenario "Reload during a session" of "Statistics", and that one progress event among 5,000 items in 3 folder levels marks at most 5 rows as changed
+- [x] 3.3 Add `rowWindow.js`; verify with a unit page: equal heights, mixed heights, 0, 1 and 5,000 rows, end of the list, never more than 100 rows plus the one with the focus
+- [x] 3.4 Add `internal/text/web.go`, `internal/text/testdata/format.json` and `format.js`; verify that `format.go` and `format.js` give the same text for every entry, that every failure reason of `file-transfer`, the local reason `sessionEnded` and every outcome of `peer-link` has words, that `web.go` repeats no entry of the catalog, that no text holds `aparelho`, and that a test finds a sentence written into a script
+- [x] 3.5 Add the splitting of a text into plain parts and addresses to `format.js`, and `toasts.js`; verify "Other schemes" of "Text items" with `javascript:`, `data:`, an address at the end of a sentence and one in brackets, and "Messages" with an injected clock
+
+## 4. Shell
+
+- [ ] 4.0 Raise the pin of `github.com/yspoof/templstack`, module and tool, to the announced commit with structured event details, generate again, and compare the released signatures with `design.md` D3; verify that `make vet` and all tests of groups 1 to 3 pass, and that the download check of task 1.1 passes for the new commit
+- [ ] 4.1 Add `shell.go` with the structs of the bridge, `shell.js`, `start.js` and `web.js` with `host.defaultName()` passed to `createFeed`, and in `internal/web/pagetest`, with the exported helpers of `internal/web/enginetest`, a test entry whose feed is driven from Go; verify "Default name of the device" with ten user agents, "Ready to connect", a start when the document is already marked ready and one before it, that each event of the table in `design.md` D3 arrives with all fields in both directions, "Dependence on the feed", and that the page sends no request to `/_templstack/` after its load
+- [ ] 4.2 Add the home screen with code field, number pad and messages; verify "Home screen", "Code entry", "Number pad on narrow windows", "Failed connection" and "Too many attempts" in the browser, and the function that finds a code in a pasted text with Go table tests
+- [ ] 4.3 Add connecting and waiting screen, strip and badge; verify "Connecting screen", "Host that is away", "Waiting screen", "Changed code", "Waiting without a server", "Failed attempt of a guest", "Connection strip", "Same-network badge" and "Reconnecting"
+- [ ] 4.4 Add the start with an address or a saved session; verify "Opening a share link", "Session after a reload" with `ownItems` 0 and 3, the scenario "First connection" of "Default name of the device" through a share link, and "One page"
+- [ ] 4.5 Add the end of a session: leave question, closing the page, reasons, update sheet, page older than the server; verify "Session ended by the other side", "Leaving a session", "Lists on the way home", "Closing the page", "Update needed" and "Page older than the server", and that `clear` is sent exactly when a link was open since the last one
+- [ ] 4.6 Add the messages and the live region; verify "Messages" and "Announcements" with 20 failures and 240 offers at once
+- [ ] 4.7 Add the page for a browser that lacks something, for scripts that do not start within 10 seconds, and for scripts turned off; verify "Browser that cannot run Drop"
+
+## 5. Trays
+
+- [x] 5.1 Add tabs, side-by-side view, summaries and empty states; verify "Two trays", "Tray summary" and "Empty trays", with a change of the window width during a transfer
+- [x] 5.2 Add `trayView.js` with rows for files, folders and texts, and `rate.js` of `v2-web-engine`; verify "Progress of a running item", "Folders", "Text items" and "Foreign text" with names and texts that hold markup, direction controls and 16 KiB
+- [x] 5.3 Add the actions of rows and folders and the buttons at the bottom; verify "Downloading", "Cancelling" and "Removing from the list" with the commands that reach the scripted feed
+- [x] 5.4 Connect `rowWindow.js`; verify "Long lists stay fast" with 5,000 items as `design.md` D15 states: `Emulation.setCPUThrottlingRate` 4, no long task above 100 ms, at most 101 rows, and the focus
+- [ ] 5.5 Add saving and limited storage; verify "Saving received files", "Limited storage" and "Items on the home screen" with `copyState` and `browserInfo` from the scripted feed, that `save` is sent within the click, that `commandFailed` with reason `share` shows its message, and that each of the two discard actions sends one command after the second activation
+
+## 6. Adding
+
+- [x] 6.1 Add `add.js` with file and folder dialogs, menu, overlay and drop; verify "Adding items" and "Dragging files onto the page" with real files through the DevTools protocol, and that no folder entry is shown when the browser cannot choose folders
+- [ ] 6.2 Add paste, `Colar o que copiei` and the text sheet; verify "Pasting" and "Sending a text" with a picture, a text, a refused clipboard, 16,384 and 16,385 bytes with accented letters
+
+## 7. Sheets and stored values
+
+- [ ] 7.1 Add `store.js` and the other `host` functions of the browser; verify with a unit page: two tabs that change different values, a value of an unknown newer version, and a storage that throws
+- [ ] 7.2 Add settings, statistics and about; verify "Settings" with an empty name, "Statistics" and "About"
+- [ ] 7.3 Add first run and donation reminder; verify "First run", "Donation reminder due" and "Donation reminder on an idle home screen", also when both are due and when the page was opened by a share link
+- [ ] 7.4 Add developer mode, phone hint and `analytics.js`; verify "Developer mode", "Hint on phones" and "Usage measurement" with a stand-in for the analytics host that records every request
+- [ ] 7.5 Verify "Controls", "Keyboard", "Window sizes and enlarged text", "Reduced motion" and "Light and dark" on every screen and sheet: names from the accessibility tree, sizes of touch areas, one whole session by keyboard, 320x568, text at 200 percent, both schemes; write pictures of every mockup state to `.tmp/shots/` and compare them with `mockups/v2/shots/b-*`
+
+## 8. Installed app and service workers
+
+- [x] 8.1 Add `worker/serviceWorker.js` with files and update; verify "Cached files", "Update of the service worker" and "Without a service worker" with two builds served one after the other on one address
+- [ ] 8.2 Add the share target to the worker, the route on the server and `shared.js`; verify "Android share target", "Share target address", "Limit of a share" and "Failed share" with a form that posts three files and one of 200 MiB, a form of another origin, 501 files, a store that refuses, and a request without a worker, and that shared files are added in each start case of `design.md` D4 except the first; note in `design.md` D8 whether a file stays readable after its entry was deleted
+- [ ] 8.3 Add `notify.js`, the click in the worker and the setting; verify "Finish notification", "Notification content", "Notification permission" and "Activating a notification" with two open tabs, permission granted and denied through the DevTools protocol, and with no worker and with `leaveV1.js` as the registered worker, where the notification appears after at most 1 second
+- [ ] 8.4 Add `install.js` and the install sheet; verify "Install sheet" and "Installation without a browser prompt" with an injected prompt event, an iPhone user agent, display mode `standalone`, and all combinations of missing downloads
+- [x] 8.5 Add `worker/leaveV1.js` at `/service-worker.js`, `answer.js` as the first script in the head, and `testdata/v1/` with the page and worker logic of v1; verify "Move from v1", "Move without disturbing v2", "Open v1 pages beside a page of v2" and "Data of v1" in one profile: first v1, then v2; with one and two open v1 pages at `/`, where all are loaded again and none hangs; with `/?c=4821` alone, also with all other scripts held back for 10 seconds, where it is not loaded again; with `/?c=4821` beside an open v1 tab, where only the state after a reload of that tab is checked
+- [ ] 8.6 Take the two manifest screenshots from the finished interface; verify that Chrome's manifest check (`Page.getAppManifest`, `Page.getInstallabilityErrors`) reports no error
+
+## 9. Image and integration
+
+- [x] 9.1 Add `Dockerfile` and `.dockerignore`; verify that `scripts/build-clients.sh` runs in the shell of the Alpine image, that the build works with an empty module cache, and "One image", "Build identifier", "Client programs in the image" and "Production address of clients": build with and without `cmd/desktop`, run read-only, compare the downloads with the built files, and break the CLI on purpose
+- [ ] 9.2 Add end-to-end tests with the real server, the browser engine and a Go engine as the peer, at both sizes: host; join by link and by code; wrong code; send and receive a file in both directions; text; folder; `Baixar todos`; cancel; lost link and return; reload of both roles; leaving; verify that they pass 10 times in a row and that the browser reports no violation of the policy
+- [ ] 9.3 Verify "Rollout from the main branch" and "One running instance" as far as possible without production: run the build command of the workflow locally, replace the running container by a second build during a transfer and while a host waits
+- [ ] 9.4 Test the move with the real v1 build of `main` on one local HTTPS address, in Chrome, Firefox and, on a device of the user, Safari; note the result in this file
+- [ ] 9.5 Check by hand on an Android phone and an iPhone: number pad, code from the keyboard, QR code with the camera app, share target, installation, notification, save in the home-screen app; note the result in this file
+- [ ] 9.6 Rewrite `README.md` for v2 in pt-BR (functions, install, downloads, development) with the deployment notes: tunnel only, one instance, environment variables, analytics setting, way back to v1; verify every command shown
+- [ ] 9.7 Verify the whole change: `make vet`, `make test` and `make test-web` exit 0, and `openspec validate v2-web-app --strict` passes
+
+## Workflow follow-up
+
+- v2 is merged into `main` when all five changes are done.
+- Before the merge, the owner switches off "enhanced measurement" in the Google Analytics property. The update order of the Swarm service is checked to be `stop-first`; it has one replica (confirmed).
+- After the first rollout: `/health` shows the commit, a phone and a computer in different networks connect, all four files under `/downloads/` are served, and a click on a link in a received text sends nothing to the analytics service.
+- Tell change 5 about `web.New` with its `Config`, `start({feed, store, host})`, and the rule for `Host`.
+- Archive the change after review.

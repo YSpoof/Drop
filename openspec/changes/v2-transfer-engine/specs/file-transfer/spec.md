@@ -17,6 +17,13 @@ A sender SHALL announce each file with `offer {id, kind: "file", name, size, mti
 - **WHEN** a user adds an empty file
 - **THEN** the sender sends `offer` with `size` 0 and `head` `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`
 
+### Requirement: Own names that are too long
+When the `name` of an own file, as it would be sent, is longer than 1,024 bytes, the sender SHALL NOT offer the file. The file SHALL NOT become an item, and the sender SHALL report its path to the user with reason `name`. The other files of an added folder SHALL still be offered.
+
+#### Scenario: Deep folder
+- **WHEN** a user adds a folder of ten files and the `name` of one of them would be 1,100 bytes long
+- **THEN** nine files are offered, and the user is told which file is not offered and why
+
 ### Requirement: Item identifiers
 `id` SHALL be 32 lowercase hexadecimal characters drawn at random by the side that offers the item, so that identifiers of both directions differ. An item SHALL keep its `id` on every link for as long as the sender keeps its `sessionId`. An `id` SHALL NOT be used for other content. A receiver SHALL ignore an offer whose `id` it already received on the same link or uses for an item of its own.
 
@@ -32,8 +39,8 @@ Two offers SHALL count as the same content when they come from the same sender `
 - **THEN** the receiver recognizes it as the same content
 
 #### Scenario: Same file from another device
-- **WHEN** another device offers a file with equal `name`, `size`, `mtime` and `head`
-- **THEN** the receiver treats it as other content
+- **WHEN** another device offers a file with equal `name`, `size`, `mtime` and `head` while a download of the first device's file is interrupted
+- **THEN** the receiver treats it as other content and does not continue the interrupted download with it
 
 ### Requirement: Text items
 A sender SHALL send a text snippet as `offer {id, kind: "text", text}`. `text` SHALL be 1 to 16,384 bytes of UTF-8 with no control characters except tab, line feed and carriage return. The receiver SHALL remove other control characters, show the text as an item, and reply `ack {id}`. A text item SHALL NOT be pulled. An offer with a longer text or an unknown `kind` SHALL be ignored.
@@ -45,6 +52,13 @@ A sender SHALL send a text snippet as `offer {id, kind: "text", text}`. `text` S
 #### Scenario: Text too long
 - **WHEN** a user tries to send a text of 20,000 bytes
 - **THEN** the sender refuses it locally and sends no offer
+
+### Requirement: State of a text item
+A receiver SHALL report a text item as finished directly after it reported the offer. A client SHALL NOT count a text as a file in any total.
+
+#### Scenario: Text and file
+- **WHEN** a peer sends one text and one file, and both arrive
+- **THEN** the text is finished at once without a pull, and the client counts one received file
 
 ### Requirement: Withdrawing an offer
 The sender SHALL remove an offer with `withdraw {id}`. When the item is queued or being sent, the sender SHALL send no further frame of it. The receiver SHALL remove the item and close its stream. A receiver SHALL ignore a `withdraw` for an item it has finished, and a sender SHALL ignore an `ack` for an item it has withdrawn.
@@ -132,7 +146,7 @@ A receiver SHALL drop every frame whose stream is not open. The content of a dro
 - **THEN** it is dropped and the next `credit` includes the 1,000 bytes
 
 ### Requirement: Frame size
-A frame, including its 4-byte header, SHALL be at most the maximum message size of the other peer's connection and at most 262,144 bytes. When the other peer states no maximum, the limit SHALL be 65,536 bytes. When it states that it has no limit, the limit SHALL be 262,144 bytes. A receiver SHALL accept frames of any size up to 262,144 bytes and SHALL NOT expect equal sizes.
+A frame, including its 4-byte header, SHALL be at most the maximum message size of the other peer's connection and at most 262,144 bytes. When the other peer states no maximum, the limit SHALL be 65,536 bytes. When it states that it has no limit, the limit SHALL be 262,144 bytes; a client whose WebRTC library cannot tell this from no statement MAY use 65,535 bytes. A receiver SHALL accept frames of any size up to 262,144 bytes and SHALL NOT expect equal sizes.
 
 #### Scenario: Very large maximum
 - **WHEN** the other peer states a maximum of 1,073,741,823 bytes
@@ -231,7 +245,7 @@ A receiver SHALL end a running or queued transfer with `stop {id}` and close its
 - **THEN** the pull carries the bytes held durably as `offset` and a new `stream`
 
 ### Requirement: Declining an offer
-When the user dismisses a file offer, the receiver SHALL send `decline {id}`, close its stream if one is open, and discard what it holds of the item. The sender SHALL stop sending the item, report it as declined, and keep it for a later peer. The receiver SHALL NOT pull a declined item.
+When the user dismisses a file that is not finished, the receiver SHALL send `decline {id}`, close its stream if one is open, and discard what it holds of the item. The sender SHALL stop sending the item, report it as declined, and keep it for a later peer. The receiver SHALL NOT pull a declined item.
 
 #### Scenario: Offer dismissed
 - **WHEN** a user removes an offer from the list without downloading it
@@ -241,8 +255,19 @@ When the user dismisses a file offer, the receiver SHALL send `decline {id}`, cl
 - **WHEN** a user dismisses an item that is being received
 - **THEN** the sender sends no further frame of it and goes on with the next pulled item
 
+### Requirement: Dismissing a finished item
+When the user dismisses an item that is finished, a file or a text, the receiver SHALL hide it and SHALL send nothing. A native client SHALL keep the stored file. When the same `id` is offered again, the receiver SHALL keep the item hidden and reply `ack {id}`, not `decline`.
+
+#### Scenario: List cleaned up
+- **WHEN** a user dismisses a received file
+- **THEN** the file stays in the download directory, and the sender still shows it as delivered
+
+#### Scenario: Offered again
+- **WHEN** a link is lost before the `ack` of a file arrived, the user dismisses the finished file, and the peer returns and offers it again
+- **THEN** the receiver replies `ack` and does not show the file
+
 ### Requirement: Declined items after a reconnect
-A receiver SHALL keep a dismissed item hidden when the same `id` is offered again, and SHALL reply `decline {id}` again.
+A receiver SHALL keep an item that it declined hidden when the same `id` is offered again, and SHALL reply `decline {id}` again.
 
 #### Scenario: Decline was lost
 - **WHEN** a link is lost before the sender received the `decline`, and the peer returns and offers the item with the same `id`
@@ -278,7 +303,7 @@ Before the first frame and before the end-of-stream frame, a native sender SHALL
 - **THEN** the transfer fails with reason `changed` and the receiver does not store a mixed file
 
 ### Requirement: Automatic download
-Automatic download SHALL be a setting of the receiver that is not sent to the peer. When it is on, the receiver SHALL pull each file when its offer arrives. It SHALL NOT pull an item again by itself after the item failed or the user stopped it. When it is off, the receiver SHALL pull only what the user chooses.
+Automatic download SHALL be a setting of the receiver that is not sent to the peer. When it is on, the receiver SHALL pull each file when its offer arrives. It SHALL NOT pull an item again by itself after the item failed or the user stopped it. When it is off, the receiver SHALL pull only what the user chooses. "Refused content" states what this means for a file that is offered again.
 
 #### Scenario: Automatic download on
 - **WHEN** a sender offers three files to a receiver with automatic download on
@@ -288,12 +313,30 @@ Automatic download SHALL be a setting of the receiver that is not sent to the pe
 - **WHEN** an automatically pulled item fails
 - **THEN** the receiver does not pull it again until the user asks for it
 
+### Requirement: Refused content
+A receiver SHALL remember the content identity of a file whose download the user stopped or declined before it was complete, or that failed with a reason other than `changed`, and SHALL NOT pull an offer with that content identity by itself, also when the sender offers it under a new `id` or automatic download is switched on later. A pull by the user SHALL end this for that content. The memory MAY be limited in size, oldest first.
+
+#### Scenario: Failed file offered again
+- **WHEN** a download fails for lack of space, the sender restarts and offers the same file under a new `id`, and automatic download is on
+- **THEN** the receiver lists the offer and does not pull it until the user asks
+
+#### Scenario: Changed file
+- **WHEN** a download fails with reason `changed` and the sender offers the file again
+- **THEN** a receiver with automatic download on pulls it
+
 ### Requirement: Offers to a returned peer
 After the handshake on a new link with a returned peer (same `deviceId` and `sessionId`), a sender SHALL offer, in list order and with their earlier `id`, the items that this peer has neither acknowledged nor declined.
 
 #### Scenario: Reconnect
 - **WHEN** a link is lost after two of five files were acknowledged and the same peer returns
 - **THEN** the sender offers the other three with the same identifiers
+
+### Requirement: Failure repeated to a returned peer
+When an item whose transfer the receiver failed is offered again with the same `id`, the receiver SHALL repeat `fail` with that reason and no `stream`, because its first `fail` may have been lost with the link. A sender SHALL ignore a repeated `fail` with the reason it already holds.
+
+#### Scenario: Failure lost with the link
+- **WHEN** a receiver fails an item for lack of space, the link is lost before the sender reads the `fail`, and the same peer returns
+- **THEN** the sender learns the failure on the new link and shows the item as failed
 
 ### Requirement: Offers to a restarted or new peer
 After the handshake on a link with any other peer, a sender SHALL offer every item in its list, also items that an earlier peer acknowledged or declined, and SHALL report them as offered again. This includes a peer with the same `deviceId` and another `sessionId`: it has lost its state.
@@ -318,14 +361,25 @@ On each new link, each side SHALL send `offersEnd {}` once, after the offers of 
 - **THEN** it sends `offersEnd` after the offers of these files
 
 ### Requirement: Available offers
-A receiver SHALL treat only offers received on the current link as available. When a new link opens, it SHALL remove the earlier offers that were not pulled from its list before it shows new ones.
+An offer that was not pulled SHALL stay in the list of the receiver when its link ends. When a new link opens, the receiver SHALL remove these earlier offers from its list before it shows new ones.
 
 #### Scenario: Withdrawn while offline
 - **WHEN** a sender removes an item while there is no link, and the link returns
 - **THEN** the receiver no longer shows that item
 
+### Requirement: Pull without a link
+While no link is open, a receiver SHALL accept a pull of an item that is available or failed, and SHALL report the item as pulled. When the same peer offers the item again on a later link, the receiver SHALL send the `pull` then, as for an interrupted item.
+
+#### Scenario: Pulled while reconnecting
+- **WHEN** a link is lost, the user pulls an offered file, and the same peer returns and offers it again
+- **THEN** the receiver sends its `pull` without another user action
+
+#### Scenario: Another peer
+- **WHEN** a user pulls a file while no link is open, and another device connects
+- **THEN** no `pull` for that file is sent to this device
+
 ### Requirement: Interrupted items
-When a peer with the same `deviceId` offers an item whose transfer was interrupted by the loss of a link, the receiver SHALL pull it again without a user action and with the resume point as `offset`, also when automatic download is off. It SHALL recognize the item by its `id` when the peer returned, and by its content identity when the peer restarted.
+An item SHALL count as interrupted when it was pulled and not finished at the loss of a link or at the end of a session. When a peer with the same `deviceId` offers it again, the receiver SHALL pull it without a user action and with the resume point as `offset`, also when automatic download is off. It SHALL recognize the item by its `id` when the peer returned, and by its content identity when the peer restarted.
 
 #### Scenario: Download continues
 - **WHEN** the link is lost after 300 MiB of a 1 GiB file and the same peer returns
@@ -339,8 +393,34 @@ When a peer with the same `deviceId` offers an item whose transfer was interrupt
 - **WHEN** the user stops an interrupted item while there is no link
 - **THEN** the item is not pulled when the peer returns
 
+#### Scenario: Joined again after the end
+- **WHEN** a session ended during a download, both sides kept their state, and they connect again in a later session
+- **THEN** the receiver pulls the file with the bytes held durably as `offset`
+
+### Requirement: Own items at the end of a session
+When a link or a session ends for any reason, own items that were queued, being sent, or sent without an `ack` SHALL return to offered. Delivered, declined and failed items SHALL keep their state. All of them SHALL stay in the list, and a later session SHALL offer them under the rules for a returned, restarted or new peer, unless the client cleared its state.
+
+#### Scenario: Peer ends the session
+- **WHEN** the peer sends `bye` while one own file is being sent, two are queued and one is delivered
+- **THEN** the first three are shown as offered, the last one as delivered, and all four stay in the list
+
+### Requirement: Received items at the end of a session
+When a link is lost and the session goes on, received items that were pulled and not finished SHALL be shown as interrupted. When the session ends, by its own user, by `bye` or after reconnecting was given up, they SHALL be shown as failed with reason `sessionEnded`, before the end of the session is reported. This reason SHALL NOT be sent to a peer. The bytes held of these items SHALL stay as after any failure.
+
+#### Scenario: Reconnecting given up
+- **WHEN** a link is lost during a download and the session ends with outcome `lost`
+- **THEN** the item is first interrupted and then failed with reason `sessionEnded`, and a native client keeps its partial file for 7 days
+
+#### Scenario: Own end
+- **WHEN** the user ends the session while one file is being received and two are pulled
+- **THEN** all three are failed with reason `sessionEnded`, and offers that were not pulled stay available
+
 ### Requirement: Interrupted items that are gone
-When `offersEnd` arrives, a receiver SHALL remove the interrupted items of this sender that were not offered on the link, and SHALL report them as no longer offered.
+When `offersEnd` arrives, a receiver SHALL remove the items of this sender that are interrupted, failed or were pulled without a link and that were not offered on this link, and SHALL report them as no longer offered.
+
+#### Scenario: Failed file that is gone
+- **WHEN** a download fails, the link is lost, the sender removes the file, and the peer returns
+- **THEN** the failed item leaves the receiver's list when `offersEnd` arrives
 
 #### Scenario: File deleted while offline
 - **WHEN** a download is interrupted, the sender removes the file while there is no link, and the peer returns
@@ -363,6 +443,17 @@ A receiver SHALL answer an offer with `ack {id}`, without a pull and without sho
 #### Scenario: Sender restarted
 - **WHEN** a sender returns with another `sessionId` and offers content that the receiver finished before and still has
 - **THEN** the receiver replies `ack` and no data frame is sent
+
+### Requirement: Item in the place of an earlier one
+When an offer has the content identity of an item that the receiver lists under another `id`, and that item is interrupted, was pulled without a link, or was finished in an earlier run of the client, the receiver SHALL report that the new item takes the place of the listed one, so that a list shows the content once. When the listed item is finished and still held, the new one SHALL be shown as finished at once.
+
+#### Scenario: Interrupted item of a restarted sender
+- **WHEN** a download is interrupted and the restarted sender offers the same content with a new `id`
+- **THEN** the new item takes the place of the interrupted one, and the earlier one is not reported as removed
+
+#### Scenario: File finished before a reload
+- **WHEN** a browser lists a finished file of an earlier page and a peer offers the same content
+- **THEN** the new item takes its place, is shown as finished, and is answered with `ack`
 
 ### Requirement: Rejected names
 A receiver SHALL treat `name` as untrusted. It SHALL reply `fail` with reason `name`, and not show the offer, when the received name is empty, longer than 1,024 bytes or not valid UTF-8, when a segment between `/` is empty, `.` or `..`, or when the whole first segment is one ASCII letter followed by `:`.
@@ -434,6 +525,13 @@ A native client SHALL store an unfinished item in the directory `.drop-partial` 
 - **WHEN** a native client is closed during a download, started again, and the same device offers the same file
 - **THEN** the pull of that file carries the stored bytes as `offset`
 
+### Requirement: Same content twice
+When a native client receives two items with the same content identity at the same time, each SHALL have a partial file of its own. An item SHALL NOT use a partial file that another open item uses. Among the others of this content it SHALL use one that holds bytes, if there is one.
+
+#### Scenario: Both interrupted
+- **WHEN** two items with the same content are received at the same time, both are interrupted, and both are pulled again
+- **THEN** each pull carries the bytes held in its own partial file as `offset`
+
 ### Requirement: Durable bytes of native clients
 A native client SHALL count as held durably only bytes that were flushed to disk. It SHALL flush and record that count at least every 64 MiB and when a transfer ends without completing.
 
@@ -481,6 +579,24 @@ A native client SHALL move a finished item to its cleaned name inside the downlo
 - **WHEN** `photos` in the download directory is a symbolic link to a directory outside it and `photos/a.jpg` is finished
 - **THEN** nothing is written outside the download directory and the item fails with reason `write`
 
+### Requirement: Crash during the final step
+Before a native client creates the final name of an item, it SHALL record durably that the final step is in progress, with this name. When a crash leaves an empty file under the name, the client SHALL remove it at its next start, or earlier when it uses the partial file again. It SHALL NOT remove a file there that Drop did not create.
+
+#### Scenario: Crash before the move
+- **WHEN** the client crashes after it created `photo.jpg` as an empty file and before it moved the content there, and is started again
+- **THEN** the empty file is gone, and a pull of the item carries its full size as `offset`
+
+#### Scenario: File of the user
+- **WHEN** the client crashes at the same point before `photo.jpg` was created, and the user puts an own file there 1 minute later
+- **THEN** the file of the user stays
+
+### Requirement: Partial directory is no target
+Before a native client creates a directory or a final name for an item, it SHALL check each existing directory on the path. When one of them is the directory `.drop-partial` under another spelling, such as the short name `DROP-P~1` on Windows, or through a symbolic link, the item SHALL fail with reason `write` and nothing SHALL be created.
+
+#### Scenario: Short name on Windows
+- **WHEN** an item named `DROP-P~1/x/a.json` is finished and `DROP-P~1` leads to `.drop-partial`
+- **THEN** the item fails with reason `write`, and `.drop-partial` holds no new file or directory
+
 ### Requirement: Modification time of received files
 A native client SHALL set the modification time of a finished file to the `mtime` of its offer before the file gets its final name. A file system that refuses the time SHALL NOT make the item fail.
 
@@ -525,6 +641,13 @@ A native client that sends a folder SHALL offer every file in it and in its subf
 - **WHEN** a folder `new` with the file `c.jpg` is copied into the watched folder
 - **THEN** the sender offers `photos/new/c.jpg`
 
+### Requirement: Folder added twice
+A native client SHALL NOT watch or offer a folder a second time while it is already added. It SHALL report the second attempt as a problem with reason `duplicate` and SHALL offer nothing for it. A folder inside an added folder is another folder and SHALL be accepted.
+
+#### Scenario: Same folder again
+- **WHEN** a user adds the folder `/data/photos` while it is already added
+- **THEN** no file is offered a second time, and the client says that the folder is already added
+
 ### Requirement: Skipped folder entries
 A native client SHALL skip entries of a folder whose name begins with a dot, with everything below them, and SHALL skip symbolic links and everything that is not a regular file or a directory. The folder chosen by the user SHALL be exempt from the dot rule and MAY be a symbolic link.
 
@@ -538,6 +661,24 @@ A native client SHALL offer a file of a watched folder only when its size and mo
 #### Scenario: Long copy
 - **WHEN** a file is copied into a watched folder for 60 seconds
 - **THEN** it is offered once, after the copy has finished, with its final size
+
+### Requirement: Watching folders on Windows
+On Windows a native client SHALL find changes by scanning a watched folder every 2 seconds, and SHALL keep no directory of it open between two scans. The rules for settled, changed and removed files SHALL be those of other systems. A file whose name changed only between upper and lower case SHALL count as removed and as a new file.
+
+#### Scenario: Watched folder renamed
+- **WHEN** the user renames a subfolder of a watched folder on Windows
+- **THEN** the system allows it, and its files are withdrawn and offered under their new names
+
+#### Scenario: Change of case
+- **WHEN** the user renames `photo.JPG` to `photo.jpg` in a watched folder on Windows
+- **THEN** the sender withdraws the first and offers the second
+
+### Requirement: Files open for writing on Windows
+Before a native client on Windows treats a file as settled, it SHALL open the file with a share mode that excludes writers. While this fails with a sharing violation, the file SHALL stay unsettled.
+
+#### Scenario: Slow writer
+- **WHEN** a program on Windows keeps a file open for writing and its size and modification time stay equal for 10 seconds
+- **THEN** the file is offered only after the program has closed it
 
 ### Requirement: Changed and removed files in a folder
 When a file of a watched folder changes after it was offered, a native client SHALL send `withdraw` for the old item and offer the file with a new `id` when it is settled. When the file is removed or renamed, it SHALL send `withdraw`. An item whose content was already sent completely SHALL NOT be withdrawn for these reasons.

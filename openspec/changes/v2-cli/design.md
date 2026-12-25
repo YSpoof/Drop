@@ -187,7 +187,7 @@ Location, shared by CLI and desktop app: `Drop/config.json` in `os.UserConfigDir
 
 - Values of one program live under its key. The desktop app will use `desktop` with the same two fields, so each program has its own reminder.
 - `Store.Update(func(*Config))` is the only way to change the file: read again, change, write `config.json.<pid>.tmp`, rename. Unknown fields are kept in a field of type `jsontext.Value` with the `embed` option of `encoding/json/v2`, at the top level and inside `cli`. This also keeps `desktop`.
-- Two processes that update within the same few milliseconds can lose one of the changes. Only counters are at stake, so there is no lock file.
+- Each update reads, changes and writes the file while it holds `config.lock` beside it (`internal/filelock`), so the command-line client and the desktop app, which share the file, do not lose each other's changes.
 - Totals are added in memory and written 1 second after the first change and when the session ends, so 10,000 small files do not cause 10,000 writes.
 - When the directory cannot be found or the file cannot be written, the store works in memory for this run.
 

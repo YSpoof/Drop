@@ -77,7 +77,7 @@ Interactive mode without `--host` or `--code` SHALL open a menu with `Gerar um c
 - **THEN** the menu is shown again
 
 ### Requirement: Code entry
-`Possuo um código` SHALL ask for the 4-digit code and SHALL accept only decimal digits, 4 at most. Enter SHALL join when 4 digits are typed and show an error otherwise. Esc SHALL return to the menu.
+`Possuo um código` SHALL ask for the 4-digit code and SHALL accept only decimal digits, 4 at most. Enter SHALL join when 4 digits are typed and show an error otherwise. Esc SHALL return to the menu; while a join is in progress, Esc SHALL cancel it and return to the code field with the code kept.
 
 #### Scenario: Incomplete code
 - **WHEN** the user types `12` and presses Enter
@@ -88,7 +88,7 @@ Interactive mode without `--host` or `--code` SHALL open a menu with `Gerar um c
 - **THEN** the field holds `4821`
 
 ### Requirement: Failed join
-When a join fails, the CLI SHALL say why, with a different text for a wrong code, a host that is away, a busy host, and too many attempts. The last one SHALL state the seconds to wait. Interactive mode SHALL show the reason on the code entry, with the code kept for editing. Quick mode SHALL print it to stderr and exit with code 1.
+When a join fails, the CLI SHALL say why, with a different text for a wrong code, a busy host, too many attempts, and a host that stayed away for 10 minutes. The text for too many attempts SHALL state the seconds to wait. Interactive mode SHALL show the reason on the code entry, with the code kept for editing. Quick mode SHALL print it to stderr and exit with code 1.
 
 #### Scenario: Wrong code in the interactive mode
 - **WHEN** the user joins `4821` and no host holds it
@@ -101,6 +101,17 @@ When a join fails, the CLI SHALL say why, with a different text for a wrong code
 #### Scenario: Quick mode
 - **WHEN** `drop --quick --code 4821` fails because the host is busy
 - **THEN** the CLI prints the reason to stderr and exits with code 1
+
+### Requirement: Host temporarily away
+A join answered with `away` SHALL NOT count as a failure: the host is disconnected and may return, and the engine keeps trying. Interactive mode SHALL stay on the joining view and say that the host is away and that the CLI keeps trying. Quick mode SHALL print that line once and keep running.
+
+#### Scenario: Host returns
+- **WHEN** the user joins `4821` while its host is disconnected, and the host returns after 20 seconds
+- **THEN** the CLI shows that the host is away, keeps trying, and opens the transfer screen once the devices are connected
+
+#### Scenario: Host stays away
+- **WHEN** the host does not return within 10 minutes
+- **THEN** the join fails with the text for a host that stayed away
 
 ### Requirement: Waiting screen
 While a host waits, the CLI SHALL show the code, the share link and the connection state. `c` SHALL copy the code and `C` the share link, and the screen SHALL say whether the copy worked. When the peer is connected the transfer screen SHALL open. Esc or `q` SHALL give the code up and return to the menu.
