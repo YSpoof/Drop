@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"runtime"
 	"time"
+
+	"drop/internal/filelock"
 )
 
 const (
@@ -266,7 +268,10 @@ func openData(root *os.Root, base string, flag int) (*os.File, error) {
 // it. Another process may have finished or deleted the file between its opening
 // here and the lock.
 func claim(root *os.Root, base string, file *os.File) (bool, error) {
-	if err := lockFile(file); err != nil {
+	if err := filelock.TryLock(file); err != nil {
+		if errors.Is(err, filelock.ErrLocked) {
+			return false, ErrInUse
+		}
 		return false, err
 	}
 	opened, err := file.Stat()
@@ -288,7 +293,7 @@ func claim(root *os.Root, base string, file *os.File) (bool, error) {
 
 // closeData closes a data file and releases its lock.
 func closeData(file *os.File) {
-	unlockFile(file)
+	filelock.Unlock(file)
 	file.Close()
 }
 

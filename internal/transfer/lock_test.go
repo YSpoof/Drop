@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -195,21 +194,5 @@ func TestLockFileReplacedBeforeTheLock(t *testing.T) {
 	storePartial(t, root, lockedContent, lockedData[:20])
 	if ok, err := claim(root, base, file); ok || err != nil {
 		t.Errorf("claim = %v, %v, want false", ok, err)
-	}
-}
-
-func TestLockError(t *testing.T) {
-	other := errors.New("disk on fire")
-	tests := []struct{ in, want error }{
-		{nil, nil},
-		{errors.ErrUnsupported, nil}, // a file system without locks
-		{syscall.ENOSYS, nil},
-		{syscall.EOPNOTSUPP, nil},
-		{other, other},
-	}
-	for _, tt := range tests {
-		if got := lockError(tt.in); got != tt.want {
-			t.Errorf("lockError(%v) = %v, want %v", tt.in, got, tt.want)
-		}
 	}
 }

@@ -79,7 +79,10 @@ func putFile(t *testing.T, s *FileSink, name, content string) {
 
 // Scenarios "During a transfer", "Nested name" and "Old photo".
 func TestSinkStoresAFile(t *testing.T) {
-	s := openSink(t, t.TempDir())
+	dir := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	symlink(t, dir, alias)
+	s := openSink(t, alias)
 	data := testBytes(100_000)
 	c := contentOf("photos/2026/a.jpg", data)
 	mustOpen(t, s, "1", c, 0)
@@ -100,6 +103,9 @@ func TestSinkStoresAFile(t *testing.T) {
 	}
 	if stored.Size != info.Size() || !stored.ModTime.Equal(info.ModTime()) {
 		t.Errorf("reported %+v, the file has %d bytes and %v", stored, info.Size(), info.ModTime())
+	}
+	if want, err := filepath.EvalSymlinks(filepath.Join(dir, stored.Name)); err != nil || stored.Path != want {
+		t.Errorf("stored at %q, want %q (%v)", stored.Path, want, err)
 	}
 }
 
@@ -704,6 +710,10 @@ func TestSinkPlaceholderReplaced(t *testing.T) {
 	}
 	if err := p.suspend(); err != nil {
 		t.Fatal(err)
+	}
+	// A name left in the metadata could later cost a file of the user.
+	if m, err := readMetadata(s.root, p.base); err != nil || m.Final != "" || m.Bytes != 1000 {
+		t.Errorf("metadata = %+v, %v, want 1000 bytes and no final name", m, err)
 	}
 	expectContent(t, s, "photo.jpg", []byte("mine"))
 	mustOpen(t, s, "1", c, 1000)

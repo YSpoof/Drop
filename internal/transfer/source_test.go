@@ -64,8 +64,8 @@ func TestFileSourceContent(t *testing.T) {
 	}{
 		{"scenario Empty file", 0},
 		{"one byte", 1},
-		{"under 64 KiB", headBytes - 1},
-		{"64 KiB", headBytes},
+		{"under 64 KiB", HeadSize - 1},
+		{"64 KiB", HeadSize},
 		{"scenario Single file", 100_000},
 	}
 	for _, tt := range tests {
@@ -76,7 +76,7 @@ func TestFileSourceContent(t *testing.T) {
 				Name:  "source.bin",
 				Size:  int64(tt.size),
 				MTime: oldMTime,
-				Head:  hashOf(data[:min(tt.size, headBytes)]),
+				Head:  hashOf(data[:min(tt.size, HeadSize)]),
 			}
 			if got := s.Content(); got != want {
 				t.Errorf("Content() = %+v, want %+v", got, want)

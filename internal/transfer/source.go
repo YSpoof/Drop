@@ -12,9 +12,6 @@ import (
 	"time"
 )
 
-// headBytes is the length of the start of a file that identifies its content.
-const headBytes = 64 << 10
-
 var (
 	// ErrRead reports that a file to send cannot be read.
 	ErrRead = errors.New("cannot read the file")
@@ -181,7 +178,7 @@ func readError(err error) error {
 // headOf returns the hexadecimal SHA-256 of the first 64 KiB of r.
 func headOf(r io.Reader) (string, error) {
 	hash := sha256.New()
-	if _, err := io.Copy(hash, io.LimitReader(r, headBytes)); err != nil {
+	if _, err := io.Copy(hash, io.LimitReader(r, HeadSize)); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil

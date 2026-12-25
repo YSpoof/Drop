@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +31,7 @@ func contentOf(name string, data []byte) Content {
 		Name:     name,
 		Size:     int64(len(data)),
 		MTime:    oldMTime,
-		Head:     hashOf(data[:min(len(data), headBytes)]),
+		Head:     hashOf(data[:min(len(data), HeadSize)]),
 	}
 }
 
@@ -94,6 +96,20 @@ func files(t *testing.T, root *os.Root) []string {
 func exists(root *os.Root, name string) bool {
 	_, err := root.Lstat(name)
 	return err == nil
+}
+
+// entries lists everything in the download directory, directories too.
+func entries(t *testing.T, root *os.Root) []string {
+	t.Helper()
+	var names []string
+	err := fs.WalkDir(root.FS(), ".", func(name string, _ fs.DirEntry, err error) error {
+		names = append(names, name)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return names
 }
 
 func TestPartialKey(t *testing.T) {
@@ -396,4 +412,41 @@ func TestPartialDataFileIsALink(t *testing.T) {
 	if got, _ := root.ReadFile("precious"); string(got) != "precious" {
 		t.Errorf("the target of the link is now %q", got)
 	}
+}
+
+// Scenario "Short name on Windows", with symbolic links in place of the short
+// name, at the first and at a deeper directory of the path.
+func TestSinkAliasOfThePartialDir(t *testing.T) {
+	s := openSink(t, t.TempDir())
+	if err := s.root.Mkdir("photos", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.root.Symlink(partialDir, "DROP-P~1"); err != nil {
+		t.Skipf("no symbolic links: %v", err)
+	}
+	if err := s.root.Symlink("../"+partialDir, "photos/inner"); err != nil {
+		t.Fatal(err)
+	}
+	data := testBytes(1000)
+	for i, name := range []string{"DROP-P~1/x/a.json", "DROP-P~1/a.json", "photos/inner/x/a.json"} {
+		id := strconv.Itoa(i)
+		c := contentOf(name, data)
+		mustOpen(t, s, id, c, 0)
+		mustReceive(t, s, id, data)
+		before := entries(t, s.root)
+		if _, err := s.Finish(id); !errors.Is(err, ErrWrite) {
+			t.Errorf("Finish(%s) = %v, want ErrWrite", name, err)
+		}
+		if got := entries(t, s.root); !slices.Equal(got, before) {
+			t.Errorf("after %s: %q, want %q", name, got, before)
+		}
+		if err := s.Suspend(id); err != nil {
+			t.Error(err)
+		}
+		if got := s.Held(c); got != 1000 {
+			t.Errorf("Held(%s) = %d, want the whole partial file, 1000", name, got)
+		}
+	}
+	// Other directories on the way stay usable.
+	receive(t, s, "ok", contentOf("photos/2026/a.jpg", data), data, "photos/2026/a.jpg")
 }

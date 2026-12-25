@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -28,6 +29,9 @@ type StoredFile struct {
 	// Size and ModTime are those of the file when it was stored or found.
 	Size    int64
 	ModTime time.Time
+	// Path is where Finish stored the file: absolute, and without symbolic links
+	// on the way. It is empty when the file is not in the file system.
+	Path string
 }
 
 // Sink stores received items. An item is used between Open and Finish, Suspend
@@ -243,6 +247,7 @@ func (s *FileSink) Finish(id string) (StoredFile, error) {
 	if err != nil {
 		return StoredFile{}, writeError(err)
 	}
+	stored.Path = resolveParent(filepath.Join(s.root.Name(), filepath.FromSlash(stored.Name)))
 	s.forget(id, p)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -360,6 +365,9 @@ func (p *partial) reserve() (name string, placeholder fs.FileInfo, err error) {
 	if !ok {
 		return "", nil, fmt.Errorf("rejected name %q", p.content.Name)
 	}
+	if err := checkDirs(p.root, name); err != nil {
+		return "", nil, err
+	}
 	if dir := path.Dir(name); dir != "." {
 		if err := p.root.MkdirAll(dir, 0o777); err != nil {
 			return "", nil, err
@@ -388,6 +396,29 @@ func (p *partial) reserve() (name string, placeholder fs.FileInfo, err error) {
 		return false, err
 	})
 	return name, placeholder, err
+}
+
+// checkDirs fails when an existing directory on the way to name is partialDir
+// under another spelling: the short name that Windows gives it, or a symbolic
+// link. No name itself can lead there, because CleanName removes leading dots.
+func checkDirs(root *os.Root, name string) error {
+	partials, err := root.Stat(partialDir)
+	if err != nil {
+		return err
+	}
+	for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+		info, err := root.Stat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if os.SameFile(info, partials) {
+			return fmt.Errorf("%s is the directory %s", dir, partialDir)
+		}
+	}
+	return nil
 }
 
 // move renames the data file over the placeholder.
