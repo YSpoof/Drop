@@ -15,9 +15,10 @@ import (
 )
 
 // TestNoLinkLocalAddresses verifies that pion does not get the addresses that
-// make a link slow on a computer with many interfaces.
+// make a link slow on a computer with many interfaces, or that lead nowhere.
 func TestNoLinkLocalAddresses(t *testing.T) {
-	bridge := transport.NewInterface(net.Interface{Name: "bridge0", Flags: net.FlagUp})
+	const connected = net.FlagUp | net.FlagRunning
+	bridge := transport.NewInterface(net.Interface{Name: "bridge0", Flags: connected})
 	for _, cidr := range []string{"172.17.0.1/16", "169.254.7.7/16", "fe80::1/64", "fd00::1/64", "2001:db8::1/64"} {
 		ip, network, err := net.ParseCIDR(cidr)
 		if err != nil {
@@ -26,11 +27,18 @@ func TestNoLinkLocalAddresses(t *testing.T) {
 		network.IP = ip
 		bridge.AddAddress(network)
 	}
-	unused := transport.NewInterface(net.Interface{Name: "tap0", Flags: net.FlagUp})
+	unused := transport.NewInterface(net.Interface{Name: "tap0", Flags: connected})
 	unused.AddAddress(&net.IPNet{IP: net.ParseIP("fe80::2"), Mask: net.CIDRMask(64, 128)})
 
-	kept := withoutLinkLocal([]*transport.Interface{bridge, unused})
-	if len(kept) != 2 || kept[0].Name != "bridge0" || kept[0].Flags != net.FlagUp {
+	noCarrier := transport.NewInterface(net.Interface{Name: "docker0", Flags: net.FlagUp})
+	off := transport.NewInterface(net.Interface{Name: "eth1", Flags: net.FlagBroadcast})
+	for _, i := range []*transport.Interface{noCarrier, off} {
+		i.AddAddress(&net.IPNet{IP: net.IPv4(192, 168, 5, 1), Mask: net.CIDRMask(24, 32)})
+	}
+	loopback := transport.NewInterface(net.Interface{Name: "lo", Flags: connected | net.FlagLoopback})
+
+	kept := usableInterfaces([]*transport.Interface{noCarrier, bridge, off, unused, loopback})
+	if len(kept) != 3 || kept[0].Name != "bridge0" || kept[0].Flags != connected || kept[2].Name != "lo" {
 		t.Fatalf("interfaces %v", kept)
 	}
 	addrs, err := kept[0].Addrs()

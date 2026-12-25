@@ -29,18 +29,25 @@ func newLinkNet(ctx context.Context) (*linkNet, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &linkNet{Net: system, ctx: ctx, interfaces: withoutLinkLocal(all)}, nil
+	return &linkNet{Net: system, ctx: ctx, interfaces: usableInterfaces(all)}, nil
 }
 
-// withoutLinkLocal removes the IPv6 link-local addresses. pion never tells the
-// peer about them, but checks each one with every IPv6 address of the peer. On a
-// computer with many interfaces these checks delay the link by seconds.
+// usableInterfaces leaves out interfaces and addresses that only cost time: pion
+// checks each address with every address of the peer, and on a computer with many
+// interfaces these checks delay the link by seconds.
 //
-// An IP filter of pion would do the same, but then pion asks the STUN servers
-// once from each address instead of once.
-func withoutLinkLocal(all []*transport.Interface) []*transport.Interface {
+// These are interfaces that are off or not connected, such as the bridge of
+// Docker after its last container has ended, and the IPv6 link-local addresses,
+// which pion checks but never tells the peer about. An IP filter of pion would
+// also remove these, but then pion asks the STUN servers once from each address
+// instead of once.
+func usableInterfaces(all []*transport.Interface) []*transport.Interface {
+	const connected = net.FlagUp | net.FlagRunning
 	kept := make([]*transport.Interface, 0, len(all))
 	for _, from := range all {
+		if from.Flags&connected != connected {
+			continue
+		}
 		to := transport.NewInterface(from.Interface)
 		addrs, _ := from.Addrs() // The only error is that there are none.
 		for _, addr := range addrs {
