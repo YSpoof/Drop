@@ -51,7 +51,7 @@ Much of the code exists in SoundSync, a project of the same owner. Nothing in it
 | `internal/desktop/files.go` | Adding paths, dropped batches, added folders, download folder and its `Sink` | 260 |
 | `internal/publicip` (shared with the CLI, exists) | Public IPv4 address | 0 |
 | `internal/desktop/open_linux.go`, `open_windows.go` | Show in folder, open a folder, open a link, message box | 160 |
-| `internal/desktop/menu_linux.go`, `menu_windows.go` | Entry in the applications menu | 120 |
+| `internal/desktop/menu_linux.go` | Entry in the applications menu (Linux only; Windows has none) | 120 |
 | `internal/desktop/window/` | `find_*.go`, `process_*.go`, `crash_linux.go`, `pipe.go`, `window.go`, `guard.go`, `raise_*.go` | 850 |
 | `internal/desktop/dialog/` | `dialog_linux.go`, `dialog_windows.go` | 280 |
 | `internal/desktop/instance/` | `instance.go`, `foreground_windows.go`. The lock is `internal/filelock` | 170 |
