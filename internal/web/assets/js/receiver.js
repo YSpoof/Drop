@@ -112,6 +112,7 @@ export function createReceiver({emit, tell, isBusy, progress, store, isOwn, auto
       deviceId: conn?.deviceId,
       sessionId: conn?.sessionId, // of the peer when it was offered
       stream: null, // from a pull until the item ends
+      failure: null, // the reason when this side failed the last transfer
       waiting: false, // is pulled when the peer offers it again
       finished: false, // stays true when the item is dismissed
       earlier: false, // finished in an earlier run
@@ -198,6 +199,7 @@ export function createReceiver({emit, tell, isBusy, progress, store, isOwn, auto
     // The number means nothing on another link.
     const own = stream.conn === conn && number > 0;
     if (isOffered(item)) tell({type: "fail", id: item.id, reason, ...(own && {stream: number})});
+    item.failure = reason;
     endFailed(item, reason);
   }
 
@@ -228,6 +230,7 @@ export function createReceiver({emit, tell, isBusy, progress, store, isOwn, auto
       finishing: null,
     };
     item.stream = stream;
+    item.failure = null;
     item.waiting = false;
     setState(item, "pulled");
     at.opening.push(stream);
@@ -341,6 +344,8 @@ export function createReceiver({emit, tell, isBusy, progress, store, isOwn, auto
     else if (known.stream) known.withdrawn = false; // The final step answers.
     else if (known.state === "dismissed") tell({type: "decline", id: known.id});
     else if (known.waiting) open(known);
+    // The first one may be lost.
+    else if (known.state === "failed" && known.failure) tell({type: "fail", id: known.id, reason: known.failure});
   }
 
   function withdraw(id) {

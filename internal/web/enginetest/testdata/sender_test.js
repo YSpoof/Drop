@@ -431,6 +431,25 @@ export const tests = {
     equal(await subject.states(b), ["failed:unknown"]);
   },
 
+  // A returned peer repeats its fail, which can be lost with the link.
+  async failureIsRepeated() {
+    const {subject, peer, ids: [a]} = await offering(file("a", bytes(9)));
+    peer.tell({type: "fail", id: a, reason: "space"});
+    equal(await subject.states(a), ["failed:space"]);
+    peer.link.lose();
+    const next = await subject.handshake();
+    await next.take();
+    next.tell({type: "fail", id: a, reason: "space"});
+    await subject.expect();
+    next.tell({type: "fail", id: a, reason: "inUse"});
+    equal(await subject.states(a), ["failed:inUse"]);
+    next.pull(a, 0, 1);
+    await subject.take();
+    next.tell({type: "stop", id: a}, {type: "fail", id: a, reason: "inUse"});
+    equal((await subject.states(a)).at(-1), "failed:inUse");
+    await next.expect();
+  },
+
   async stopAndDecline() {
     const {subject, peer, ids: [a, b]} = await offering(file("a", bytes(9 * MiB)), file("b", bytes(9)));
     peer.pull(a, 0, 1);

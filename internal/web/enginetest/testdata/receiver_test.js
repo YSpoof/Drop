@@ -512,6 +512,63 @@ export const tests = {
     equal(await subject.states(id1), ["failed:unknown"]);
   },
 
+  // Failure repeated to a returned peer
+
+  async failureOfAnEarlierLink() {
+    const data = bytes(9);
+    const offer = await fileOffer(1, "a", data);
+    const full = {at: 0, reason: "space"};
+    const failures = [
+      [[full], "space", [fail(id1, "space")]],
+      // The peer knows its own failures, also one after a failure of this side.
+      [["read"], "read", []],
+      [[full, "read"], "read", []],
+    ];
+    for (const [steps, reason, repeated] of failures) {
+      const {subject, engine, peer: first, store} = await receiving();
+      let peer = first;
+      peer.tell(offer);
+      await settle();
+      for (const [i, step] of steps.entries()) {
+        engine.pull([id1]);
+        await settle();
+        if (step === full) {
+          store.failures.set("a", full);
+          peer.send(i + 1, data);
+        } else {
+          peer.tell(fail(id1, step, i + 1));
+        }
+        await settle();
+        store.failures.clear();
+      }
+      equal((await subject.states(id1)).at(-1), `failed:${reason}`);
+      for (let i = 0; i < 2; i++) {
+        peer.link.lose();
+        peer = await subject.handshake();
+        peer.tell(offer, offer, {type: "offersEnd"});
+        await peer.expect({type: "offersEnd"}, ...repeated);
+        await subject.expect({type: "offersEnd"});
+      }
+      // The user can still pull it, and a success ends the failure.
+      engine.pull([id1]);
+      await peer.expect(pull([id1, 0, 1]));
+      peer.send(1, data);
+      peer.end(1);
+      equal(await subject.states(id1), ["pulled", "receiving", "done"]);
+    }
+  },
+
+  async endOfTheSessionIsNotRepeated() {
+    const {subject, engine, peer} = await receiving();
+    const offer = await fileOffer(1, "a", bytes(9));
+    await subject.offerAndPull(peer, offer);
+    engine.end();
+    equal(await subject.states(id1), ["failed:sessionEnded"]);
+    const next = await subject.handshake();
+    next.tell(offer);
+    await next.expect({type: "offersEnd"}, pull([id1, 0, 1]));
+  },
+
   // Withdrawing an offer
 
   async withdrawnItems() {

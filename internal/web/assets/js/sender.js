@@ -57,6 +57,7 @@ export function createSender({emit, tell, isBusy, progress, newId, hash}) {
 
   function setState(item, state, reason) {
     item.state = state;
+    item.reason = reason;
     emit({type: "ownState", id: item.id, addedId: item.addedId, state, ...(reason && {reason})});
   }
 
@@ -70,6 +71,7 @@ export function createSender({emit, tell, isBusy, progress, newId, hash}) {
       size,
       offer: {type: "offer", id, ...content},
       state: "offered",
+      reason: undefined, // of "failed"
       conn: null, // the link it was last offered on
       stream: null, // from a pull until the item ends
       gone: false, // the file changed, so it is never offered again
@@ -359,10 +361,12 @@ export function createSender({emit, tell, isBusy, progress, newId, hash}) {
         setState(item, "offered");
       },
 
-      // It has a stream only when it ends one.
+      // It has a stream only when it ends one. A returned peer repeats it, because
+      // it can be lost with the link.
       fail({id, reason, stream}) {
         const item = offered(id);
         if (!item || (stream !== undefined && item.stream?.number !== stream)) return;
+        if (item.state === "failed" && item.reason === reason) return;
         closeStream(item);
         setState(item, "failed", reason);
       },
