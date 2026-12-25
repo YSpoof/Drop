@@ -31,6 +31,8 @@ const (
 	// idleTimeout closes an HTTP connection without a request. It does not
 	// apply to WebSocket connections.
 	idleTimeout = 60 * time.Second
+	// analyticsID is the Google Analytics property that also counted v1.
+	analyticsID = "G-C1DYCGPZPX"
 )
 
 var shutdownSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM}
@@ -120,6 +122,9 @@ func site(api http.Handler, clients *downloads.Handler) http.Handler {
 		Analytics:     build.Version != "dev",
 		ServiceWorker: true,
 		Manifest:      true,
+	}
+	if cfg.Analytics {
+		cfg.AnalyticsID = analyticsID
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/ws", api)

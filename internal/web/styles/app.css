@@ -13,6 +13,14 @@
   --font-sans: "Open Sans", system-ui, sans-serif;
   /* No text is smaller than 14 pixels. */
   --text-xs: initial;
+  /* What appears unless the scripts start in time, which hide it. */
+  --animate-late: late 1ms 10s forwards;
+  @keyframes late {
+    to {
+      max-height: 40rem;
+      visibility: visible;
+    }
+  }
 }
 
 /* The tones that daisyUI does not have. */

@@ -1,0 +1,63 @@
+package web
+
+import (
+	"github.com/yspoof/templstack/on"
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/text"
+)
+
+// installSheet offers the page as an app, in the way that works in this browser,
+// and the client programs that the server has.
+templ installSheet(programs []client, browser Signal[Browser], sheet Signal[Sheet], toasts Signal[[]Toast]) {
+	{{ noPrograms := len(programs) == 0 }}
+	@sheetFrame("install", text.MenuInstall, sheet, toasts, Join()) {
+		<p id="nothingToInstall" hidden?={ !noPrograms || browser.Get().InstallWay != "" }>{ If(browser.Get().Installed, text.InstallInstalled, text.InstallNothing) }</p>
+		<ul role="list" class="grid gap-5">
+			<li id="installPage" class="flex flex-wrap items-center gap-3" hidden?={ browser.Get().InstallWay == "" }>
+				<span hidden?={ !browser.Get().Phone }>
+					@icon("phone", "size-6")
+				</span>
+				<span hidden?={ browser.Get().Phone }>
+					@icon("monitor", "size-6")
+				</span>
+				<div class="min-w-0 flex-1 basis-44">
+					<h3 class="font-semibold">{ text.InstallHere }</h3>
+					<p class="text-sm text-muted">{ text.InstallHereHint }</p>
+					<ol id="installIos" class="mt-1.5 list-decimal pl-5" hidden?={ browser.Get().InstallWay != "ios" }>
+						<li>{ text.InstallIosShare }</li>
+						<li>{ text.InstallIosAdd }</li>
+					</ol>
+					<p id="installMenu" class="mt-1.5" hidden?={ browser.Get().InstallWay != "menu" }>{ text.InstallMenu }</p>
+				</div>
+				<button
+					type="button"
+					id="installNow"
+					class="btn btn-primary text-base"
+					hidden?={ browser.Get().InstallWay != "prompt" }
+					{ on.Click(func() {
+						ElementByID("installTitle").Focus() // This button disappears.
+						Dispatch("drop:install")
+					})... }
+				>{ text.InstallNow }</button>
+			</li>
+			for _, program := range programs {
+				<li class="flex flex-wrap items-center gap-3">
+					@icon(program.icon, "size-6")
+					<div class="min-w-0 flex-1 basis-44">
+						<h3 class="font-semibold">{ program.title }</h3>
+						<p class="text-sm text-muted">{ program.hint }</p>
+					</div>
+					<div class="flex w-full flex-wrap gap-2">
+						for _, file := range program.files {
+							<a class="btn flex-1 border-base-300 bg-base-100 text-base" href={ downloadsPath + file.name } download>
+								<span class="sr-only">{ program.title + ", " }</span>
+								{ file.system }
+							</a>
+						}
+					</div>
+				</li>
+			}
+		</ul>
+	}
+}

@@ -1,0 +1,85 @@
+package web
+
+import (
+	"github.com/yspoof/templstack/on"
+	"github.com/yspoof/templstack/ui"
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/build"
+	"drop/internal/text"
+)
+
+templ statsSheet(stats Signal[Stats], sheet Signal[Sheet], toasts Signal[[]Toast]) {
+	{{ files := text.StatsFiles() }}
+	@sheetFrame("stats", text.MenuStats, sheet, toasts, Join()) {
+		<dl class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
+			<div class="grid gap-1 rounded-field bg-base-200 px-4 py-3.5">
+				<dt class="flex items-center gap-1.5 text-muted">
+					@icon("up", "size-5")
+					{ text.StatsSentLabel }
+				</dt>
+				<dd id="sentSize" class="text-2xl leading-tight font-bold">{ stats.Get().SentSize }</dd>
+				<dd id="sentFiles">{ countText(files, stats.Get().SentFiles) }</dd>
+			</div>
+			<div class="grid gap-1 rounded-field bg-base-200 px-4 py-3.5">
+				<dt class="flex items-center gap-1.5 text-muted">
+					@icon("down", "size-5")
+					{ text.StatsReceivedLabel }
+				</dt>
+				<dd id="receivedSize" class="text-2xl leading-tight font-bold">{ stats.Get().ReceivedSize }</dd>
+				<dd id="receivedFiles">{ countText(files, stats.Get().ReceivedFiles) }</dd>
+			</div>
+		</dl>
+		<p class="text-muted">{ text.StatsHint }</p>
+		@confirmButton("resetStats", text.ResetStats, text.StatsConfirm, "", on.Event("drop:confirmed", func() {
+			Dispatch("drop:resetStats")
+			Dispatch("drop:notice", "statsReset")
+		}))
+	}
+}
+
+templ aboutSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) {
+	@sheetFrame("about", text.AboutTitle, sheet, toasts, Join()) {
+		<p>{ text.AboutBody }</p>
+		<div class="grid gap-2">
+			<h3 class="font-bold">{ text.DonationTitle }</h3>
+			<p>{ text.DonationBody }</p>
+		</div>
+		@pixKey("aboutPix")
+		<p class="text-muted">
+			{ text.AboutContact }
+			<a class="inline-flex min-h-11 items-center text-primary-text underline underline-offset-3 wrap-anywhere" href={ "mailto:" + text.ContactAddress } target="_blank">{ text.ContactAddress }</a>
+		</p>
+		<p class="text-muted">
+			{ text.VersionLabel }
+			<span id="version" class="font-mono wrap-anywhere">{ build.Version }</span>
+		</p>
+	}
+}
+
+// donationSheet is due until the user closes it, in whatever way.
+templ donationSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) {
+	@sheetFrame("donation", text.DonationTitle, sheet, toasts, on.Close(func() {
+		if sheet.Get().Name == "donation" {
+			Dispatch("drop:donationClosed")
+		}
+	})) {
+		<p>{ text.DonationBody }</p>
+		@pixKey("donationPix")
+		<button type="button" id="closeDonation" class="btn border-base-300 bg-base-100 text-base" { on.Click(func() { ElementByID("donationSheet").Close() })... }>{ text.Close }</button>
+	}
+}
+
+// pixKey shows the whole key, which can also be selected.
+templ pixKey(id string) {
+	<div class="grid gap-3 rounded-field border border-control px-3.5 py-3">
+		<p>
+			<span class="block text-sm font-semibold text-muted">{ text.PixKeyLabel }</span>
+			<span class="block font-mono wrap-anywhere select-all">{ text.PixKey }</span>
+		</p>
+		<button type="button" id={ id } class="btn border-transparent bg-primary-soft text-base text-primary-text" { on.Click(func() { Dispatch("drop:notice", If(ui.CopyText(text.PixKey), "pixCopied", "pixNotCopied")) })... }>
+			@icon("copy", "size-5.5")
+			{ text.CopyPixKey }
+		</button>
+	</div>
+}

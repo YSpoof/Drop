@@ -1,0 +1,177 @@
+package web
+
+import (
+	"github.com/yspoof/templstack/on"
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/text"
+)
+
+// Bridge takes what the scripts send into the signals of the page. A detail that
+// does not fit its struct changes nothing, and ui/shell.js reports it.
+templ Bridge(session Signal[Session], counts Signal[Counts], settings Signal[Settings], stats Signal[Stats], browser Signal[Browser], toasts Signal[[]Toast], sheet Signal[Sheet], draft Signal[string]) {
+	<div
+		hidden
+		{ on.Window(on.Event("drop:session", func(e Event) {
+			got := DetailOf(e, Session{Screen: mismatch})
+			if got.Screen == mismatch {
+				Dispatch(mismatch, "session")
+				return
+			}
+			session.Set(got)
+		}))... }
+		{ on.Window(on.Event("drop:counts", func(e Event) {
+			got := DetailOf(e, Counts{ToSend: -1})
+			if got.ToSend == -1 {
+				Dispatch(mismatch, "counts")
+				return
+			}
+			counts.Set(got)
+		}))... }
+		{ on.Window(on.Event("drop:settings", func(e Event) {
+			got := DetailOf(e, Settings{Name: mismatch})
+			if got.Name == mismatch {
+				Dispatch(mismatch, "settings")
+				return
+			}
+			settings.Set(got)
+		}))... }
+		{ on.Window(on.Event("drop:stats", func(e Event) {
+			got := DetailOf(e, Stats{SentSize: mismatch})
+			if got.SentSize == mismatch {
+				Dispatch(mismatch, "stats")
+				return
+			}
+			stats.Set(got)
+		}))... }
+		{ on.Window(on.Event("drop:browser", func(e Event) {
+			got := DetailOf(e, Browser{DefaultName: mismatch})
+			if got.DefaultName == mismatch {
+				Dispatch(mismatch, "browser")
+				return
+			}
+			browser.Set(got)
+		}))... }
+		{ on.Window(on.Event("drop:toasts", func(e Event) {
+			got := DetailOf(e, []Toast{{Kind: mismatch}})
+			if len(got) == 1 && got[0].Kind == mismatch {
+				Dispatch(mismatch, "toasts")
+				return
+			}
+			toasts.Set(got)
+		}))... }
+		{ on.Window(on.Event("drop:sheet", func(e Event) {
+			got := DetailOf(e, SheetRequest{Name: mismatch})
+			if got.Name == mismatch {
+				Dispatch(mismatch, "sheet")
+				return
+			}
+			open := sheet.Get().Name
+			if open != "" && open != got.Name {
+				return // Such as a text that is pasted below a question.
+			}
+			// A long text comes in parts, and one can be pasted beside the field.
+			if open == "" && got.Text != "" {
+				draft.Set(got.Text)
+			} else {
+				draft.Set(draft.Get() + got.Text)
+			}
+			sheet.Set(Sheet{Name: got.Name, PasteThere: got.PasteThere})
+		}))... }
+	></div>
+}
+
+// pageHeader holds the logo, the way out of a session and the menu.
+//
+// Taps on the logo switch the developer mode, which ui/developer.js counts.
+templ pageHeader(session Signal[Session], counts Signal[Counts], settings Signal[Settings], sheet Signal[Sheet]) {
+	<header class="@container flex min-h-14 flex-none flex-wrap items-center gap-1 py-1.5 pr-2 pl-4 wide:px-0">
+		<button type="button" id="logo" class="flex min-h-11 cursor-default touch-manipulation items-center gap-1.5 rounded-field text-xl font-bold tracking-tight select-none" { on.Click(func() { Dispatch("drop:logo") })... }>
+			@icon("drop", "h-7.5 w-6 text-primary-text")
+			{ text.AppName }
+			<span class="rounded-field bg-warning-soft px-1.5 py-1 text-warning-text" title={ text.DeveloperMode } data-part="developer" hidden?={ !settings.Get().Developer }>
+				@icon("terminal", "size-5")
+				<span class="sr-only">{ text.DeveloperMode }</span>
+			</span>
+		</button>
+		<button
+			type="button"
+			id="leave"
+			class="btn btn-ghost ml-auto px-2 text-base wide:px-4 @max-[16rem]:order-last"
+			hidden?={ !inSession(session.Get()) }
+			{ on.Click(func() {
+				if losesTransfers(session.Get(), counts.Get()) {
+					sheet.Set(Sheet{Name: "leave"})
+				} else {
+					Dispatch("drop:leave")
+				}
+			})... }
+		>
+			@icon("leave", "size-5.5")
+			{ If(session.Get().Screen == "transfer", text.LeaveSession, text.LeaveWaiting) }
+		</button>
+		<button type="button" { Class("btn btn-square btn-ghost @max-[16rem]:ml-auto", "ml-auto", !inSession(session.Get()))... } aria-label={ text.MenuLabel } title={ text.MenuLabel } popovertarget="appMenu">
+			@icon("more", "size-5.5")
+		</button>
+		<div id="appMenu" class="inset-auto top-14 right-2 m-0 w-60 rounded-box border border-base-300 bg-base-100 p-1.5 text-base-content shadow-xl open:grid wide:right-[max(1.5rem,calc((100vw-92.5rem)/2+1.5rem))]" popover>
+			@menuItem("settings", text.MenuSettings, on.Click(func() { sheet.Set(Sheet{Name: "settings"}) }))
+			@menuItem("stats", text.MenuStats, on.Click(func() { sheet.Set(Sheet{Name: "stats"}) }))
+			@menuItem("install", text.MenuInstall, on.Click(func() { sheet.Set(Sheet{Name: "install"}) }))
+			@menuItem("info", text.MenuAbout, on.Click(func() { sheet.Set(Sheet{Name: "about"}) }))
+		</div>
+	</header>
+}
+
+templ menuItem(iconName, label string, open templ.Attributer) {
+	<button type="button" class="flex min-h-12 items-center gap-3 rounded-field px-3 text-start font-medium hover:bg-base-200" popovertarget="appMenu" popovertargetaction="hide" { open... }>
+		@icon(iconName, "size-5.5 text-primary-text")
+		{ label }
+	</button>
+}
+
+// toastList holds the short messages. The element around it gives it a place.
+//
+// A screen reader reads each message once: only what is added is announced, and
+// ui/toasts.js joins what happens many times at once. A message stays while the
+// pointer or the focus is on it.
+templ toastList(id string, toasts Signal[[]Toast]) {
+	<div id={ id } class="grid gap-2" role="status" aria-atomic="false">
+		for _, toast := range toasts.Get() {
+			<div
+				data-templstack-key={ toast.Id }
+				data-kind={ toast.Kind }
+				class="pointer-events-auto flex min-h-13 items-center gap-2.5 rounded-field bg-neutral py-1 pr-1 pl-3.5 text-neutral-content shadow-lg data-[kind=error]:bg-error data-[kind=error]:text-error-content"
+				{ on.PointerEnter(func() { Dispatch("drop:toastHold", ToastHold{toast.Id, "pointer", true}) })... }
+				{ on.PointerLeave(func() { Dispatch("drop:toastHold", ToastHold{toast.Id, "pointer", false}) })... }
+				{ on.FocusIn(func() { Dispatch("drop:toastHold", ToastHold{toast.Id, "focus", true}) })... }
+				{ on.FocusOut(func() { Dispatch("drop:toastHold", ToastHold{toast.Id, "focus", false}) })... }
+			>
+				<p class="min-w-0 flex-1 py-1.5 pr-2.5 wrap-anywhere">{ toast.Text }</p>
+				if toast.Label != "" {
+					<button type="button" class="min-h-11 cursor-pointer px-3 font-bold underline underline-offset-3 outline-current!" { on.Click(func() { Dispatch("drop:toastAction", toast.Id) })... }>{ toast.Label }</button>
+				}
+			</div>
+		}
+	</div>
+}
+
+// pageToasts shows the messages above the buttons at the bottom, and at the top of
+// the screens of a narrow window that have none or a number pad there. Under an
+// open sheet, which shows them itself, they stay in the page, or they would be
+// announced again when it closes.
+templ pageToasts(session Signal[Session], sheet Signal[Sheet], toasts Signal[[]Toast]) {
+	<div
+		{ Class("pointer-events-none fixed inset-x-3 z-40 mx-auto max-w-110 wide:inset-x-auto wide:top-auto wide:right-6 wide:bottom-26 wide:w-105",
+			"top-18", !inSession(session.Get()),
+			"bottom-[calc(5.5rem+env(safe-area-inset-bottom))]", inSession(session.Get()),
+			"opacity-0", sheet.Get().Name != "")... }
+	>
+		@toastList("toasts", toasts)
+	</div>
+}
+
+// spinner says that something is under way. It stands still when the system asks
+// for less motion, so words always stand beside it.
+templ spinner(size string) {
+	<span class={ "block flex-none rounded-full border-3 border-current/25 border-t-current motion-safe:animate-spin", size } aria-hidden="true"></span>
+}

@@ -224,10 +224,24 @@ func controlledBy(worker string) string {
 	return `navigator.serviceWorker.controller?.state === "activated" && navigator.serviceWorker.controller.scriptURL === location.origin + "` + worker + `"`
 }
 
-// app is the web app as cmd/server serves it.
+// app is the web app as cmd/server serves it, but idle.
 func app() http.Handler {
 	cfg := web.Config{ServiceWorker: true, Manifest: true}
-	return web.Headers(cfg, web.New(cfg))
+	return web.Headers(cfg, idle(web.New(cfg)))
+}
+
+// idle replaces the entry of the web app by one that only says that it has
+// started. The interface would take the shared files and join the code of an
+// address before a test looks.
+func idle(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != assets.Static.URL("ui/web.js") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/javascript")
+		w.Write([]byte(`document.documentElement.dataset.drop = "started";`))
+	})
 }
 
 // stores returns the names of the stores of the browser.

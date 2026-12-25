@@ -1,0 +1,30 @@
+package web
+
+import (
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/text"
+)
+
+// trouble says above the home screen why Drop cannot run here. Both ways to
+// connect are disabled from the first answer of the server on, and only the
+// scripts enable them.
+templ trouble(browser Signal[Browser]) {
+	{{ parts := text.MissingParts() }}
+	<noscript>
+		<p id="needsScripts" class="mx-3 mb-3 flex-none rounded-field bg-warning-soft px-4 py-3 text-warning-text wide:mx-0">{ text.NeedsScripts }</p>
+	</noscript>
+	// Shown by the stylesheet, because no script may run here.
+	<div id="notStarted" class="invisible max-h-0 flex-none animate-late overflow-hidden px-3 in-data-drop:hidden wide:px-0 noscript:hidden" role="alert">
+		<div class="mb-3 rounded-field bg-warning-soft px-4 py-3 text-warning-text">
+			<p class="font-bold">{ text.NotStartedTitle }</p>
+			<p>{ text.NotStarted }</p>
+		</div>
+	</div>
+	<div role="alert">
+		<div id="cannotRun" class="mx-3 mb-3 max-h-[50dvh] overflow-auto rounded-field bg-warning-soft px-4 py-3 text-warning-text wide:mx-0" hidden?={ len(browser.Get().Missing) == 0 }>
+			<p class="font-bold">{ If(len(browser.Get().Missing) > 0, text.CannotRunTitle, "") }</p>
+			<p>{ missingText(parts, browser.Get().Missing) }</p>
+		</div>
+	</div>
+}

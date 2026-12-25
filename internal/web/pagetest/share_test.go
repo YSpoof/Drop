@@ -230,15 +230,42 @@ func TestShareFromAnotherSite(t *testing.T) {
 // Covers "Worker missing" with a share that is larger than what net/http reads by
 // itself. Chrome reports a lost connection when the server leaves files unread.
 func TestShareWithoutWorker(t *testing.T) {
-	d := deploy(t, web.New(web.Config{Manifest: true}))
+	d := deploy(t, idle(web.New(web.Config{Manifest: true})))
 	p := d.tab(t)
 	p.visit(t, "/")
 	p.until(t, started)
-	p.share(t, `[new File([new Uint8Array(20 << 20)], "a")]`)
+	p.failShare(t, `[new File([new Uint8Array(20 << 20)], "a")]`)
 	if d.asked("POST /web-share-catcher/") != 1 {
 		t.Error("the share did not reach the server")
 	}
 	if got := p.added(t); len(got) != 0 {
 		t.Errorf("files %q", got)
 	}
+}
+
+// Covers "Photos from the gallery" and "Files the user did not choose" with the
+// real entry, engine and worker: the shared files wait on the home screen, and
+// the user can discard them.
+func TestShareOnTheHomeScreen(t *testing.T) {
+	cfg := web.Config{ServiceWorker: true, Manifest: true}
+	d := deploy(t, web.Headers(cfg, web.New(cfg)))
+	p := d.tab(t)
+	p.open(t, "/")
+	p.until(t, `document.querySelector("#setupSheet").open`) // The first visit asks.
+	enginetest.Eval[any](t, p.Page, `window.left = true; `+shareForm(d.URL, filesOf(3)))
+	p.until(t, `!window.left && document.querySelector("#toSendText").textContent.startsWith("3 ") && document.querySelector("#host:enabled")`)
+	if enginetest.Eval[bool](t, p.Page, `document.querySelector("dialog[open]") !== null`) {
+		t.Error("a sheet hides the shared files")
+	}
+	if got := enginetest.Eval[string](t, p.Page, "location.pathname + location.search"); got != "/" {
+		t.Errorf("the address is %q", got)
+	}
+	if left := p.storedShares(t); left != 0 {
+		t.Errorf("%d stored copies are left", left)
+	}
+	const discard = `document.querySelector("#discardToSend")`
+	enginetest.Eval[any](t, p.Page, discard+".click()")
+	p.until(t, discard+`.dataset.armed === "true"`)
+	enginetest.Eval[any](t, p.Page, discard+".click()")
+	p.until(t, `document.querySelector("#toSend").hidden && document.querySelector("#setupSheet").open`)
 }

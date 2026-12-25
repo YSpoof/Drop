@@ -347,3 +347,17 @@ func TestLongSession(t *testing.T) {
 		t.Errorf("answer %T, want a code", message)
 	}
 }
+
+// Covers "Local build" of the requirement "Usage measurement" for the page.
+func TestAnalyticsIdentifier(t *testing.T) {
+	for version, want := range map[string]bool{"3372a14": true, "dev": false} {
+		deploy(t, version)
+		page := ask(newSite(t), http.MethodGet, "/").Body.String()
+		if got := strings.Contains(page, `data-analytics="`+analyticsID+`"`); got != want {
+			t.Errorf("build %s: identifier in the page: %t, want %t", version, got, want)
+		}
+		if !strings.Contains(page, `data-build="`+version+`"`) {
+			t.Errorf("build %s: the page does not name its build", version)
+		}
+	}
+}

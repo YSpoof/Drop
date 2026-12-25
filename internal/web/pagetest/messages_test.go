@@ -1,0 +1,282 @@
+package pagetest
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/chromedp/chromedp"
+
+	"drop/internal/web/enginetest"
+)
+
+// notices shows messages of the catalog by their names.
+func (p *feedPage) notices(names ...string) {
+	p.t.Helper()
+	for _, name := range names {
+		p.do(fmt.Sprintf(`dispatchEvent(new CustomEvent("drop:notice", {detail: %q}))`, name))
+	}
+}
+
+// failMany lets files fail at once, some of them on each side.
+func (p *feedPage) failMany(count int) {
+	p.t.Helper()
+	var events []event
+	for i := range count {
+		id := fmt.Sprint("failed", i)
+		if i%2 == 0 {
+			events = append(events, offer(id, id, 10), received(id, "receiving"), because(received(id, "failed"), "write"))
+		} else {
+			events = append(events, ownFile(id, id, 10), ownState(id, "sending"), because(ownState(id, "failed"), "read"))
+		}
+	}
+	p.push(events...)
+}
+
+const (
+	copied    = "success: Link copiado"
+	notCopied = "error: Não foi possível copiar o link."
+)
+
+func TestMessages(t *testing.T) {
+	page := openShell(t, "/")
+
+	page.atEachSize(t, "Several failures", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest()
+		p.failMany(20)
+		p.wantToasts()
+		p.pass(1000)
+		p.wantToasts("error: 20 arquivos falharam.", "success: 10 arquivos adicionados")
+		p.pass(6000)
+		p.push(offer("r1", "a.txt", 10), received("r1", "receiving"), withdrawn("r1"))
+		p.pass(1000)
+		p.wantToasts("error: 1 arquivo falhou.")
+	})
+
+	page.atEachSize(t, "Failures that say nothing new", "/", func(p *feedPage, wide bool) {
+		p.attach(guest4821, connectedTo("Galaxy de Ana", false), offer("r1", "a.txt", 10), because(received("r1", "failed"), "space"),
+			offer("r2", "b.txt", 10), received("r2", "receiving"))
+		p.push(because(received("r2", "failed"), "sessionEnded"), ended("lost", nil))
+		p.pass(1000)
+		p.wantToasts()
+	})
+
+	page.atEachSize(t, "At most three", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest()
+		p.notices("linkCopied", "codeCopied", "linkNotCopied", "codeNotCopied")
+		p.wantToasts("success: Código copiado", notCopied, "error: Não foi possível copiar o código.")
+		p.pass(3000)
+		p.wantToasts(notCopied, "error: Não foi possível copiar o código.")
+		p.pass(3000)
+		p.wantToasts()
+	})
+
+	page.atEachSize(t, "Message with an action", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest(offer("r1", "a.txt", 10))
+		if !wide {
+			p.click("#receivedTab")
+		}
+		p.click(receivedTray + " li [data-action=remove]")
+		p.wantToasts("info: Removido da lista")
+		p.pass(5000)
+		p.click("#toasts button")
+		p.wantToasts()
+		p.wantNames("received", "a.txt")
+	})
+
+	page.atEachSize(t, "Undo by keyboard", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest(offer("r1", "a.txt", 10), ownFile("o1", "b.txt", 10))
+		if !wide {
+			p.click("#receivedTab")
+		}
+		p.click(receivedTray + " li [data-action=remove]")
+		p.do(`document.querySelector("#toasts button").focus()`)
+		p.press("\r")
+		p.wantNames("received", "a.txt")
+		if !p.is(`document.activeElement.id === "receivedTray"`) {
+			p.t.Error("the focus is not on the tray of the row that came back")
+		}
+	})
+
+	page.atEachSize(t, "Above a sheet", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest()
+		p.clickAdd("text", wide)
+		p.do(listenAsReader)
+		p.notices("linkCopied")
+		p.wantSaid("Link copiado")
+		p.middle(textSheet + " [data-kind]") // Nothing covers it.
+		p.press("\x1b")
+		p.wantVisible(textSheet, false)
+		p.wantToasts(copied)
+		p.wantSaid()
+	})
+
+	page.atEachSize(t, "Pointer on a message", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest()
+		p.notices("linkCopied")
+		x, y := p.middle("#toasts [data-kind]")
+		move := func(x, y float64) {
+			run(p.t, p.Page, chromedp.MouseEvent("mouseMoved", x, y))
+			p.do("")
+		}
+		move(x, y)
+		p.pass(10_000)
+		p.wantToasts(copied)
+		move(x, y+200)
+		p.pass(2000)
+		p.wantToasts(copied)
+		p.pass(1000)
+		p.wantToasts()
+	})
+
+	page.atEachSize(t, "Focus on a message", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest(ownFile("o1", "a.txt", 10))
+		if !wide {
+			p.click("#ownTab")
+		}
+		p.click(ownTray + " li [data-action=remove]")
+		// This message goes with its undo, after 6 seconds in any case.
+		p.do(`window.holds = []; addEventListener("drop:toastHold", ({detail: {By, Held}}) => holds.push(By + " " + Held));
+			document.querySelector("#toasts button").focus()`)
+		p.do(`document.activeElement.blur()`)
+		if got := enginetest.Eval[string](p.t, p.Page, "holds.join()"); got != "focus true,focus false" {
+			p.t.Errorf("the message was told %q", got)
+		}
+	})
+
+	for _, size := range [][2]int64{{320, 568}, {380, 800}, {900, 600}, {1280, 800}} {
+		t.Run(fmt.Sprint("Buttons at the bottom/", size[0]), func(t *testing.T) {
+			p := &feedPage{page.Page, t}
+			run(t, p.Page, chromedp.EmulateViewport(size[0], size[1]))
+			p.visit("/")
+			p.Wait(t, started)
+			covered := func(screen string) {
+				t.Helper()
+				p.notices("linkNotCopied", "codeNotCopied", "shareFailed")
+				got := enginetest.Eval[[]string](t, p.Page, `(() => {
+					const boxes = Array.from(document.querySelectorAll("#toasts [data-kind]"), (toast) => toast.getBoundingClientRect());
+					return Array.from(document.querySelectorAll("#trays footer button, #ended button, [data-key], header button"))
+						.filter((button) => button.checkVisibility({visibilityProperty: true}))
+						.filter((button) => {
+							const {left, right, top, bottom} = button.getBoundingClientRect();
+							return boxes.some((box) => box.left < right && left < box.right && box.top < bottom && top < box.bottom);
+						})
+						.map((button) => button.textContent.trim());
+				})()`)
+				if len(got) > 0 {
+					t.Errorf("%s: messages cover %q", screen, got)
+				}
+			}
+			p.attach()
+			covered("home")
+			p.pass(6000)
+			p.connectedGuest(offer("r1", "a.txt", 10))
+			covered("transfer")
+			p.push(ended("lost", nil))
+			p.wantVisible(retryButton, true)
+			covered("ended")
+			p.push(hostSession)
+			p.attach(hostSession, codeIs("4821"))
+			covered("waiting")
+		})
+	}
+}
+
+// listenAsReader records what a screen reader is told: the text that appears in
+// a live region.
+const listenAsReader = `{
+	window.said = [];
+	new MutationObserver((changes) => {
+		for (const {type, target, addedNodes} of changes) {
+			const element = target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement;
+			const region = element?.closest("[role=status], [role=alert], [aria-live]");
+			const modal = document.querySelector("dialog:modal");
+			if (modal && !modal.contains(region)) continue;
+			if (!region?.checkVisibility() || region.ariaLive === "off") continue;
+			const nodes = type === "characterData" ? [target] : Array.from(addedNodes);
+			for (const node of nodes) {
+				const text = node.nodeType === Node.COMMENT_NODE ? "" : node.textContent.trim();
+				if (text) said.push(text);
+			}
+		}
+	}).observe(document.body, {subtree: true, childList: true, characterData: true});
+}`
+
+func (p *feedPage) wantSaid(want ...string) {
+	p.t.Helper()
+	got := enginetest.Eval[[]string](p.t, p.Page, "said.splice(0)")
+	if !slices.Equal(got, want) {
+		p.t.Errorf("announced %q, want %q", got, want)
+	}
+}
+
+func TestAnnouncementsOfThePage(t *testing.T) {
+	page := openShell(t, "/")
+
+	page.atEachSize(t, "Large folder arrives", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest()
+		p.do(listenAsReader)
+		var offers []event
+		for i := range 240 {
+			offers = append(offers, offer(fmt.Sprint("r", i), fmt.Sprintf("Fotos/%d.jpg", i), 1000))
+		}
+		p.push(offers...)
+		p.failMany(20)
+		p.pass(1000)
+		p.wantSaid("250 arquivos oferecidos", "20 arquivos falharam.", "10 arquivos adicionados")
+		p.push(received("r0", "receiving"), received("r1", "pulled"))
+		for i := range int64(20) {
+			p.push(progress("r0", false, i*50, 1000))
+			p.pass(100)
+		}
+		p.push(received("r0", "done"))
+		p.pass(2000)
+		p.wantSaid()
+	})
+
+	// Each change of the connection is told once.
+	page.atEachSize(t, "Connection", "/", func(p *feedPage, wide bool) {
+		p.attach()
+		p.do(listenAsReader)
+		p.push(guest4821)
+		p.wantSaid() // The heading, which takes the focus, says it.
+		p.push(linkWith("connecting", event{"reason": "away"}))
+		p.wantSaid("Quem gerou o código está temporariamente desconectado. Continuando a tentar… Deixe esta tela aberta.")
+		p.push(connectedTo("Galaxy de Ana", false))
+		p.wantSaid("Conectado")
+		p.push(linkState("reconnecting"), linkState("connecting"))
+		p.wantSaid("Reconectando…")
+		p.push(connectedTo("Galaxy de Ana", false))
+		p.wantSaid("Conectado")
+		p.push(ended("lost", nil))
+		p.wantSaid("A conexão com o outro dispositivo foi perdida.")
+	})
+
+	page.atEachSize(t, "Guest that fails", "/", func(p *feedPage, wide bool) {
+		p.waitingHost("4821")
+		p.do(listenAsReader)
+		p.push(linkState("connecting"))
+		p.wantSaid("Conectando…")
+		p.push(linkWith("waiting", event{"reason": "left"}))
+		p.wantSaid("O outro dispositivo saiu.")
+	})
+
+	page.atEachSize(t, "Errors of the code field", "/", func(p *feedPage, wide bool) {
+		p.attach()
+		p.push(guest4821)
+		p.do(listenAsReader)
+		p.push(ended("joinFailed", event{"reason": "rateLimited", "retryAfter": 48}))
+		p.wantSaid("Muitas tentativas.")
+		p.pass(20_000)
+		p.wantSaid()
+	})
+
+	page.atEachSize(t, "Messages", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest()
+		p.do(listenAsReader)
+		p.notices("linkCopied", "codeCopied")
+		p.wantSaid("Link copiado", "Código copiado")
+		p.pass(6000)
+		p.wantSaid()
+	})
+}

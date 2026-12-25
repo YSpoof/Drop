@@ -14,7 +14,7 @@ func Headers(cfg Config, next http.Handler) http.Handler {
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		header.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		header.Set("Content-Security-Policy", policy(cfg.Analytics, RequestOrigin(r)))
+		header.Set("Content-Security-Policy", policy(cfg.AnalyticsID != "", RequestOrigin(r)))
 		next.ServeHTTP(w, r)
 	})
 }

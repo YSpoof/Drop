@@ -24,9 +24,13 @@ type Config struct {
 	Origin func(*http.Request) string
 	// Downloads names the client programs that this server offers.
 	Downloads []string
-	// Analytics says whether the page measures visits. Headers then allows the
-	// hosts of Google Analytics.
+	// Analytics has no effect: AnalyticsID decides. It stays until cmd/server no
+	// longer sets it.
 	Analytics bool
+	// AnalyticsID is the identifier of the Google Analytics property that counts
+	// the visits. Headers then allows the hosts of the service. Without one, the
+	// page measures nothing.
+	AnalyticsID string
 	// ServiceWorker says whether the page registers a service worker. The worker
 	// that moves the visitors of v1 to v2 is served in any case.
 	ServiceWorker bool

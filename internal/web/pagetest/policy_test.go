@@ -51,7 +51,7 @@ func openSite(t *testing.T) *site {
 		defer close(done)
 		server.Run(ctx)
 	}()
-	cfg := web.Config{Analytics: true, ServiceWorker: true, Manifest: true}
+	cfg := web.Config{ServiceWorker: true, Manifest: true}
 	mux := http.NewServeMux()
 	mux.Handle("GET /ws", server)
 	mux.HandleFunc("GET /testWorker.js", func(w http.ResponseWriter, _ *http.Request) {
@@ -76,12 +76,16 @@ func openSite(t *testing.T) *site {
 				s.messages = append(s.messages, string(arg.Value)+arg.Description)
 			}
 		case *log.EventEntryAdded:
-			s.messages = append(s.messages, ev.Entry.Text)
+			// ui/install.js keeps the offer to install, which Chrome remarks.
+			if !strings.HasPrefix(ev.Entry.Text, "Banner not shown:") {
+				s.messages = append(s.messages, ev.Entry.Text)
+			}
 		}
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	stubAddressService(t, s.page)
 	run(t, s.page, chromedp.Navigate(served.URL+"/?c=4821"))
 	s.page.Wait(t, `document.documentElement.dataset.drop === "started"`)
 	enginetest.Eval[any](t, s.page, `{

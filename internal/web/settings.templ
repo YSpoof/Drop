@@ -1,0 +1,151 @@
+package web
+
+import (
+	"strings"
+
+	"github.com/yspoof/templstack/on"
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/text"
+)
+
+// settingsSheet changes nothing until the user saves. It starts from the stored
+// values each time it opens.
+templ settingsSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal[Sheet], toasts Signal[[]Toast]) {
+	{{ name := State(ctx, "") }}
+	{{ autoDownload := State(ctx, false) }}
+	{{ notify := State(ctx, false) }}
+	@Effect(sheet.Get().Name == "settings", func(open bool) {
+		if open {
+			name.Set(settings.Get().Name)
+			autoDownload.Set(settings.Get().AutoDownload)
+			notify.Set(settings.Get().Notify)
+		}
+	})
+	@sheetFrame("settings", text.MenuSettings, sheet, toasts, Join()) {
+		<form
+			class="grid grid-cols-1 gap-4"
+			{ on.Submit(func() {
+				changed := settings.Get()
+				changed.Name = strings.TrimSpace(name.Get())
+				changed.AutoDownload = autoDownload.Get()
+				changed.Notify = notify.Get()
+				Dispatch("drop:saveSettings", changed)
+				Dispatch("drop:notice", "settingsSaved")
+				sheet.Set(Sheet{})
+			}, on.Prevent)... }
+		>
+			@nameField("deviceName", text.DisplayName, name, browser)
+			@toggle("autoDownload", text.AutoDownload, text.AutoDownloadHint, autoDownload)
+			<div class="grid grid-cols-1 gap-2" hidden?={ !browser.Get().CanNotify }>
+				@toggle("notifyEnd", text.NotifyEnd, text.NotifyEndHint, notify)
+				<p id="notifyBlocked" class="rounded-field bg-warning-soft px-4 py-2.5 text-warning-text" hidden?={ !settings.Get().NotifyBlocked }>{ text.NotifyBlocked }</p>
+			</div>
+			<button type="submit" id="saveSettings" class="btn btn-primary text-base">{ text.Save }</button>
+		</form>
+	}
+}
+
+// nameField shows the default name as a hint, which counts while the field is
+// empty.
+templ nameField(id, label string, name Signal[string], browser Signal[Browser]) {
+	<div class="grid grid-cols-1 gap-1.5">
+		<label for={ id } class="font-semibold">{ label }</label>
+		<input
+			type="text"
+			id={ id }
+			class="h-12 w-full rounded-field border border-control bg-base-100 px-3.5 placeholder:text-muted placeholder:opacity-100"
+			maxlength="40"
+			autocomplete="off"
+			placeholder={ browser.Get().DefaultName }
+			aria-describedby={ id + "Hint" }
+			{ Bind(name)... }
+		/>
+		<p id={ id + "Hint" } class="text-sm text-muted">{ text.NameHint }</p>
+	</div>
+}
+
+templ toggle(id, label, hint string, value Signal[bool]) {
+	<label class="flex min-h-11 cursor-pointer items-center gap-3">
+		<span class="min-w-0 flex-1 wrap-anywhere">
+			<span id={ id + "Label" } class="block font-semibold">{ label }</span>
+			<span id={ id + "Hint" } class="block text-sm text-muted">{ hint }</span>
+		</span>
+		<input type="checkbox" role="switch" id={ id } class="toggle toggle-lg text-control checked:border-primary checked:bg-primary checked:text-primary-content" aria-labelledby={ id + "Label" } aria-describedby={ id + "Hint" } { Bind(value)... }/>
+	</label>
+}
+
+// setupSheet asks at the first use for the name and the way to download. Closing
+// it in any way ends the first run, without its last button with the defaults.
+templ setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal[Sheet], toasts Signal[[]Toast]) {
+	{{ step := State(ctx, 1) }}
+	{{ name := State(ctx, "") }}
+	{{ mode := State(ctx, "choose") }}
+	@Effect(sheet.Get().Name == "setup", func(open bool) {
+		if open {
+			step.Set(1)
+			name.Set(settings.Get().Name)
+			mode.Set(If(settings.Get().AutoDownload, "all", "choose"))
+		}
+	})
+	@Effect(step.Get(), func(shown int) {
+		if sheet.Get().Name != "setup" {
+			return
+		}
+		if shown == 1 {
+			ElementByID("setupStep1").Focus()
+		} else {
+			ElementByID("setupStep2").Focus()
+		}
+	})
+	@sheetFrame("setup", text.SetupTitle, sheet, toasts, on.Close(func() {
+		if !settings.Get().SetupDone {
+			done := settings.Get()
+			done.SetupDone = true
+			Dispatch("drop:saveSettings", done)
+		}
+	})) {
+		<form
+			class="grid grid-cols-1 gap-4"
+			{ on.Submit(func() {
+				if step.Get() == 1 {
+					step.Set(2)
+					return
+				}
+				chosen := settings.Get()
+				chosen.Name = strings.TrimSpace(name.Get())
+				chosen.AutoDownload = mode.Get() == "all"
+				chosen.SetupDone = true
+				Dispatch("drop:saveSettings", chosen)
+				ElementByID("setupSheet").Close()
+			}, on.Prevent)... }
+		>
+			<div class="grid grid-cols-1 gap-3" hidden?={ step.Get() != 1 }>
+				<p id="setupStep1" class="text-muted outline-none!" tabindex="-1">{ text.SetupStep1 }</p>
+				@nameField("setupName", text.SetupName, name, browser)
+			</div>
+			<fieldset class="grid min-w-0 grid-cols-1 gap-3" hidden?={ step.Get() != 2 }>
+				<legend class="contents">
+					<span id="setupStep2" class="text-muted outline-none!" tabindex="-1">{ text.SetupStep2 }</span>
+					<span class="font-semibold">{ text.SetupMode }</span>
+				</legend>
+				@downloadMode("choose", text.ChooseDownloads, text.ChooseDownloadsHint, mode)
+				@downloadMode("all", text.AutoDownload, text.AutoDownloadHint, mode)
+			</fieldset>
+			<div class="flex flex-wrap gap-2">
+				<button type="button" id="setupBack" class="btn flex-auto border-base-300 bg-base-100 text-base" hidden?={ step.Get() != 2 } { on.Click(func() { step.Set(1) })... }>{ text.SetupBack }</button>
+				<button type="submit" id="setupNext" class="btn btn-primary flex-auto text-base">{ If(step.Get() == 1, text.SetupNext, text.SetupStart) }</button>
+			</div>
+		</form>
+	}
+}
+
+templ downloadMode(value, label, hint string, mode Signal[string]) {
+	<label class="flex min-h-14 cursor-pointer items-center gap-3 rounded-field border border-control px-3.5 py-2.5 has-checked:border-primary-text has-checked:bg-primary-soft">
+		<input type="radio" name="downloadMode" id={ value + "Downloads" } class="radio text-primary-text" { BindGroup(mode, value)... }/>
+		<span class="min-w-0 flex-1 wrap-anywhere">
+			<span class="block font-semibold">{ label }</span>
+			<span class="block text-sm text-muted">{ hint }</span>
+		</span>
+	</label>
+}

@@ -4,8 +4,10 @@
 package web
 
 import (
+	. "github.com/yspoof/templstack/rx"
 	"github.com/yspoof/templstack/ui"
 
+	"drop/internal/build"
 	"drop/internal/text"
 	"drop/internal/web/assets"
 )
@@ -18,7 +20,14 @@ import (
 templ layout() {
 	{{ site := siteOf(ctx) }}
 	<!DOCTYPE html>
-	<html lang="pt-BR" data-share-link={ site.shareLink() }>
+	<html
+		lang="pt-BR"
+		data-share-link={ site.shareLink() }
+		data-build={ build.Version }
+		if site.AnalyticsID != "" {
+			data-analytics={ site.AnalyticsID }
+		}
+	>
 		<head>
 			<meta charset="utf-8"/>
 			<script src={ assets.Static.URL("ui/answer.js") }></script>
@@ -55,21 +64,52 @@ templ layout() {
 //templstack:page
 //templstack:server it is the only page, so nothing navigates to it in place
 templ app() {
-	<div class="mx-auto flex h-dvh max-w-370 flex-col wide:px-6 wide:pb-6">
-		<header class="flex min-h-14 items-center gap-2 py-1.5 pr-2 pl-4 wide:px-0">
-			<span class="flex items-center gap-1.5 text-xl font-bold tracking-tight">
-				@icon("drop", "h-7.5 w-6 text-primary-text")
-				{ text.AppName }
-			</span>
-		</header>
+	{{ session := State(ctx, Session{Screen: "home", Link: "none"}) }}
+	{{ counts := State(ctx, Counts{}) }}
+	{{ settings := State(ctx, Settings{}) }}
+	{{ stats := State(ctx, Stats{}) }}
+	{{ browser := State(ctx, Browser{}) }}
+	{{ toasts := State(ctx, []Toast{}) }}
+	{{ sheet := State(ctx, Sheet{}) }}
+	{{ draft := State(ctx, "") }}
+	@Bridge(session, counts, settings, stats, browser, toasts, sheet, draft)
+	<div class="mx-auto flex h-dvh max-w-370 flex-col wide:px-6 wide:pb-6" { ConfirmLeave(losesTransfers(session.Get(), counts.Get()), text.ConfirmExitTitle)... }>
+		@pageHeader(session, counts, settings, sheet)
 		<main class="flex min-h-0 flex-1 flex-col">
-			<section id="home" class="flex-1"></section>
-			<section id="transfer" class="flex min-h-0 flex-1 flex-col" hidden>
+			@trouble(browser)
+			@home(session, counts, settings, sheet)
+			@strip(session, settings, browser)
+			@ending(session)
+			@connecting(session)
+			// Enlarged text wraps on the tabs and between the buttons below.
+			//
+			// While a host waits, only the tray of the items to send is there, and on a
+			// narrow window only what is in it and the button for more.
+			<section
+				id="transfer"
+				class="flex min-h-0 flex-1 flex-col [&_[role=tab]]:wrap-anywhere [&_[role=tab]>span]:flex-wrap max-wide:[&_footer]:flex-wrap wide:data-[screen=waiting]:grid wide:data-[screen=waiting]:grid-cols-2 wide:data-[screen=waiting]:gap-5 data-[screen=waiting]:[&_#trays]:grid-cols-1 max-wide:data-[screen=waiting]:[&_#trays]:flex-none data-[screen=waiting]:[&_#trays>[role=tablist]]:hidden data-[screen=waiting]:[&_#trays>section:first-of-type]:visible data-[screen=waiting]:[&_#trays>section:last-of-type]:hidden max-wide:data-[screen=waiting]:[&_[data-part=empty]]:hidden max-wide:data-[screen=waiting]:[&_[data-part=scroller]]:max-h-[30dvh] max-wide:data-[screen=waiting]:[&_[data-part=scroller]]:border-t max-wide:data-[screen=waiting]:[&_[data-part=scroller]]:border-base-300"
+				data-screen={ session.Get().Screen }
+				hidden?={ !inSession(session.Get()) }
+			>
+				@waiting(session)
 				@Trays()
 			</section>
 			@FileRow()
 		</main>
 	</div>
+	@AddTools()
+	@textSheet(session, sheet, draft, toasts)
+	@leaveSheet(session, counts, sheet, toasts)
+	@updateSheet(session, sheet, toasts)
+	@settingsSheet(settings, browser, sheet, toasts)
+	@statsSheet(stats, sheet, toasts)
+	@installSheet(clientsOf(siteOf(ctx).Downloads), browser, sheet, toasts)
+	@aboutSheet(sheet, toasts)
+	@setupSheet(settings, browser, sheet, toasts)
+	@donationSheet(sheet, toasts)
+	@pageToasts(session, sheet, toasts)
+	// The words that the scripts fill in, outside the elements that are kept.
+	<div id="texts" hidden data-trays={ text.TrayTextsJSON() } data-add={ text.AddTextsJSON() } data-shell={ text.ShellTextsJSON() }></div>
 }
 
 // problem answers an unknown address with status 404 and a page that failed

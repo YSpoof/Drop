@@ -1,0 +1,55 @@
+package web
+
+import (
+	"github.com/yspoof/templstack/on"
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/text"
+)
+
+// sheetFrame is a sheet with its title: at the bottom of a narrow window and in
+// the middle of a wide one. It is open while sheet names it, so one at a time.
+// Escape and its button close it. The title takes the focus, unless the sheet has
+// a field for it.
+//
+// Below a modal dialog nothing can be clicked, and a screen reader hears nothing of
+// it, so each sheet shows the short messages itself.
+//
+// closed is a handler for the close event of the dialog, which runs before sheet
+// changes, or Join() without one.
+templ sheetFrame(name, title string, sheet Signal[Sheet], toasts Signal[[]Toast], closed templ.Attributer) {
+	{{ dialog := Ref(ctx) }}
+	@Effect(sheet.Get().Name == name, func(open bool) {
+		if !open {
+			dialog.Close()
+			return
+		}
+		// An open menu first gives the focus back to its button, to which it
+		// returns after the sheet.
+		ElementByID("appMenu").HidePopover()
+		ElementByID("addMenu").HidePopover()
+		dialog.ShowModal()
+	})
+	<dialog
+		id={ name + "Sheet" }
+		class="m-0 mt-auto max-h-[88dvh] w-full max-w-full grid-cols-1 gap-4 overflow-auto rounded-t-box bg-base-100 p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] text-base-content backdrop:bg-black/55 open:grid wide:m-auto wide:w-120 wide:rounded-box wide:p-6"
+		aria-labelledby={ name + "Title" }
+		{ Join(dialog.Attr(), closed)... }
+		{ on.Close(func() {
+			if sheet.Get().Name == name {
+				sheet.Set(Sheet{})
+			}
+		})... }
+	>
+		<div class="flex items-center justify-between gap-3">
+			<h2 id={ name + "Title" } class="min-w-0 text-xl leading-tight font-bold wrap-anywhere outline-none!" tabindex="-1" autofocus?={ name != "text" }>{ title }</h2>
+			<button type="button" class="btn btn-square flex-none btn-ghost" title={ text.Close } aria-label={ text.Close } { on.Click(func() { dialog.Close() })... }>
+				@icon("close", "size-5.5")
+			</button>
+		</div>
+		{ children... }
+		<div class="pointer-events-none fixed inset-x-3 top-3 z-40 mx-auto max-w-110 wide:inset-x-auto wide:top-auto wide:right-6 wide:bottom-26 wide:w-105">
+			@toastList(name+"Toasts", toasts)
+		</div>
+	</dialog>
+}

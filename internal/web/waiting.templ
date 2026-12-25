@@ -1,0 +1,62 @@
+package web
+
+import (
+	"github.com/yspoof/templstack/on"
+	"github.com/yspoof/templstack/ui"
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/text"
+)
+
+// waiting is the panel with the code of a host. The tray of the items to send
+// stands beside it, or below it on a narrow window.
+templ waiting(session Signal[Session]) {
+	{{ failures := text.GuestFailures() }}
+	{{ heading := Ref(ctx) }}
+	@Effect(session.Get().Screen, func(screen string) {
+		if screen == "waiting" {
+			heading.Focus()
+		}
+	})
+	<div id="waiting" class="min-h-0 flex-1 overflow-auto bg-base-100 wide:order-last wide:rounded-box wide:border wide:border-base-300" hidden?={ session.Get().Screen != "waiting" }>
+		<div class="grid min-h-full grid-cols-1 content-center justify-items-center gap-4 p-5 text-center">
+			<h1 class="text-xl leading-tight font-bold text-balance outline-none!" tabindex="-1" { heading.Attr()... }>{ text.WaitingTitle }</h1>
+			<div class="grid max-w-[44ch] gap-2 empty:hidden" role="status">
+				<p class="rounded-field bg-warning-soft px-4 py-2.5 text-balance text-warning-text" data-part="serverLost" hidden?={ !session.Get().ServerLost }>{ If(session.Get().ServerLost, text.ServerLost+" "+text.NobodyCanJoin, "") }</p>
+				<p class="rounded-field bg-warning-soft px-4 py-2.5 text-balance text-warning-text" data-part="guestFailure" hidden?={ session.Get().Problem == "" }>{ text.WordsFor(failures, session.Get().Problem) }</p>
+			</div>
+			<p class="flex items-center gap-3 text-muted" data-part="noCode" hidden?={ session.Get().Code != "" }>
+				@spinner("size-5")
+				{ text.RequestingCode }
+			</p>
+			if session.Get().Code != "" {
+				<p class="-mr-[0.12em] font-mono text-[clamp(3.25rem,17vw,5.5rem)] leading-none font-bold tracking-[0.12em]" data-part="code">{ session.Get().Code }</p>
+				if session.Get().ShareLink != "" {
+					<img class="aspect-square w-46 max-w-full rounded-field" src={ qrAddress(session.Get().Code) } width="184" height="184" alt={ text.QRCodeLabel }/>
+					<p class="text-muted">{ text.WaitingHint }</p>
+				}
+			}
+			<div class="flex flex-wrap justify-center gap-2" hidden?={ session.Get().Code == "" }>
+				<button
+					type="button"
+					id="copyLink"
+					class="btn border-transparent bg-primary-soft text-base text-primary-text"
+					hidden?={ session.Get().ShareLink == "" }
+					{ on.Click(func() { Dispatch("drop:notice", If(ui.CopyText(session.Get().ShareLink), "linkCopied", "linkNotCopied")) })... }
+				>
+					@icon("link", "size-5.5")
+					{ text.CopyLink }
+				</button>
+				<button
+					type="button"
+					id="copyCode"
+					class="btn border-base-300 bg-base-100 text-base"
+					{ on.Click(func() { Dispatch("drop:notice", If(ui.CopyText(session.Get().Code), "codeCopied", "codeNotCopied")) })... }
+				>
+					@icon("copy", "size-5.5")
+					{ text.CopyCode }
+				</button>
+			</div>
+		</div>
+	</div>
+}

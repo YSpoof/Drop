@@ -1,0 +1,53 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/yspoof/templstack/on"
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/text"
+)
+
+// textSheet sends the text in draft, only when the user says so. Closing it in
+// any other way keeps the text for the next time, until the home screen appears.
+templ textSheet(session Signal[Session], sheet Signal[Sheet], draft Signal[string], toasts Signal[[]Toast]) {
+	{{ body := Derived(ctx, cleanText(draft.Get())) }}
+	@Effect(session.Get().Screen == "home" && sheet.Get().Name != "text", func(isHome bool) {
+		if isHome {
+			draft.Set("")
+		}
+	})
+	@sheetFrame("text", text.TextTitle, sheet, toasts, Join()) {
+		<form
+			class="grid gap-4"
+			{ on.Submit(func() {
+				if canSend(body.Get()) {
+					Dispatch("drop:sendText", body.Get())
+					draft.Set("")
+					sheet.Set(Sheet{})
+				}
+			}, on.Prevent)... }
+		>
+			// Without words while it says nothing, because a screen reader reads a
+			// description also when it is hidden.
+			<p id="pasteThere" class="rounded-field bg-primary-soft px-4 py-2.5 empty:hidden">{ If(sheet.Get().PasteThere, text.TextPasteThere, "") }</p>
+			<label>
+				<span class="sr-only">{ text.TextKind }</span>
+				<textarea
+					id="draft"
+					class="block min-h-32 w-full resize-y rounded-field border border-control bg-base-100 px-3.5 py-2.5"
+					rows="5"
+					placeholder={ text.TextExample }
+					aria-describedby="pasteThere tooLong"
+					aria-invalid={ strconv.FormatBool(isTooLong(body.Get())) }
+					autofocus
+					{ Bind(draft)... }
+					{ on.Input(func() { sheet.Set(Sheet{Name: "text"}) })... }
+				></textarea>
+			</label>
+			<p id="tooLong" class="font-semibold text-error-text empty:hidden" role="alert">{ If(isTooLong(body.Get()), text.TextTooLong, "") }</p>
+			<button type="submit" id="sendText" class="btn btn-primary text-base" disabled?={ !canSend(body.Get()) }>{ text.TextSend }</button>
+		</form>
+	}
+}

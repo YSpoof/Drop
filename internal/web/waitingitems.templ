@@ -1,0 +1,48 @@
+package web
+
+import (
+	"github.com/yspoof/templstack/on"
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/text"
+)
+
+// waitingItems says above the two ways to connect what is there without a
+// session: items to send, and received files that were never saved.
+templ waitingItems(counts Signal[Counts], heading ElementRef) {
+	{{ filesToSend := text.FilesToSend() }}
+	{{ itemsToSend := text.ItemsToSend() }}
+	{{ unsaved := text.UnsavedFiles() }}
+	// Whether the focus is on a button here. It goes to the heading before the
+	// button disappears.
+	{{ focused := State(ctx, false) }}
+	@Effect(Counts{ToSend: min(counts.Get().ToSend, 1), Unsaved: min(counts.Get().Unsaved, 1)}, func(left Counts) {
+		if focused.Get() && (left.ToSend == 0 || left.Unsaved == 0) {
+			heading.Focus()
+		}
+	})
+	<div
+		id="waitingItems"
+		class="grid flex-none gap-2 px-4 pt-1 wide:col-span-2 wide:px-0 wide:pb-5"
+		hidden?={ counts.Get().ToSend == 0 && counts.Get().Unsaved == 0 }
+		{ on.FocusIn(func() { focused.Set(true) })... }
+		{ on.FocusOut(func() { focused.Set(false) })... }
+	>
+		<div id="toSend" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-field bg-base-100 px-4 py-2.5" hidden?={ counts.Get().ToSend == 0 }>
+			@icon("up", "size-5.5 text-primary-text")
+			<p id="toSendText" class="min-w-0 flex-1 basis-36 font-semibold">{ toSendText(filesToSend, itemsToSend, counts.Get()) }</p>
+			@confirmButton("discardToSend", text.Discard, text.DiscardConfirm, "toSendText", on.Event("drop:confirmed", func() { Dispatch("drop:discardAll", "toSend") }))
+		</div>
+		<div id="unsaved" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-field bg-base-100 px-4 py-2.5" hidden?={ counts.Get().Unsaved == 0 }>
+			@icon("down", "size-5.5 text-primary-text")
+			<p id="unsavedText" class="min-w-0 flex-1 basis-36 font-semibold">{ countText(unsaved, counts.Get().Unsaved) }</p>
+			<div class="flex flex-wrap gap-2">
+				<button type="button" id="saveUnsaved" class="btn btn-primary text-base" aria-describedby="unsavedText" { on.Click(func() { Dispatch("drop:saveAll") })... }>
+					@icon("save", "size-5.5")
+					{ text.Save }
+				</button>
+				@confirmButton("discardReceived", text.Discard, text.DiscardConfirm, "unsavedText", on.Event("drop:confirmed", func() { Dispatch("drop:discardAll", "received") }))
+			</div>
+		</div>
+	</div>
+}

@@ -1,0 +1,56 @@
+package web
+
+import (
+	"time"
+
+	"github.com/yspoof/templstack/on"
+	"github.com/yspoof/templstack/ui"
+	. "github.com/yspoof/templstack/rx"
+)
+
+// confirmButton asks with its own label before it acts: only a second activation
+// sends drop:confirmed, which confirmed handles. A double click is one
+// activation, and the question is gone when the focus leaves. about is the id of
+// the text that says what the button is about, or "".
+templ confirmButton(id, label, question, about string, confirmed templ.Attributer) {
+	{{ button := Ref(ctx) }}
+	{{ asking := State(ctx, false) }}
+	// Whether the time of a double click has passed since the question.
+	{{ armed := State(ctx, false) }}
+	<span class="contents" { confirmed... }>
+		<button
+			type="button"
+			id={ id }
+			{ Class("btn text-base", 
+				"border-base-300", !asking.Get(), "bg-base-100", !asking.Get(),
+				"border-transparent", asking.Get(), "bg-error-soft", asking.Get(), "text-error-text", asking.Get())... }
+			if about != "" {
+				aria-describedby={ about }
+			}
+			data-armed={ If(armed.Get(), "true", "false") }
+			{ button.Attr()... }
+			{ on.Click(func() {
+				if armed.Get() {
+					asking.Set(false)
+					armed.Set(false)
+					Dispatch("drop:confirmed")
+				} else if !asking.Get() {
+					button.Focus() // Safari gives a clicked button no focus.
+					asking.Set(true)
+					ui.After(500*time.Millisecond, func() { armed.Set(asking.Get()) })
+				}
+			})... }
+			{ on.Blur(func() {
+				asking.Set(false)
+				armed.Set(false)
+			})... }
+		>
+			// Both take their place, so that the button stays where it is.
+			<span class="grid">
+				<span { Class("col-start-1 row-start-1", "invisible", asking.Get())... }>{ label }</span>
+				<span { Class("col-start-1 row-start-1", "invisible", !asking.Get())... }>{ question }</span>
+			</span>
+		</button>
+		<span class="sr-only" role="status">{ If(asking.Get(), question, "") }</span>
+	</span>
+}

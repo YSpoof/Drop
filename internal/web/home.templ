@@ -1,0 +1,128 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/yspoof/templstack/on"
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/text"
+)
+
+// home offers the two ways to connect. One input lies over four drawn boxes, so
+// that typing, pasting and one-time codes all work.
+//
+// While it is idle, it opens the sheet that is due, when it appears and when the
+// last sheet closes, and never below the fingers of a user who enters a code.
+templ home(session Signal[Session], counts Signal[Counts], settings Signal[Settings], sheet Signal[Sheet]) {
+	{{ failures := text.ConnectFailures() }}
+	{{ countdown := text.Countdown() }}
+	{{ heading := Ref(ctx) }}
+	// code holds the accepted digits. field follows the input, which can hold
+	// something else until the handler has run.
+	{{ code := State(ctx, "") }}
+	{{ field := State(ctx, "") }}
+	// Whether the user entered something or a connection failed since the screen
+	// appeared.
+	{{ busy := State(ctx, false) }}
+	{{ enter := func(value string) {
+		before := code.Get()
+		next := enteredCode(before, value)
+		code.Set(next)
+		field.Set(next)
+		busy.Set(true)
+		if failureOf(session.Get()) != "" {
+			Dispatch("drop:typed")
+		}
+		if len(next) == codeLength && (next != before || bringsCode(before, value)) {
+			Dispatch("drop:join", next)
+		}
+	} }}
+	@Effect(session.Get().Screen, func(screen string) {
+		if screen == "home" {
+			code.Set(keptCode(session.Get()))
+			field.Set(code.Get())
+			heading.Focus()
+		} else {
+			busy.Set(false)
+		}
+	})
+	@Effect(failureOf(session.Get()) != "", func(failed bool) {
+		if failed {
+			busy.Set(true)
+		}
+	})
+	@Effect(dueSheet(session.Get(), counts.Get(), settings.Get(), sheet.Get(), busy.Get()), func(name string) {
+		if name != "" {
+			sheet.Set(Sheet{Name: name})
+		}
+	})
+	<section id="home" class="flex min-h-0 flex-1 flex-col overflow-auto wide:grid wide:grid-cols-2 wide:grid-rows-[auto_minmax(0,1fr)] wide:gap-x-5" hidden?={ session.Get().Screen != "home" }>
+		@waitingItems(counts, heading)
+		<div class="grid flex-1 content-center justify-items-center gap-3.5 px-4 py-5 text-center wide:row-start-2 wide:gap-5.5 wide:rounded-box wide:bg-primary-soft">
+			<h1 class="text-[1.625rem] leading-tight font-bold tracking-tight outline-none! wide:text-3xl" tabindex="-1" { heading.Attr()... }>{ text.HomeShow }</h1>
+			<p class="text-muted">{ text.HomeShowHint }</p>
+			<button type="button" id="host" class="btn btn-primary btn-lg text-[1.0625rem]" disabled?={ !session.Get().Ready } { on.Click(func() { Dispatch("drop:host") })... }>{ text.MenuHost }</button>
+		</div>
+		<form
+			class="grid grid-cols-1 content-center justify-items-center gap-3.5 rounded-t-[26px] bg-base-100 px-4 pt-5 pb-[calc(1rem+env(safe-area-inset-bottom))] text-center wide:row-start-2 wide:gap-5.5 wide:rounded-box wide:border wide:border-base-300"
+			{ on.Submit(func() {
+				if len(code.Get()) == codeLength {
+					Dispatch("drop:join", code.Get())
+				}
+			}, on.Prevent)... }
+		>
+			<h2 class="text-xl leading-tight font-bold wide:text-3xl">{ text.MenuJoin }</h2>
+			<label class="relative flex max-w-full gap-2.5">
+				<span class="sr-only">{ text.CodePrompt }</span>
+				<input
+					id="code"
+					class="peer absolute inset-0 size-full cursor-text opacity-0 disabled:cursor-not-allowed"
+					type="text"
+					inputmode="numeric"
+					autocomplete="one-time-code"
+					aria-describedby="codeError codeWait"
+					aria-invalid={ strconv.FormatBool(codeRefused(session.Get())) }
+					disabled?={ !session.Get().Ready || session.Get().RetryAfter > 0 }
+					{ Bind(field)... }
+					{ on.Input(func() { enter(field.Get()) })... }
+				/>
+				for place := range codeLength {
+					<span
+						{ Class("grid h-18 w-15 min-w-0 place-items-center rounded-field border-2 bg-base-100 font-mono text-[2rem] leading-none font-bold peer-focus:border-primary-text peer-disabled:bg-base-200 peer-focus:outline-offset-1 peer-focus:outline-primary-text",
+							"border-control", !codeRefused(session.Get()),
+							"border-error-text", codeRefused(session.Get()),
+							"peer-focus:outline-3", place == min(len(code.Get()), codeLength-1))... }
+						aria-hidden="true"
+					>{ digitAt(code.Get(), place) }</span>
+				}
+			</label>
+			<div class="grid max-w-[36ch] justify-items-center font-semibold text-balance text-error-text">
+				<p id="codeError" role="alert">{ failureText(failures, session.Get()) }</p>
+				// Outside the alert, which would be read out each second.
+				<p id="codeWait" class="tabular-nums">{ countText(countdown, session.Get().RetryAfter) }</p>
+			</div>
+			<div class="grid w-full max-w-82.5 grid-cols-3 gap-1.5 wide:hidden" role="group" aria-label={ text.KeysLabel }>
+				for _, digit := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"} {
+					@key(session, "", on.Click(func() { enter(code.Get() + digit) })) {
+						{ digit }
+					}
+				}
+				@key(session, "col-start-2", on.Click(func() { enter(code.Get() + "0") })) {
+					0
+				}
+				@key(session, "", on.Click(func() { enter(withoutLast(code.Get())) })) {
+					@icon("back", "size-5.5")
+					<span class="sr-only">{ text.KeyDelete }</span>
+				}
+			</div>
+		</form>
+	</section>
+}
+
+// key is a key of the number pad, which leaves the keyboard of a phone closed.
+templ key(session Signal[Session], class string, press templ.Attributer) {
+	<button type="button" class={ "grid min-h-13 cursor-pointer touch-manipulation place-items-center rounded-field bg-base-200 text-[1.375rem] font-semibold active:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-55", class } data-key disabled?={ !session.Get().Ready || session.Get().RetryAfter > 0 } { press... }>
+		{ children... }
+	</button>
+}
