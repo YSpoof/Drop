@@ -341,6 +341,12 @@ func (l *Link) Close() error {
 	return nil
 }
 
+// lose ends the link as if the connection had failed. The control messages that
+// have arrived can still be read.
+func (l *Link) lose() {
+	l.end(fmt.Errorf("%w: given up by this side", ErrLost))
+}
+
 // end records why the link ended. Only the first call counts.
 func (l *Link) end(reason error) {
 	l.endOnce.Do(func() {

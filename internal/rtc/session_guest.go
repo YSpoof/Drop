@@ -38,9 +38,9 @@ type guestState struct {
 
 	openLimit timer // from the first pairing to the first open link
 
-	tick     timer // runs while the reconnect time counts
-	lastTick time.Time
-	counted  time.Duration
+	counting    bool // the reconnect time counts
+	lastCounted time.Time
+	counted     time.Duration
 }
 
 // neverPaired reports whether no join of the guest has succeeded yet.
@@ -60,7 +60,7 @@ func (s *Session) onHostPaired(m signaling.Paired) {
 	s.pair, s.token = &m, m.Token
 	g.hostLeft, g.repeated = false, false
 	if s.neverPaired() {
-		g.tick.stop() // It counted the time that the host was away.
+		g.counting = false // It counted the time that the host was away.
 		g.openLimit.start(guestLinkLimit, func() {
 			s.finish(SessionEnded{Outcome: OutcomeUnreachable})
 		})
@@ -80,7 +80,7 @@ func (s *Session) onJoinFailed(m signaling.JoinFailed) {
 			return
 		}
 		s.report(LinkState{State: LinkConnecting, Reason: ReasonAway})
-		if !g.tick.running() {
+		if !g.counting {
 			s.startCounting()
 		}
 		s.askTimer.start(firstJoinPause, s.ask)
@@ -163,18 +163,18 @@ func (s *Session) openLink() {
 // startCounting starts the time limit after which the guest gives up.
 func (s *Session) startCounting() {
 	g := &s.guest
-	g.counted, g.lastTick = 0, s.clock.now()
-	g.tick.start(countInterval, s.count)
+	g.counting, g.counted, g.lastCounted = true, 0, s.clock.now()
+	s.tick.start(countInterval, s.onTick)
 }
 
+// count adds the time since the last count, and ends the session at the limit.
 func (s *Session) count() {
 	g := &s.guest
 	now := s.clock.now()
-	g.counted += min(max(now.Sub(g.lastTick), 0), maxCountStep)
-	g.lastTick = now
+	g.counted += min(max(now.Sub(g.lastCounted), 0), maxCountStep)
+	g.lastCounted = now
 	switch {
 	case g.counted < reconnectLimit:
-		g.tick.start(countInterval, s.count)
 	case s.lastPeer != "":
 		s.finish(SessionEnded{Outcome: OutcomeLost})
 	default:

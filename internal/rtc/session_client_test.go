@@ -38,6 +38,11 @@ func (c *fakeClock) clock() clock {
 			defer c.mu.Unlock()
 			return c.wall
 		},
+		running: func() time.Duration {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			return c.elapsed
+		},
 		afterFunc: func(d time.Duration, f func()) func() { return c.add(d, f, 0) },
 		withTimeout: func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 			ctx, cancel := context.WithCancel(parent)
@@ -130,6 +135,15 @@ func (c *fakeClock) sleep(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.wall = c.wall.Add(d)
+}
+
+// stop lets time pass in which the process is stopped. What was due runs with
+// the next advance.
+func (c *fakeClock) stop(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.wall = c.wall.Add(d)
+	c.elapsed += d
 }
 
 // testClient is one device with an engine, its download directory and the

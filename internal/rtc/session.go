@@ -124,6 +124,8 @@ type Session struct {
 	lastPeer  string    // device identifier of the last open link, or empty
 	shown     LinkState // the last LinkState event
 
+	tick timer // runs while there is a link or the reconnect time counts
+
 	shownCode string // of the last Code event of a host
 
 	guest guestState
@@ -199,7 +201,7 @@ func (s *Session) reportPanic(value any) {
 func (s *Session) Done() <-chan struct{} { return s.done }
 
 func (s *Session) timers() []*timer {
-	return []*timer{&s.redial, &s.askTimer, &s.linkLimit, &s.guest.openLimit, &s.guest.tick}
+	return []*timer{&s.redial, &s.askTimer, &s.linkLimit, &s.guest.openLimit, &s.tick}
 }
 
 // loop runs the session and then releases everything. A panic ends only the

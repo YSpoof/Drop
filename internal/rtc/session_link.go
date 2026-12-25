@@ -22,6 +22,9 @@ type attempt struct {
 	greeting bool // the peer may have the hello of this side
 	open     bool // the hello of the peer has arrived
 	left     bool // the peer sent a leave between the two
+
+	lose  func() // ends the link as lost; nil until it exists
+	alive moment // when the client certainly ran
 }
 
 func (s *Session) isOpen() bool { return s.link != nil && s.link.open }
@@ -32,8 +35,12 @@ func (s *Session) startLink(id string) {
 	s.dropLink()
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &attempt{id: id, peer: *s.pair, cancel: cancel, incoming: newQueue[Negotiation](), gone: make(chan struct{})}
+	a.alive = s.clock.moment()
 	servers := s.iceServers
 	s.link = a
+	if !s.tick.running() {
+		s.tick.start(countInterval, s.onTick)
+	}
 	s.goroutines.Go(func() {
 		defer guard(s.onPanic)
 		defer close(a.gone)
@@ -48,6 +55,35 @@ func (s *Session) dropLink() {
 	if s.link != nil {
 		s.link.cancel()
 		s.link = nil
+	}
+}
+
+// onTick runs every countInterval while there is a link or the reconnect time
+// counts.
+func (s *Session) onTick() {
+	if s.guest.counting {
+		s.count()
+	}
+	if s.link != nil {
+		s.checkSuspension(s.link)
+	}
+	if s.link != nil || s.guest.counting {
+		s.tick.start(countInterval, s.onTick)
+	}
+}
+
+// checkSuspension gives up a link after a suspension of this client. Its peer
+// has done so before, and the connection would notice it much later.
+func (s *Session) checkSuspension(a *attempt) {
+	now := s.clock.moment()
+	last := a.alive
+	a.alive = now
+	if !suspended(last, now) || a.lose == nil {
+		return
+	}
+	a.lose()
+	if !a.open { // Otherwise onLost does it.
+		s.checkServer()
 	}
 }
 
@@ -91,6 +127,7 @@ func (s *Session) runLink(ctx context.Context, a *attempt, servers []signaling.I
 	defer negotiating.Wait()
 	defer link.Close()
 	defer cancel()
+	s.post(func() { a.lose = link.lose })
 	negotiating.Go(func() {
 		defer guard(s.onPanic)
 		for {
@@ -160,7 +197,7 @@ func (s *Session) onOpen(a *attempt, known string) {
 	s.lastPeer = a.peer.Peer.DeviceID
 	s.linkLimit.stop()
 	s.guest.openLimit.stop()
-	s.guest.tick.stop()
+	s.guest.counting = false
 	s.report(a.state(LinkState{State: LinkConnected, Peer: known}))
 	if a.left {
 		s.finish(SessionEnded{Outcome: OutcomeEnded})
