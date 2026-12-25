@@ -20,7 +20,7 @@ import templstackref "github.com/yspoof/templstack/rx/ref"
 import templstackui "github.com/yspoof/templstack/ui/gen"
 
 // ending says below the strip why a session is over whose lists stay in view.
-func ending(session Signal[Session]) templ.Component {
+func ending(session Signal[Session], desktop Signal[Desktop]) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -152,7 +152,7 @@ func ending(session Signal[Session]) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.AttrRef(ctx, "hidden", "93873bc0.5", !needsUpdate(session.Get()), session))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.AttrRef(ctx, "hidden", "93873bc0.5", !needsUpdate(session.Get()) || onDesktop(desktop.Get()), session, desktop))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -177,7 +177,7 @@ func ending(session Signal[Session]) templ.Component {
 		var templ_7745c5c3_Var3 string
 		templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(text.UpdateNow)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 31, Col: 184}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 31, Col: 212}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 		if templ_7745c5c3_Err != nil {
@@ -191,11 +191,11 @@ func ending(session Signal[Session]) templ.Component {
 			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 			templ_7745c5c3_Buffer := templ.GetBuffer()
 			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<button type=\"button\" id=\"goHome\" class=\"btn border-base-300 bg-base-100 text-base text-base-content\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<span class=\"contents\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "93873bc0.7", func() { Dispatch("drop:leave") }))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "span", templstackref.AttrRef(ctx, "hidden", "93873bc0.7", !needsUpdate(session.Get()), session))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -213,16 +213,50 @@ func ending(session Signal[Session]) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
+		templ_7745c5c3_Err = appDownload("downloadEnded", desktop).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "</span> ")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		{
+			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
+			templ_7745c5c3_Buffer := templ.GetBuffer()
+			var templ_7745c5c3_ElementScripts []templ.ComponentScript
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "<button type=\"button\" id=\"goHome\" class=\"btn border-base-300 bg-base-100 text-base text-base-content\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "93873bc0.8", func() { Dispatch("drop:leave") }))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.RenderScriptItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_ElementScripts...)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteTo(templ_7745c5c3_ElementWriter)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, ">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(text.WebHome)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 32, Col: 170}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 35, Col: 170}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "</button></div></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</button></div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -250,7 +284,7 @@ func leaveSheet(session Signal[Session], counts Signal[Counts], sheet Signal[She
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		unfinished := text.Unfinished()
-		templ_7745c5c3_Err = templstackref.EffectRef("93873bc0.8", "93873bc0.9", func() any { return isOver(session.Get()) }, func(over bool) {
+		templ_7745c5c3_Err = templstackref.EffectRef("93873bc0.9", "93873bc0.10", func() any { return isOver(session.Get()) }, func(over bool) {
 			if over && sheet.Get().Name == "leave" {
 				sheet.Set(Sheet{}) // Nothing is left to ask about.
 			}
@@ -272,54 +306,15 @@ func leaveSheet(session Signal[Session], counts Signal[Counts], sheet Signal[She
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "<p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templstackref.TextRef("93873bc0.10", countText(unfinished, counts.Get().Unfinished)+" "+text.LeaveKeeps, unfinished, counts).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = templstackref.TextRef("93873bc0.11", countText(unfinished, counts.Get().Unfinished)+" "+text.LeaveKeeps, unfinished, counts).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</p><div class=\"flex flex-wrap gap-2\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			{
-				templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
-				templ_7745c5c3_Buffer := templ.GetBuffer()
-				var templ_7745c5c3_ElementScripts []templ.ComponentScript
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "<button type=\"button\" id=\"stay\" class=\"btn flex-auto border-base-300 bg-base-100 text-base\"")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "93873bc0.11", func() { sheet.Set(Sheet{}) }, sheet))
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = templ.RenderScriptItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_ElementScripts...)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteTo(templ_7745c5c3_ElementWriter)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ.ReleaseBuffer(templ_7745c5c3_Buffer)
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, ">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			var templ_7745c5c3_Var7 string
-			templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(text.LeaveStay)
-			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 49, Col: 158}
-			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</button> ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</p><div class=\"flex flex-wrap gap-2\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -327,15 +322,11 @@ func leaveSheet(session Signal[Session], counts Signal[Counts], sheet Signal[She
 				templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 				templ_7745c5c3_Buffer := templ.GetBuffer()
 				var templ_7745c5c3_ElementScripts []templ.ComponentScript
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<button type=\"button\" id=\"leaveNow\" class=\"btn flex-auto border-transparent bg-error-soft text-base text-error-text\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<button type=\"button\" id=\"stay\" class=\"btn flex-auto border-base-300 bg-base-100 text-base\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "93873bc0.12", func() {
-					// First, because the home screen takes the focus.
-					ElementByID("leaveSheet").Close()
-					Dispatch("drop:leave")
-				}))
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "93873bc0.12", func() { sheet.Set(Sheet{}) }, sheet))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -353,16 +344,59 @@ func leaveSheet(session Signal[Session], counts Signal[Counts], sheet Signal[She
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
+			var templ_7745c5c3_Var7 string
+			templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(text.LeaveStay)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 52, Col: 158}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</button> ")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			{
+				templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
+				templ_7745c5c3_Buffer := templ.GetBuffer()
+				var templ_7745c5c3_ElementScripts []templ.ComponentScript
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "<button type=\"button\" id=\"leaveNow\" class=\"btn flex-auto border-transparent bg-error-soft text-base text-error-text\"")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "93873bc0.13", func() {
+					// First, because the home screen takes the focus.
+					ElementByID("leaveSheet").Close()
+					Dispatch("drop:leave")
+				}))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templ.RenderScriptItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_ElementScripts...)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteTo(templ_7745c5c3_ElementWriter)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ.ReleaseBuffer(templ_7745c5c3_Buffer)
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, ">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 			var templ_7745c5c3_Var8 string
 			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(text.LeaveSession)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 59, Col: 23}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 62, Col: 23}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</button></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</button></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -379,7 +413,7 @@ func leaveSheet(session Signal[Session], counts Signal[Counts], sheet Signal[She
 }
 
 // updateSheet says that the two sides have versions that do not fit.
-func updateSheet(session Signal[Session], sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
+func updateSheet(session Signal[Session], desktop Signal[Desktop], sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -396,7 +430,7 @@ func updateSheet(session Signal[Session], sheet Signal[Sheet], toasts Signal[[]T
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templstackref.EffectRef("93873bc0.13", "93873bc0.14", func() any { return needsUpdate(session.Get()) }, func(needed bool) {
+		templ_7745c5c3_Err = templstackref.EffectRef("93873bc0.14", "93873bc0.15", func() any { return needsUpdate(session.Get()) }, func(needed bool) {
 			if needed {
 				sheet.Set(Sheet{Name: "update"})
 			}
@@ -418,33 +452,28 @@ func updateSheet(session Signal[Session], sheet Signal[Sheet], toasts Signal[[]T
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "<p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "<p>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templstackref.TextRef("93873bc0.16", If(onDesktop(desktop.Get()), text.UpdateApp, text.UpdateReason), desktop).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "</p><p class=\"text-muted\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var11 string
-			templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(text.UpdateReason)
+			templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(text.UpdateOther)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 72, Col: 24}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 76, Col: 42}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</p><p class=\"text-muted\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			var templ_7745c5c3_Var12 string
-			templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(text.UpdateOther)
-			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 73, Col: 42}
-			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -452,11 +481,15 @@ func updateSheet(session Signal[Session], sheet Signal[Sheet], toasts Signal[[]T
 				templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 				templ_7745c5c3_Buffer := templ.GetBuffer()
 				var templ_7745c5c3_ElementScripts []templ.ComponentScript
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "<button type=\"button\" id=\"updateNow\" class=\"btn btn-primary text-base\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "<button type=\"button\" id=\"updateNow\" class=\"btn btn-primary text-base\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "93873bc0.15", func() { Dispatch("drop:reload") }))
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.AttrRef(ctx, "hidden", "93873bc0.17", onDesktop(desktop.Get()), desktop))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "93873bc0.18", func() { Dispatch("drop:reload") }))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -470,20 +503,24 @@ func updateSheet(session Signal[Session], sheet Signal[Sheet], toasts Signal[[]T
 				}
 				templ.ReleaseBuffer(templ_7745c5c3_Buffer)
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, ">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, ">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var13 string
-			templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(text.UpdateNow)
+			var templ_7745c5c3_Var12 string
+			templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(text.UpdateNow)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 74, Col: 141}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ending.templ`, Line: 77, Col: 178}
 			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "</button>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "</button>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = appDownload("downloadNow", desktop).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -503,6 +540,6 @@ var _ = templruntime.GeneratedTemplate
 
 // init registers the JavaScript of the reactive expressions of ending.templ, and the types of their captures.
 func init() {
-	templstackui.RegisterScript("93873bc0", "[[(session) => { const isOver = (s) => { return (s.Link === \"ended\"); }; return $.cond(isOver(session.get()), \"true\", \"false\"); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(endings, session) => { const endingText = (words, s) => { if ((!isOver(s))) { return \"\"; } return text$FillWords(text$WordsFor(words, outcomeOf(s)), \"{code}\", s.Code); }; const isOver = (s$1) => { return (s$1.Link === \"ended\"); }; const text$FillWords = (words$1, place, value) => { return $.replaceAll(words$1, place, value); }; const text$WordsFor = (words$2, code) => { let unknown = \"\"; for (let range$ = words$2, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const outcomeOf = (s$2) => { if ((s$2.Outcome === \"joinFailed\")) { return s$2.Problem; } return s$2.Outcome; }; return endingText(endings, session.get()); }, [\"[{Code:t,Text:t}]\", \"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(session) => { const isOver = (s) => { return (s.Link === \"ended\"); }; return (!isOver(session.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(session) => { const canRetry = (s) => { return ((isOver(s) && (s.Outcome === \"lost\")) && (s.Role === \"guest\")); }; const isOver = (s$1) => { return (s$1.Link === \"ended\"); }; return (!canRetry(session.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [() => (e$) => { $.byID(\"peer\").focus(); $.dispatch(e$, \"drop:retry\"); }, []], [(session) => { const needsUpdate = (s) => { return ((s.Outcome === \"updateNeeded\") || (s.Outcome === \"serverUnsupported\")); }; return (!needsUpdate(session.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [() => (e$) => { $.dispatch(e$, \"drop:reload\"); }, []], [() => (e$) => { $.dispatch(e$, \"drop:leave\"); }, []], [(session) => { const isOver = (s) => { return (s.Link === \"ended\"); }; return isOver(session.get()); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(sheet) => (over) => { if ((over && (sheet.get().Name === \"leave\"))) { sheet.set(({Name: \"\", PasteThere: false})); } }, [\"s{Name:t,PasteThere:b}\"]], [(unfinished, counts) => { const countText = (words, n) => { { let switch$ = n; switch (true) { case (switch$ === 0n): { return text$WordsFor(words, \"none\"); } break; case (switch$ === 1n): { return text$WordsFor(words, \"one\"); } break; default: { return text$FillWords(text$WordsFor(words, \"many\"), \"{n}\", $.itoa(n)); } break; } } }; const text$WordsFor = (words$1, code) => { let unknown = \"\"; for (let range$ = words$1, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const text$FillWords = (words$2, place, value) => { return $.replaceAll(words$2, place, value); }; return ((countText(unfinished, counts.get().Unfinished) + \" \") + \"Os arquivos que j\\u00e1 chegaram continuam com voc\\u00ea.\"); }, [\"[{Code:t,Text:t}]\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [(sheet) => () => { sheet.set(({Name: \"\", PasteThere: false})); }, [\"s{Name:t,PasteThere:b}\"]], [() => (e$) => { $.byID(\"leaveSheet\").close(); $.dispatch(e$, \"drop:leave\"); }, []], [(session) => { const needsUpdate = (s) => { return ((s.Outcome === \"updateNeeded\") || (s.Outcome === \"serverUnsupported\")); }; return needsUpdate(session.get()); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(sheet) => (needed) => { if (needed) { sheet.set(({Name: \"update\", PasteThere: false})); } }, [\"s{Name:t,PasteThere:b}\"]], [() => (e$) => { $.dispatch(e$, \"drop:reload\"); }, []]]")
-	templstackref.RegisterCaptures("93873bc0", [][]string{{"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"[{Code:t,Text:t}]", "s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {}, {}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Name:t,PasteThere:b}"}, {"[{Code:t,Text:t}]", "s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {"s{Name:t,PasteThere:b}"}, {}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Name:t,PasteThere:b}"}, {}})
+	templstackui.RegisterScript("93873bc0", "[[(session) => { const isOver = (s) => { return (s.Link === \"ended\"); }; return $.cond(isOver(session.get()), \"true\", \"false\"); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(endings, session) => { const endingText = (words, s) => { if ((!isOver(s))) { return \"\"; } return text$FillWords(text$WordsFor(words, outcomeOf(s)), \"{code}\", s.Code); }; const isOver = (s$1) => { return (s$1.Link === \"ended\"); }; const text$FillWords = (words$1, place, value) => { return $.replaceAll(words$1, place, value); }; const text$WordsFor = (words$2, code) => { let unknown = \"\"; for (let range$ = words$2, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const outcomeOf = (s$2) => { if ((s$2.Outcome === \"joinFailed\")) { return s$2.Problem; } return s$2.Outcome; }; return endingText(endings, session.get()); }, [\"[{Code:t,Text:t}]\", \"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(session) => { const isOver = (s) => { return (s.Link === \"ended\"); }; return (!isOver(session.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(session) => { const canRetry = (s) => { return ((isOver(s) && (s.Outcome === \"lost\")) && (s.Role === \"guest\")); }; const isOver = (s$1) => { return (s$1.Link === \"ended\"); }; return (!canRetry(session.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [() => (e$) => { $.byID(\"peer\").focus(); $.dispatch(e$, \"drop:retry\"); }, []], [(session, desktop) => { const needsUpdate = (s) => { return ((s.Outcome === \"updateNeeded\") || (s.Outcome === \"serverUnsupported\")); }; const onDesktop = (d) => { return (d.Window !== \"\"); }; return ((!needsUpdate(session.get())) || onDesktop(desktop.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\", \"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [() => (e$) => { $.dispatch(e$, \"drop:reload\"); }, []], [(session) => { const needsUpdate = (s) => { return ((s.Outcome === \"updateNeeded\") || (s.Outcome === \"serverUnsupported\")); }; return (!needsUpdate(session.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [() => (e$) => { $.dispatch(e$, \"drop:leave\"); }, []], [(session) => { const isOver = (s) => { return (s.Link === \"ended\"); }; return isOver(session.get()); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(sheet) => (over) => { if ((over && (sheet.get().Name === \"leave\"))) { sheet.set(({Name: \"\", PasteThere: false})); } }, [\"s{Name:t,PasteThere:b}\"]], [(unfinished, counts) => { const countText = (words, n) => { { let switch$ = n; switch (true) { case (switch$ === 0n): { return text$WordsFor(words, \"none\"); } break; case (switch$ === 1n): { return text$WordsFor(words, \"one\"); } break; default: { return text$FillWords(text$WordsFor(words, \"many\"), \"{n}\", $.itoa(n)); } break; } } }; const text$WordsFor = (words$1, code) => { let unknown = \"\"; for (let range$ = words$1, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const text$FillWords = (words$2, place, value) => { return $.replaceAll(words$2, place, value); }; return ((countText(unfinished, counts.get().Unfinished) + \" \") + \"Os arquivos que j\\u00e1 chegaram continuam com voc\\u00ea.\"); }, [\"[{Code:t,Text:t}]\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [(sheet) => () => { sheet.set(({Name: \"\", PasteThere: false})); }, [\"s{Name:t,PasteThere:b}\"]], [() => (e$) => { $.byID(\"leaveSheet\").close(); $.dispatch(e$, \"drop:leave\"); }, []], [(session) => { const needsUpdate = (s) => { return ((s.Outcome === \"updateNeeded\") || (s.Outcome === \"serverUnsupported\")); }; return needsUpdate(session.get()); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(sheet) => (needed) => { if (needed) { sheet.set(({Name: \"update\", PasteThere: false})); } }, [\"s{Name:t,PasteThere:b}\"]], [(desktop) => { const onDesktop = (d) => { return (d.Window !== \"\"); }; return $.cond(onDesktop(desktop.get()), \"Este aplicativo e o outro lado t\\u00eam vers\\u00f5es diferentes do Drop e n\\u00e3o se entendem. Baixe a vers\\u00e3o nova, abra e conecte de novo.\", \"Esta p\\u00e1gina e o outro lado t\\u00eam vers\\u00f5es diferentes do Drop e n\\u00e3o se entendem. Atualize a p\\u00e1gina e conecte de novo.\"); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const onDesktop = (d) => { return (d.Window !== \"\"); }; return onDesktop(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [() => (e$) => { $.dispatch(e$, \"drop:reload\"); }, []]]")
+	templstackref.RegisterCaptures("93873bc0", [][]string{{"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"[{Code:t,Text:t}]", "s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}", "s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Name:t,PasteThere:b}"}, {"[{Code:t,Text:t}]", "s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {"s{Name:t,PasteThere:b}"}, {}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Name:t,PasteThere:b}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {}})
 }

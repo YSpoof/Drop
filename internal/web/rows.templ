@@ -62,11 +62,13 @@ templ FileRow() {
 		@icon("audio", "size-5.5")
 		@icon("archive", "size-5.5")
 	</template>
+	// Only ui/desktopTrays.js uses showInFolder.
 	<template id="rowActions">
 		@mainAction("download", "download", text.ActionDownload)
 		@mainAction("retry", "retry", text.ActionRetry)
 		@mainAction("save", "save", text.Save)
 		@mainAction("copy", "copy", text.ActionCopy)
+		@rowAction("showInFolder", "folder", text.ShowInFolder, "btn-ghost")
 		@rowAction("saveAgain", "save", text.ActionSaveAgain, "btn-ghost")
 		@rowAction("cancel", "close", text.ActionCancel, "btn-ghost")
 		@rowAction("remove", "trash", text.ActionRemove, "btn-ghost")

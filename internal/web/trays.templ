@@ -27,7 +27,7 @@ templ Trays() {
 				<p class="text-muted max-wide:hidden">{ text.EmptyTrayDrag }</p>
 			}
 			@trayRows()
-			@trayFooter("flex") {
+			@trayFooter("flex in-data-desktop:flex-wrap") {
 				@addMenuButton("btn-primary")
 				@addButton("files", "file", text.ActionAddFiles, "btn btn-primary flex-auto px-2 text-base max-wide:hidden")
 				@addButton("folder", "folder", text.ActionAddFolder, "btn flex-auto border-base-300 bg-base-100 px-2 text-base max-wide:hidden")
@@ -136,13 +136,13 @@ templ addMenuButton(class string) {
 templ addButton(kind, iconName, label, class string) {
 	<button type="button" class={ class } data-add={ kind }>
 		@icon(iconName, "size-5.5")
-		{ label }
+		@addLabel(kind, label)
 	</button>
 }
 
 templ addMenuItem(kind, iconName, label string) {
 	<button type="button" class="flex min-h-12 items-center gap-3 rounded-field px-3 text-start font-medium hover:bg-base-200" data-add={ kind } popovertarget="addMenu" popovertargetaction="hide">
 		@icon(iconName, "size-5.5 text-primary-text")
-		{ label }
+		@addLabel(kind, label)
 	</button>
 }

@@ -288,7 +288,12 @@ func app() templ.Component {
 		toasts := templstackref.SeedKeys(State(ctx, []Toast{}), "72e14538:5")
 		sheet := templstackref.SeedKeys(State(ctx, Sheet{}), "72e14538:6")
 		draft := templstackref.SeedKeys(State(ctx, ""), "72e14538:7")
+		desktop := templstackref.SeedKeys(State(ctx, Desktop{}), "72e14538:8")
 		templ_7745c5c3_Err = Bridge(session, counts, settings, stats, browser, toasts, sheet, draft).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = desktopBridge(desktop).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -300,7 +305,11 @@ func app() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.ConfirmLeaveRef(ctx, "2634ac8c.0", losesTransfers(session.Get(), counts.Get()), text.ConfirmExitTitle, session, counts))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.AttrRef(ctx, "inert", "2634ac8c.0", isGone(desktop.Get()), desktop))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.ConfirmLeaveRef(ctx, "2634ac8c.1", losesTransfers(session.Get(), counts.Get()) && !isGone(desktop.Get()), text.ConfirmExitTitle, session, counts, desktop))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -330,6 +339,10 @@ func app() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
+		templ_7745c5c3_Err = desktopNotices(session, desktop).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
 		templ_7745c5c3_Err = home(session, counts, settings, sheet).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
@@ -338,7 +351,7 @@ func app() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = ending(session).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = ending(session, desktop).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -354,11 +367,11 @@ func app() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "section", templstackref.AttrRef(ctx, "data-screen", "2634ac8c.1", session.Get().Screen, session))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "section", templstackref.AttrRef(ctx, "data-screen", "2634ac8c.2", session.Get().Screen, session))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "section", templstackref.AttrRef(ctx, "hidden", "2634ac8c.2", !inSession(session.Get()), session))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "section", templstackref.AttrRef(ctx, "hidden", "2634ac8c.3", !inSession(session.Get()), session))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -408,11 +421,11 @@ func app() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = updateSheet(session, sheet, toasts).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = updateSheet(session, desktop, sheet, toasts).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = settingsSheet(settings, browser, sheet, toasts).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = settingsSheet(settings, browser, session, desktop, sheet, toasts).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -442,6 +455,10 @@ func app() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
+		templ_7745c5c3_Err = desktopGone(desktop, sheet).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
 		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "<div id=\"texts\" hidden data-trays=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
@@ -449,7 +466,7 @@ func app() templ.Component {
 		var templ_7745c5c3_Var14 string
 		templ_7745c5c3_Var14, templ_7745c5c3_Err = templruntime.NewAttributeExpression(text.TrayTextsJSON()).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 112, Col: 57}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 116, Col: 57}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var14)
 		if templ_7745c5c3_Err != nil {
@@ -462,7 +479,7 @@ func app() templ.Component {
 		var templ_7745c5c3_Var15 string
 		templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(text.AddTextsJSON()).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 112, Col: 90}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 116, Col: 90}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var15)
 		if templ_7745c5c3_Err != nil {
@@ -475,13 +492,26 @@ func app() templ.Component {
 		var templ_7745c5c3_Var16 string
 		templ_7745c5c3_Var16, templ_7745c5c3_Err = templruntime.NewAttributeExpression(text.ShellTextsJSON()).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 112, Col: 127}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 116, Col: 127}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var16)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "\"></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "\" data-desktop-failures=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var17 string
+		templ_7745c5c3_Var17, templ_7745c5c3_Err = templruntime.NewAttributeExpression(text.DesktopFailuresJSON()).Resolve(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 116, Col: 180}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var17)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "\"></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -511,7 +541,7 @@ func problem(status int) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Var18 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_Var19 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 			templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 			templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
 			if !templ_7745c5c3_IsBuffer {
@@ -523,69 +553,69 @@ func problem(status int) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "<title>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "<title>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var19 string
-			templ_7745c5c3_Var19, templ_7745c5c3_Err = templ.JoinStringErrs(text.WebProblem(status) + " · " + text.AppName)
+			var templ_7745c5c3_Var20 string
+			templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(text.WebProblem(status) + " · " + text.AppName)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 122, Col: 58}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 126, Col: 58}
 			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var19))
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var20))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "</title>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "</title>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = ui.Head().Render(templ.WithChildren(ctx, templ_7745c5c3_Var18), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = ui.Head().Render(templ.WithChildren(ctx, templ_7745c5c3_Var19), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "<main class=\"mx-auto grid min-h-dvh max-w-md content-center justify-items-center gap-4 p-5 text-center\"><h1 class=\"text-2xl font-bold\">")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		var templ_7745c5c3_Var20 string
-		templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(text.WebProblem(status))
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 125, Col: 58}
-		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var20))
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "</h1><p class=\"text-muted\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "<main class=\"mx-auto grid min-h-dvh max-w-md content-center justify-items-center gap-4 p-5 text-center\"><h1 class=\"text-2xl font-bold\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var21 string
-		templ_7745c5c3_Var21, templ_7745c5c3_Err = templ.JoinStringErrs(text.WebProblemHint(status))
+		templ_7745c5c3_Var21, templ_7745c5c3_Err = templ.JoinStringErrs(text.WebProblem(status))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 126, Col: 53}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 129, Col: 58}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var21))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "</p><a class=\"btn btn-primary\" href=\"/\" data-templstack-reload>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "</h1><p class=\"text-muted\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var22 string
-		templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(text.WebHome)
+		templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(text.WebProblemHint(status))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 127, Col: 75}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 130, Col: 53}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var22))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</a></main>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</p><a class=\"btn btn-primary\" href=\"/\" data-templstack-reload>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var23 string
+		templ_7745c5c3_Var23, templ_7745c5c3_Err = templ.JoinStringErrs(text.WebHome)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/app.templ`, Line: 131, Col: 75}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var23))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "</a></main>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -597,6 +627,6 @@ var _ = templruntime.GeneratedTemplate
 
 // init registers the JavaScript of the reactive expressions of app.templ, and the types of their captures.
 func init() {
-	templstackui.RegisterScript("2634ac8c", "[[(session, counts) => { const losesTransfers = (s, c) => { return (((c.Unfinished > 0n) && inSession(s)) && (!isOver(s))); }; const inSession = (s$1) => { return ((s$1.Screen === \"waiting\") || (s$1.Screen === \"transfer\")); }; const isOver = (s$2) => { return (s$2.Link === \"ended\"); }; return losesTransfers(session.get(), counts.get()); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [(session) => session.get().Screen, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(session) => { const inSession = (s) => { return ((s.Screen === \"waiting\") || (s.Screen === \"transfer\")); }; return (!inSession(session.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]]]")
-	templstackref.RegisterCaptures("2634ac8c", [][]string{{"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}", "s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}})
+	templstackui.RegisterScript("2634ac8c", "[[(desktop) => { const isGone = (d) => { return ((d.Away !== \"\") && (d.Away !== \"connectionLost\")); }; return isGone(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(session, counts, desktop) => { const losesTransfers = (s, c) => { return (((c.Unfinished > 0n) && inSession(s)) && (!isOver(s))); }; const inSession = (s$1) => { return ((s$1.Screen === \"waiting\") || (s$1.Screen === \"transfer\")); }; const isOver = (s$2) => { return (s$2.Link === \"ended\"); }; const isGone = (d) => { return ((d.Away !== \"\") && (d.Away !== \"connectionLost\")); }; return (losesTransfers(session.get(), counts.get()) && (!isGone(desktop.get()))); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\", \"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(session) => session.get().Screen, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(session) => { const inSession = (s) => { return ((s.Screen === \"waiting\") || (s.Screen === \"transfer\")); }; return (!inSession(session.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]]]")
+	templstackref.RegisterCaptures("2634ac8c", [][]string{{"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}", "s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}", "s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}})
 }

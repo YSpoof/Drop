@@ -11,7 +11,7 @@ import (
 
 // settingsSheet changes nothing until the user saves. It starts from the stored
 // values each time it opens.
-templ settingsSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal[Sheet], toasts Signal[[]Toast]) {
+templ settingsSheet(settings Signal[Settings], browser Signal[Browser], session Signal[Session], desktop Signal[Desktop], sheet Signal[Sheet], toasts Signal[[]Toast]) {
 	{{ name := State(ctx, "") }}
 	{{ autoDownload := State(ctx, false) }}
 	{{ notify := State(ctx, false) }}
@@ -43,6 +43,7 @@ templ settingsSheet(settings Signal[Settings], browser Signal[Browser], sheet Si
 			</div>
 			<button type="submit" id="saveSettings" class="btn btn-primary text-base">{ text.Save }</button>
 		</form>
+		@desktopSettings(session, desktop)
 	}
 }
 

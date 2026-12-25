@@ -35,9 +35,11 @@ const sides = ["own", "received"];
 const listMillis = 5000;
 let isStarted = false;
 
-// Before this moment no event reaches the shell. templstack tells it once,
-// perhaps before this module has loaded.
-async function shellReady() {
+/**
+ * Before this moment no event reaches the shell. templstack tells it once,
+ * perhaps before this module has loaded.
+ */
+export async function shellReady() {
   if (document.documentElement.dataset.templstack === "ready") return;
   const {promise, resolve} = Promise.withResolvers();
   document.addEventListener("templstack:ready", resolve, {once: true});
@@ -61,8 +63,10 @@ function takeAddress() {
  * @param {ReturnType<typeof import("./store.js").createStore>} config.store
  * @param {Host} config.host
  * @param {{now: () => number, timers: import("../js/batch.js").Timers}} [config.clock] for a test
- * @returns {Promise<{isActive: () => boolean}>} whether the user can add items now, for the dialogs
- *   of the host, which can outlive a session
+ * @returns {Promise<{isActive: () => boolean, toasts: ReturnType<typeof createToasts>,
+ *   model: ReturnType<typeof createTrayView>["model"]}>} whether the user can add items now, for the
+ *   dialogs of the host, which can outlive a session, and the messages and items for the parts that
+ *   only the desktop app has
  */
 export async function start({feed, store, host, clock}) {
   if (isStarted) throw new Error("alreadyStarted");
@@ -332,5 +336,5 @@ export async function start({feed, store, host, clock}) {
   publisher.store();
   feed.subscribe(receive);
   document.documentElement.dataset.drop = "started";
-  return {isActive};
+  return {isActive, toasts, model: view.model};
 }

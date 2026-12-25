@@ -1,0 +1,156 @@
+package web
+
+import (
+	"github.com/yspoof/templstack/on"
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/text"
+)
+
+// The controls and notices that only the desktop app has. They show because of
+// the facts in Desktop, which only ui/desktopShell.js sends, so the public page
+// holds them hidden for ever.
+
+// desktopBridge is Bridge for the facts of the desktop app.
+templ desktopBridge(desktop Signal[Desktop]) {
+	<div
+		hidden
+		{ on.Window(on.Event("drop:desktop", func(e Event) {
+			got := DetailOf(e, Desktop{Window: mismatch})
+			if got.Window == mismatch {
+				Dispatch(mismatch, "desktop")
+				return
+			}
+			desktop.Set(got)
+		}))... }
+	></div>
+}
+
+// desktopNotices stands above every screen.
+templ desktopNotices(session Signal[Session], desktop Signal[Desktop]) {
+	<div id="desktopNotices" class="-mt-1.5 max-h-[45dvh] flex-none overflow-auto pt-1.5 wide:-mx-1.5 wide:px-1.5" hidden?={ !onDesktop(desktop.Get()) && desktop.Get().Away == "" }>
+		// Always in the page, so that a screen reader hears of the change.
+		<div role="alert">
+			<p id="appUnreachable" class="mx-3 mb-3 rounded-field bg-warning-soft px-4 py-2.5 text-warning-text wide:mx-0" hidden?={ desktop.Get().Away != "connectionLost" }>{ If(desktop.Get().Away == "connectionLost", text.AppUnreachable, "") }</p>
+		</div>
+		<div id="folderTrouble" class="mx-3 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-field bg-warning-soft px-4 py-2.5 text-warning-text wide:mx-0" hidden?={ folderTrouble(desktop.Get()) == "" }>
+			<p class="min-w-0 flex-1 basis-60 wrap-anywhere" role="alert">{ folderTrouble(desktop.Get()) }</p>
+			@downloadDirButton("chooseUsableDir", text.ChooseDownloadDir, "pickDownloadDir", session)
+		</div>
+		<div id="fallbackNotice" class="mx-3 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-field bg-base-100 px-4 py-2.5 wide:mx-0" hidden?={ desktop.Get().Window != "tab" }>
+			<p class="min-w-0 flex-1 basis-60">{ text.FallbackNotice }</p>
+			@desktopButton("quitDrop", "leave", text.QuitDrop, "quit")
+		</div>
+		<div id="updateNotice" class="mx-3 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-field bg-primary-soft px-4 py-2.5 wide:mx-0" hidden?={ !tellsUpdate(desktop.Get(), session.Get()) }>
+			<p class="min-w-0 flex-1 basis-60">{ text.UpdateAvailable("") }</p>
+			<a class="btn btn-primary text-base" href={ desktop.Get().UpdateLink } target="_blank">{ text.DownloadNewVersion }</a>
+		</div>
+		// The trays have these buttons too, but only a session shows them.
+		<div id="chooseAtHome" class="mx-3 mb-3 flex flex-wrap gap-2 wide:mx-0" hidden?={ !onDesktop(desktop.Get()) || session.Get().Screen != "home" }>
+			@desktopButton("chooseFiles", "file", text.ChooseFiles, "pickFiles")
+			@desktopButton("chooseFolder", "folder", text.ChooseFolder, "pickFolder")
+		</div>
+		<ul id="watchedFolders" role="list" class="mx-3 mb-3 flex flex-wrap gap-2 wide:mx-0" hidden?={ len(desktop.Get().Folders) == 0 }>
+			for _, folder := range desktop.Get().Folders {
+				<li data-templstack-key={ folder.Id } class="flex max-w-full items-center gap-2 rounded-field bg-base-100 pl-3.5">
+					@icon("folder", "size-5.5 text-primary-text")
+					<span class="truncate font-semibold" dir="ltr" title={ folder.Name }>{ folder.Name }</span>
+					<span class="rounded-full bg-success-soft px-2.5 py-0.5 text-sm font-semibold text-success-text">{ text.WatchedFolder }</span>
+					<button type="button" class="btn btn-square btn-ghost" title={ text.ActionRemove } aria-label={ text.ActionRemove + ": " + folder.Name } { on.Click(func() { Dispatch("drop:desktopCommand", DesktopCommand{Type: "remove", Id: folder.Id}) })... }>
+						@icon("close", "size-5.5")
+					</button>
+				</li>
+			}
+		</ul>
+	</div>
+}
+
+templ desktopButton(id, iconName, label, command string) {
+	<button type="button" id={ id } class="btn border-base-300 bg-base-100 text-base" { on.Click(func() { Dispatch("drop:desktopCommand", DesktopCommand{Type: command}) })... }>
+		@icon(iconName, "size-5.5")
+		{ label }
+	</button>
+}
+
+// downloadDirButton changes the download folder, which a session does not allow.
+templ downloadDirButton(id, label, command string, session Signal[Session]) {
+	<button type="button" id={ id } class="btn border-base-300 bg-base-100 text-base text-base-content" disabled?={ sessionRuns(session.Get()) } { on.Click(func() { Dispatch("drop:desktopCommand", DesktopCommand{Type: command}) })... }>{ label }</button>
+}
+
+// desktopSettings are the rows of the desktop app in the settings. Unlike the
+// ones above them, they act at once.
+templ desktopSettings(session Signal[Session], desktop Signal[Desktop]) {
+	<section id="downloadDir" class="grid grid-cols-1 gap-2 border-t border-base-300 pt-4" aria-labelledby="downloadDirTitle" hidden?={ !onDesktop(desktop.Get()) }>
+		<h3 id="downloadDirTitle" class="font-semibold">{ text.DownloadDir }</h3>
+		<p id="downloadDirPath" class="wrap-anywhere text-muted" dir="ltr">{ desktop.Get().DownloadDir }</p>
+		<p id="downloadDirTrouble" class="rounded-field bg-warning-soft px-4 py-2.5 wrap-anywhere text-warning-text" hidden?={ folderTrouble(desktop.Get()) == "" }>{ folderTrouble(desktop.Get()) }</p>
+		<div class="flex flex-wrap gap-2">
+			@downloadDirButton("pickDownloadDir", text.ChooseFolder, "pickDownloadDir", session)
+			<span class="contents" hidden?={ !desktop.Get().DownloadDirSet }>
+				@downloadDirButton("resetDownloadDir", text.ResetDownloadDir, "resetDownloadDir", session)
+			</span>
+			@desktopButton("openDownloads", "folder", text.OpenDownloads, "openDownloads")
+		</div>
+		<p class="text-sm text-muted" hidden?={ !sessionRuns(session.Get()) }>{ text.DownloadDirInSession }</p>
+	</section>
+	<section id="menuEntry" class="grid grid-cols-1 gap-2 border-t border-base-300 pt-4" aria-labelledby="menuEntryTitle" hidden?={ desktop.Get().MenuEntry == "" }>
+		<h3 id="menuEntryTitle" class="font-semibold">{ text.MenuEntryTitle }</h3>
+		<button
+			type="button"
+			id="setMenuEntry"
+			class="btn border-base-300 bg-base-100 text-base"
+			{ on.Click(func() {
+				Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry", On: desktop.Get().MenuEntry == "missing"})
+			})... }
+		>{ If(desktop.Get().MenuEntry == "added", text.RemoveFromMenu, text.AddToMenu) }</button>
+	</section>
+}
+
+// appDownload stands in the desktop app where the page of the web app offers to
+// load itself again.
+templ appDownload(id string, desktop Signal[Desktop]) {
+	<a id={ id } class="btn btn-primary text-base" href={ appLink(desktop.Get()) } target="_blank" hidden?={ !onDesktop(desktop.Get()) }>{ text.DownloadNewVersion }</a>
+}
+
+// addLabel names a button for adding. In the desktop app those that open a dialog
+// have the names that its messages point to.
+templ addLabel(kind, label string) {
+	switch kind {
+		case "files":
+			@labelInBoth(label, text.ChooseFiles)
+		case "folder":
+			@labelInBoth(label, text.ChooseFolder)
+		default:
+			{ label }
+	}
+}
+
+// ui/desktop.js marks the document, because a script owns these buttons.
+templ labelInBoth(web, desktop string) {
+	<span class="in-data-desktop:hidden">{ web }</span>
+	<span class="hidden in-data-desktop:inline">{ desktop }</span>
+}
+
+// desktopGone covers a page that has no app any more, whose controls do nothing.
+//
+// It counts as the open sheet, so that every other one closes and none opens.
+templ desktopGone(desktop Signal[Desktop], sheet Signal[Sheet]) {
+	{{ heading := Ref(ctx) }}
+	@Effect(isGone(desktop.Get()), func(gone bool) {
+		if gone {
+			ElementByID("appMenu").HidePopover()
+			ElementByID("addMenu").HidePopover()
+			sheet.Set(Sheet{Name: "gone"})
+		}
+	})
+	// A sheet that was open has closed now, and leaves the focus alone.
+	@Effect(sheet.Get().Name == "gone", func(gone bool) {
+		if gone {
+			heading.Focus()
+		}
+	})
+	<div id="desktopGone" class="fixed inset-0 z-50 grid place-content-center justify-items-center gap-4 bg-base-200 p-5 text-center" hidden?={ !isGone(desktop.Get()) }>
+		<h1 class="text-2xl font-bold outline-none!" tabindex="-1" aria-describedby="desktopGoneHint" { heading.Attr()... }>{ goneTitle(desktop.Get()) }</h1>
+		<p id="desktopGoneHint" class="max-w-[44ch] text-balance text-muted">{ goneHint(desktop.Get()) }</p>
+	</div>
+}

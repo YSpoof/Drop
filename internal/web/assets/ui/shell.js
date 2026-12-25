@@ -104,3 +104,27 @@ export function createShell(handlers) {
     },
   };
 }
+
+/**
+ * What the page knows about the desktop app that it belongs to. `internal/web/desktop.go` holds the
+ * struct.
+ *
+ * @typedef {{window: "app" | "tab" | "", platform: string, siteOrigin: string, downloadDir: string,
+ *   downloadDirSet: boolean, downloadDirOk: boolean, menuEntry: "added" | "missing" | "",
+ *   updateLink: string, folders: {id: string, name: string}[],
+ *   away: "" | "connectionLost" | "appEnded" | "quitting" | "detached"}} Desktop
+ */
+
+/**
+ * The part of the bridge that only the page of the desktop app has. It works before `createShell`.
+ *
+ * @param {(command: {type: string, id: string, on: boolean}) => void} onCommand
+ * @returns {(desktop: Desktop) => void}
+ */
+export function connectDesktop(onCommand) {
+  addEventListener("drop:desktopCommand", ({detail}) => onCommand(fromGo(detail)));
+  return (desktop) => {
+    const detail = toGo({...desktop, folders: toGo(desktop.folders)});
+    dispatchEvent(new CustomEvent("drop:desktop", {detail}));
+  };
+}

@@ -72,14 +72,17 @@ templ app() {
 	{{ toasts := State(ctx, []Toast{}) }}
 	{{ sheet := State(ctx, Sheet{}) }}
 	{{ draft := State(ctx, "") }}
+	{{ desktop := State(ctx, Desktop{}) }}
 	@Bridge(session, counts, settings, stats, browser, toasts, sheet, draft)
-	<div class="mx-auto flex h-dvh max-w-370 flex-col wide:px-6 wide:pb-6" { ConfirmLeave(losesTransfers(session.Get(), counts.Get()), text.ConfirmExitTitle)... }>
+	@desktopBridge(desktop)
+	<div class="mx-auto flex h-dvh max-w-370 flex-col wide:px-6 wide:pb-6" inert?={ isGone(desktop.Get()) } { ConfirmLeave(losesTransfers(session.Get(), counts.Get()) && !isGone(desktop.Get()), text.ConfirmExitTitle)... }>
 		@pageHeader(session, counts, settings, sheet)
 		<main class="flex min-h-0 flex-1 flex-col">
 			@trouble(browser)
+			@desktopNotices(session, desktop)
 			@home(session, counts, settings, sheet)
 			@strip(session, settings, browser)
-			@ending(session)
+			@ending(session, desktop)
 			@connecting(session)
 			// Enlarged text wraps on the tabs and between the buttons below.
 			//
@@ -100,16 +103,17 @@ templ app() {
 	@AddTools()
 	@textSheet(session, sheet, draft, toasts)
 	@leaveSheet(session, counts, sheet, toasts)
-	@updateSheet(session, sheet, toasts)
-	@settingsSheet(settings, browser, sheet, toasts)
+	@updateSheet(session, desktop, sheet, toasts)
+	@settingsSheet(settings, browser, session, desktop, sheet, toasts)
 	@statsSheet(stats, sheet, toasts)
 	@installSheet(clientsOf(siteOf(ctx).Downloads), browser, sheet, toasts)
 	@aboutSheet(sheet, toasts)
 	@setupSheet(settings, browser, sheet, toasts)
 	@donationSheet(sheet, toasts)
 	@pageToasts(session, sheet, toasts)
+	@desktopGone(desktop, sheet)
 	// The words that the scripts fill in, outside the elements that are kept.
-	<div id="texts" hidden data-trays={ text.TrayTextsJSON() } data-add={ text.AddTextsJSON() } data-shell={ text.ShellTextsJSON() }></div>
+	<div id="texts" hidden data-trays={ text.TrayTextsJSON() } data-add={ text.AddTextsJSON() } data-shell={ text.ShellTextsJSON() } data-desktop-failures={ text.DesktopFailuresJSON() }></div>
 }
 
 // problem answers an unknown address with status 404 and a page that failed

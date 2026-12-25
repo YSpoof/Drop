@@ -1,0 +1,665 @@
+package pagetest
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/target"
+	"github.com/chromedp/chromedp"
+
+	"drop/internal/build"
+	"drop/internal/config"
+	"drop/internal/text"
+	"drop/internal/web/enginetest"
+)
+
+const (
+	folderNotice   = "#folderTrouble"
+	fallbackNotice = "#fallbackNotice"
+	updateNotice   = "#updateNotice"
+	watchedFolders = "#watchedFolders"
+	desktopGone    = "#desktopGone"
+	showInFolder   = "[data-action=showInFolder]"
+)
+
+func desktopFolder(id, name string) event {
+	return event{"type": "desktopFolder", "addedId": id, "name": name}
+}
+
+func commandFailed(command, reason string) event {
+	return event{"type": "commandFailed", "command": command, "reason": reason}
+}
+
+// storedFile is a received file that the app has finished.
+func storedFile(id, name string) []event {
+	done := received(id, "done")
+	done["savedAs"] = name
+	return []event{offer(id, name, 5), received(id, "pulled"), done}
+}
+
+// Covers "Host on the desktop", "Start page" of "No installation offers" and
+// "Content policy" for the scripted app.
+func TestDesktopStartPage(t *testing.T) {
+	d := openDesktop(t, "")
+	d.load()
+	d.attach(linuxInfo(nil))
+	d.wantScreen("home")
+	d.wantVisible(hostButton+":enabled", true)
+	d.click("[popovertarget=appMenu]")
+	if got := d.text("#appMenu"); strings.Contains(got, text.MenuInstall) || !strings.Contains(got, text.MenuAbout) {
+		t.Errorf("the menu holds %q", got)
+	}
+	d.press("\x1b")
+	d.openMenu(aboutSheet)
+	d.wantText("#version", build.Version)
+	d.press("\x1b")
+	if !d.is(`navigator.serviceWorker.getRegistrations().then((all) => all.length === 0)`) {
+		t.Error("the page registered a service worker")
+	}
+	if !d.is(`!document.querySelector("link[rel=manifest]")`) {
+		t.Error("the page has a manifest")
+	}
+
+	d.click(hostButton)
+	d.wantSent(event{"type": "host"})
+	d.tell(hostSession, codeIs("4821"))
+	d.wantScreen("waiting")
+	d.waitFor(`document.querySelector("#waiting img").naturalWidth > 0`)
+	d.do(`navigator.clipboard.writeText = async (text) => { window.copied = text; }`)
+	d.click("#copyLink")
+	d.waitFor("window.copied")
+	if got := enginetest.Eval[string](t, d.Page, "copied"); got != publicSite+"/?c=4821" {
+		t.Errorf("the link is %q", got)
+	}
+	d.wantOwnRequests()
+}
+
+// Each control is there only with what desktopInfo says.
+func TestDesktopControls(t *testing.T) {
+	d := openDesktop(t, "")
+	for name, c := range map[string]struct {
+		info                                         event
+		fallback, update, trouble, menuEntry, wasSet bool
+	}{
+		"Linux":                    {info: linuxInfo(nil), menuEntry: true},
+		"Windows":                  {info: linuxInfo(event{"platform": "windows", "menuEntry": nil})},
+		"Default browser":          {info: linuxInfo(event{"window": "tab"}), fallback: true, menuEntry: true},
+		"New release":              {info: linuxInfo(event{"updateLink": publicSite + "/x"}), update: true, menuEntry: true},
+		"Chosen folder":            {info: linuxInfo(event{"downloadDirSet": true}), menuEntry: true, wasSet: true},
+		"Folder that is not there": {info: linuxInfo(event{"downloadDirOk": false}), trouble: true, menuEntry: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := d.in(t)
+			d.load()
+			d.attach(c.info)
+			d.wantVisible(fallbackNotice, c.fallback)
+			d.wantVisible(updateNotice, c.update)
+			d.wantVisible(folderNotice, c.trouble)
+			d.wantVisible(watchedFolders, false)
+			d.wantVisible(desktopGone, false)
+			d.wantText("#chooseFiles", "Escolher arquivos")
+			d.wantText("#chooseFolder", "Escolher pasta")
+			d.openMenu(settingsSheet)
+			d.wantText("#downloadDirPath", "/home/ana/Downloads")
+			d.wantVisible("#downloadDirTrouble", c.trouble)
+			d.wantVisible("#resetDownloadDir", c.wasSet)
+			d.wantVisible("#menuEntry", c.menuEntry)
+		})
+	}
+}
+
+// None of the controls of the desktop app is on the public page.
+func TestDesktopControlsAreNotPublic(t *testing.T) {
+	page := openShell(t, "/")
+	page.atEachSize(t, "Public page", "/", func(p *feedPage, wide bool) {
+		words := []string{
+			text.ChooseFiles, text.ChooseFolder, text.ShowInFolder, text.WatchedFolder, text.OpenDownloads, text.DownloadDir,
+			text.AddToMenu, text.RemoveFromMenu, text.QuitDrop, text.FallbackNotice, text.DownloadNewVersion,
+			text.UpdateAvailable(""), text.AppUnreachable, text.AppEnded, text.OpenElsewhere, text.UpdateApp,
+		}
+		wantNone := func(screen string) {
+			p.t.Helper()
+			shown := enginetest.Eval[string](p.t, p.Page, "document.body.innerText")
+			labels := enginetest.Eval[string](p.t, p.Page, `Array.from(document.querySelectorAll("[title], [aria-label]"))
+				.filter((element) => element.checkVisibility({visibilityProperty: true}))
+				.map((element) => element.title + element.ariaLabel).join()`)
+			for _, word := range words {
+				if strings.Contains(shown+labels, word) {
+					p.t.Errorf("%s: the public page says %q", screen, word)
+				}
+			}
+		}
+		p.attach()
+		wantNone("home")
+		p.openMenu(settingsSheet)
+		wantNone("settings")
+		p.press("\x1b")
+		p.click("[popovertarget=appMenu]")
+		p.wantVisible("#appMenu button:nth-child(3)", true)
+		p.press("\x1b")
+		p.push(guest4821, connectedTo("Galaxy de Ana", false), ownFile("o1", "fotos/a.jpg", 5))
+		p.push(storedFile("r1", "b.txt")...)
+		if wide {
+			p.wantText("[data-tray=own] footer [data-add=files]", "Arquivos")
+		}
+		wantNone("transfer")
+		p.wantVisible(showInFolder, false)
+		p.push(ended("serverUnsupported", nil))
+		wantNone("update")
+		p.wantVisible("#updateNow", true)
+	})
+}
+
+// Covers "Added folders", "Choosing files" and "Choosing a folder" for the page.
+func TestDesktopFolders(t *testing.T) {
+	d := openDesktop(t, "")
+	t.Run("Empty folder", func(t *testing.T) {
+		d := d.in(t)
+		d.load()
+		d.attach(linuxInfo(nil))
+		d.click("#chooseFolder")
+		d.wantSent(event{"type": "pickFolder"})
+		d.click("#chooseFiles")
+		d.wantSent(event{"type": "pickFiles"})
+		d.tell(desktopFolder("f1", "fotos"))
+		d.wantText(watchedFolders, "fotos Acompanhando")
+		d.tell(guest4821, connectedTo("Galaxy de Ana", false))
+		d.wantText(watchedFolders, "fotos Acompanhando")
+	})
+	t.Run("Buttons of the tray", func(t *testing.T) {
+		d := d.in(t)
+		d.loadConnected(linuxInfo(nil))
+		d.wantText("[data-tray=own] footer [data-add=files]", "Escolher arquivos")
+		d.wantText("[data-tray=own] footer [data-add=folder]", "Escolher pasta")
+		d.wantNoSidewaysScroll("transfer")
+		d.click("[data-tray=own] footer [data-add=files]")
+		d.wantSent(event{"type": "pickFiles"})
+		d.click("[data-tray=own] footer [data-add=folder]")
+		d.wantSent(event{"type": "pickFolder"})
+	})
+	t.Run("Folder removed", func(t *testing.T) {
+		d := d.in(t)
+		d.load()
+		d.attach(linuxInfo(nil), desktopFolder("f1", "fotos"), desktopFolder("f2", "fotos"))
+		d.wantText(watchedFolders, "fotos Acompanhando fotos Acompanhando")
+		d.click(watchedFolders + " li:last-child button")
+		d.wantSent(event{"type": "remove", "ids": []any{"f2"}})
+		gone := desktopFolder("f2", "fotos")
+		gone["removed"] = true
+		d.tell(gone)
+		d.wantText(watchedFolders, "fotos Acompanhando")
+		// The state after a clear has no folders.
+		d.say(snapshot(linuxInfo(nil), usedBefore)...)
+		d.tell()
+		d.wantVisible(watchedFolders, false)
+	})
+	t.Run("Folder that cannot be watched", func(t *testing.T) {
+		d := d.in(t)
+		d.load()
+		d.attach(linuxInfo(nil), desktopFolder("f1", "fotos"))
+		d.tell(event{"type": "addedProblem", "addedId": "f1", "path": "/home/ana/fotos", "reason": "watch"},
+			event{"type": "addedProblem", "addedId": "", "path": "/tmp/x.txt", "reason": "read"})
+		d.waitToast("error", text.AddedProblem("read", "/tmp/x.txt")) // "Missing path"
+		d.wantToasts("error: " + text.AddedProblem("read", "/tmp/x.txt"))
+		d.wantText(watchedFolders, "fotos Acompanhando")
+	})
+}
+
+// Covers "Show in folder".
+func TestDesktopShowInFolder(t *testing.T) {
+	d := openDesktop(t, "")
+	d.loadConnected(linuxInfo(nil), storedFile("r1", "a.jpg")...)
+	d.tell(offer("r2", "b.jpg", 5), received("r2", "receiving"))
+	d.wantActions(row("received", 1), "Mostrar na pasta: a.jpg", "Remover: a.jpg")
+	d.wantActions(row("received", 2), "Cancelar: b.jpg")
+	d.click(row("received", 1) + " " + showInFolder)
+	d.wantSent(event{"type": "showInFolder", "id": "r1"})
+	d.say(commandFailed("showInFolder", "gone")) // "File moved away"
+	d.waitToast("error", "O arquivo não está mais lá.")
+	if got := d.text(receivedTray); strings.Contains(got, text.Save) {
+		t.Errorf("the tray offers to save: %q", got)
+	}
+}
+
+// Covers "Download folder", "Download folder that cannot be used", "Open the
+// download folder" and "Entry in the applications menu" for the page.
+func TestDesktopSettings(t *testing.T) {
+	d := openDesktop(t, "")
+	d.load()
+	d.attach(linuxInfo(event{"downloadDir": "/dados/drop", "downloadDirSet": true, "downloadDirOk": false}))
+	d.wantText(folderNotice+" p", text.DownloadDirUnusable("/dados/drop"))
+	d.click("#chooseUsableDir")
+	d.wantSent(event{"type": "pickDownloadDir"})
+	d.click(hostButton)
+	d.wantSent(event{"type": "host"})
+	d.say(commandFailed("host", "folder"))
+	d.waitToast("error", "Escolha uma pasta para downloads que possa ser usada e tente de novo.")
+	d.wantVisible(hostButton+":enabled", true)
+
+	d.tell(linuxInfo(event{"downloadDir": "/dados/outra", "downloadDirSet": true}))
+	d.wantVisible(folderNotice, false)
+	d.openMenu(settingsSheet)
+	d.wantText("#downloadDirPath", "/dados/outra")
+	for button, command := range map[string]event{
+		"#pickDownloadDir":  {"type": "pickDownloadDir"},
+		"#resetDownloadDir": {"type": "resetDownloadDir"},
+		"#openDownloads":    {"type": "openDownloads"},
+		"#setMenuEntry":     {"type": "setMenuEntry", "on": true},
+	} {
+		d.click(button)
+		d.wantSent(command)
+	}
+	d.wantText("#setMenuEntry", "Adicionar ao menu")
+	d.tell(linuxInfo(event{"menuEntry": true}))
+	d.wantText("#setMenuEntry", "Remover do menu")
+	d.click("#setMenuEntry")
+	d.wantSent(event{"type": "setMenuEntry", "on": false})
+	d.wantNoSidewaysScroll("settings")
+	d.press("\x1b")
+
+	// "During a session"
+	d.tell(hostSession, codeIs("4821"))
+	d.openMenu(settingsSheet)
+	d.wantVisible("#pickDownloadDir:disabled", true)
+	d.wantVisible("#openDownloads:enabled", true)
+	if got := d.text("#downloadDir"); !strings.Contains(got, text.DownloadDirInSession) {
+		t.Errorf("the settings say %q", got)
+	}
+}
+
+// Covers "Update notice" and "App too old for the server".
+func TestDesktopUpdateNotice(t *testing.T) {
+	d := openDesktop(t, "")
+	link := func(goos string) string {
+		server, err := config.ParseServer(func(string) string { return "" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return server.AppDownloadLink(goos)
+	}
+	opens := func(d *desktopPage, selector, address string) {
+		d.t.Helper()
+		if got := enginetest.Eval[string](d.t, d.Page, fmt.Sprintf(`document.querySelector(%q).href`, selector)); got != address {
+			d.t.Errorf("%s leads to %q, want %q", selector, got, address)
+		}
+		d.click(selector)
+		d.wantSent(event{"type": "openLink", "url": address})
+	}
+	t.Run("New release", func(t *testing.T) {
+		d := d.in(t)
+		d.load()
+		d.attach(linuxInfo(nil))
+		d.wantVisible(updateNotice, false)
+		d.tell(hostSession, codeIs("4821"), linuxInfo(event{"updateLink": link("linux")}))
+		d.wantText(updateNotice+" p", "Há uma versão nova do Drop.")
+		opens(d, updateNotice+" a", link("linux"))
+		d.tell(connectedTo("Galaxy de Ana", false))
+		d.wantScreen("transfer")
+		d.wantVisible(updateNotice, false)
+	})
+	for _, goos := range []string{"linux", "windows"} {
+		t.Run("App too old for the server/"+goos, func(t *testing.T) {
+			d := d.in(t)
+			d.load()
+			d.attach(linuxInfo(event{"platform": goos}))
+			d.tell(guest4821, ended("serverUnsupported", nil))
+			d.wantVisible("#updateNow", false)
+			if got := d.text(updateSheet); !strings.Contains(got, text.UpdateApp) || strings.Contains(got, text.UpdateNow) {
+				t.Errorf("the sheet says %q", got)
+			}
+			opens(d, "#downloadNow", link(goos))
+		})
+	}
+	t.Run("App too old for the other device", func(t *testing.T) {
+		d := d.in(t)
+		d.loadConnected(linuxInfo(nil), offerText("t1", "olá")...)
+		d.tell(ended("updateNeeded", nil))
+		d.press("\x1b")
+		d.wantVisible("#updateEnded", false)
+		opens(d, "#downloadEnded", link("linux"))
+	})
+	t.Run("Server with another build", func(t *testing.T) {
+		d := d.in(t)
+		d.loadConnected(linuxInfo(nil), event{"type": "server", "state": "connected", "version": "other", "clientVersion": 1})
+		d.do("window.sameDocument = true")
+		d.click(leaveButton)
+		d.wantSent(event{"type": "end"})
+		d.say(ended("ended", nil))
+		d.wantSent(event{"type": "clear"})
+		d.say(snapshot(linuxInfo(nil), usedBefore)...)
+		d.waitFor(`document.querySelector("#host:enabled")`)
+		d.wantScreen("home")
+		if !d.is("window.sameDocument === true") {
+			t.Error("the page was loaded again")
+		}
+	})
+}
+
+// Covers "Fallback in the default browser", "End of the fallback" and "One active
+// page" for the page.
+func TestDesktopFallback(t *testing.T) {
+	d := openDesktop(t, "")
+	tab := linuxInfo(event{"window": "tab"})
+	wantGone := func(d *desktopPage, title, hint string) {
+		d.t.Helper()
+		d.waitFor(`document.querySelector("#desktopGone h1").checkVisibility()`)
+		d.do("")
+		d.wantText(desktopGone+" h1", title)
+		d.wantText(desktopGone+" p", hint)
+		d.wantHeadingFocused()
+		if !d.is(`document.querySelector("#host").closest("[inert]") !== null && !document.querySelector("dialog[open]")`) {
+			d.t.Error("the page behind can still be used")
+		}
+	}
+	t.Run("Quit button", func(t *testing.T) {
+		d := d.in(t)
+		d.load()
+		d.attach(tab)
+		d.wantText(fallbackNotice+" p", text.FallbackNotice)
+		d.wantText("#quitDrop", "Sair do Drop")
+		d.click("#quitDrop")
+		d.wantSent(event{"type": "quit"})
+		d.openMenu(settingsSheet)
+		d.say(event{"type": "quitting"})
+		wantGone(d, "O Drop foi encerrado", text.AppEndedTab)
+	})
+	t.Run("Two tabs in the default browser", func(t *testing.T) {
+		d := d.in(t)
+		d.load()
+		d.attachWith(tab, event{}) // The first run is open.
+		d.wantVisible(setupSheet, true)
+		d.say(event{"type": "detached"})
+		wantGone(d, "O Drop está aberto em outra aba", text.OpenElsewhereHint)
+		d.app.ws.CloseNow()
+		if n := len(d.app.connections); n > 0 {
+			t.Error("the page connected again")
+		}
+	})
+	t.Run("Detached before the first state", func(t *testing.T) {
+		d := d.in(t)
+		d.load()
+		d.say(event{"type": "detached"})
+		wantGone(d, "O Drop está aberto em outra aba", text.OpenElsewhereHint)
+	})
+	t.Run("File dropped there", func(t *testing.T) {
+		d := d.in(t)
+		d.loadConnected(tab)
+		d.dropObjects("a.txt")
+		d.say(event{"type": "dropResult", "batch": d.sent()["batch"], "refused": []int{0}})
+		d.waitToast("error", "O Drop não encontrou a.txt neste computador. Salve como arquivo e use Escolher arquivos ou Escolher pasta.")
+		d.say(commandFailed("pickFiles", "system"))
+		d.waitToast("error", "Não foi possível abrir a janela de escolha.")
+	})
+	t.Run("Window that the app closes", func(t *testing.T) {
+		d := d.in(t)
+		d.loadConnected(linuxInfo(nil), offer("r1", "a", 5), received("r1", "receiving"))
+		d.say(event{"type": "quitting"})
+		wantGone(d, "O Drop foi encerrado", text.AppEndedWindow)
+	})
+}
+
+// Covers "Lost connection to the app" for the page.
+func TestDesktopLostConnection(t *testing.T) {
+	d := openDesktop(t, "")
+	unreachable := func(d *desktopPage) {
+		d.t.Helper()
+		d.waitFor(`document.querySelector("#appUnreachable").checkVisibility()`)
+		d.wantText("#appUnreachable", text.AppUnreachable)
+	}
+	// The browser reports each refused attempt.
+	defer func() {
+		for _, problem := range d.browser.Problems() {
+			if !strings.Contains(problem, "/feed") {
+				t.Error(problem)
+			}
+		}
+	}()
+
+	d.load()
+	d.attach(linuxInfo(nil))
+	d.app.ws.CloseNow() // "Short interruption"
+	d.do(`window.seen = false; new MutationObserver(() => { seen = true; }).observe(document.querySelector("#appUnreachable"), {attributes: true})`)
+	d.connect()
+	d.attach(linuxInfo(nil))
+	if d.is("seen") {
+		t.Error("the page told about a short interruption")
+	}
+
+	d.app.away.Store(true)
+	d.app.ws.CloseNow()
+	unreachable(d)
+	d.click("#chooseFiles")
+	d.waitToast("error", "Não foi possível abrir a janela de escolha. Você também pode soltar os arquivos na janela do Drop.")
+	d.app.away.Store(false)
+	d.connect()
+	d.attach(linuxInfo(nil))
+	d.wantVisible("#appUnreachable", false)
+
+	d.app.away.Store(true)
+	d.app.ws.CloseNow()
+	unreachable(d)
+	d.do(`{ const now = performance.now.bind(performance); performance.now = () => now() + 60_000; }`)
+	d.waitFor(`document.querySelector("#desktopGone h1").checkVisibility()`)
+	d.wantText(desktopGone+" h1", "O Drop foi encerrado")
+
+	d.navigate() // An app that does not answer the first attempt either.
+	unreachable(d)
+	d.wantVisible(desktopGone, false)
+}
+
+// dropObjects drops files that a script made, which have no path.
+func (d *desktopPage) dropObjects(names ...string) {
+	d.t.Helper()
+	d.do(fmt.Sprintf(`
+		const dataTransfer = new DataTransfer();
+		for (const name of %q.split("|")) dataTransfer.items.add(new File(["x"], name));
+		dispatchEvent(new DragEvent("drop", {dataTransfer, cancelable: true}))`, strings.Join(names, "|")))
+}
+
+// Covers "Drop without a path", "Pasted files" and "Dialogs" for the page.
+func TestDesktopRefusedObjects(t *testing.T) {
+	d := openDesktop(t, "")
+	refuse := func(d *desktopPage, count int, positions ...int) {
+		d.t.Helper()
+		got := d.sent()
+		if got["type"] != "dropped" || got["count"] != float64(count) {
+			d.t.Fatalf("command %v, want dropped with %d objects", got, count)
+		}
+		d.say(event{"type": "dropResult", "batch": got["batch"], "refused": append([]int{}, positions...)})
+	}
+	t.Run("File from an archive program", func(t *testing.T) {
+		d := d.in(t)
+		d.loadConnected(linuxInfo(nil))
+		d.dropObjects("a.txt", "b.txt")
+		refuse(d, 2, 1)
+		d.waitToast("error", "O Drop não encontrou b.txt neste computador. Salve como arquivo e use Escolher arquivos ou Escolher pasta.")
+	})
+	t.Run("Several objects", func(t *testing.T) {
+		d := d.in(t)
+		d.loadConnected(linuxInfo(nil))
+		d.dropObjects("a.txt", "b.txt", "c.txt")
+		refuse(d, 3, 0, 2)
+		d.waitToast("error", "O Drop não encontrou a.txt e mais 1 neste computador. Salve como arquivos e use Escolher arquivos ou Escolher pasta.")
+	})
+	t.Run("All added", func(t *testing.T) {
+		d := d.in(t)
+		d.loadConnected(linuxInfo(nil))
+		d.dropObjects("a.txt")
+		refuse(d, 1)
+		d.tell()
+		d.wantToasts()
+	})
+	t.Run("Screenshot in the clipboard", func(t *testing.T) {
+		d := d.in(t)
+		d.permit("clipboard-read", browser.PermissionSettingGranted)
+		d.permit("clipboard-write", browser.PermissionSettingGranted)
+		d.loadConnected(linuxInfo(nil))
+		enginetest.Eval[any](t, d.Page, copyPicture)
+		d.paste()
+		refuse(d, 1, 0)
+		d.waitToast("error", "O Drop não encontrou image.png neste computador. Salve como arquivo e use Escolher arquivos ou Escolher pasta.")
+	})
+	t.Run("Two dialogs", func(t *testing.T) {
+		d := d.in(t)
+		d.loadConnected(linuxInfo(nil))
+		d.say(commandFailed("pickFiles", "busy"))
+		d.waitToast("error", "Uma janela de escolha já está aberta.")
+	})
+}
+
+// Covers "Window stays on the local page" and "Links open outside" for the page.
+func TestDesktopLinks(t *testing.T) {
+	d := openDesktop(t, "")
+	d.loadConnected(linuxInfo(nil), offerText("t1", "veja https://example.com/a?b=1 agora")...)
+	d.click(row("received", 1) + " a")
+	d.wantSent(event{"type": "openLink", "url": "https://example.com/a?b=1"})
+	d.openMenu(aboutSheet)
+	d.click(aboutSheet + " a")
+	d.wantSent(event{"type": "openLink", "url": "mailto:" + text.ContactAddress})
+	d.say(commandFailed("openLink", "system"))
+	d.waitToast("error", "Não foi possível abrir o link.")
+	targets, err := chromedp.Targets(d.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages := 0
+	for _, each := range targets {
+		if each.Type == "page" {
+			pages++
+		}
+	}
+	if pages > 2 { // with the first one of the browser
+		t.Errorf("%d pages are open", pages)
+	}
+	d.wantOwnRequests()
+}
+
+// Covers "Values that the page stores", "Settings of the feed" and "Donation
+// reminder" over a second connection, as after a second start of the app.
+func TestDesktopStoredValues(t *testing.T) {
+	d := openDesktop(t, "")
+	d.permit("notifications", browser.PermissionSettingGranted)
+	d.load()
+	d.attachWith(linuxInfo(nil), event{})
+	d.waitFor(`document.querySelector("#setupSheet").open`)
+	if got := enginetest.Eval[string](t, d.Page, `document.querySelector("#setupName").placeholder`); got != "notebook-ana" {
+		t.Errorf("the default name is %q", got) // "No name"
+	}
+	d.press("\x1b")
+	stored := event{}
+	take := func(commands int) (others []event) {
+		t.Helper()
+		for range commands {
+			command := d.sent()
+			if command["type"] == "setPageValue" {
+				stored[command["key"].(string)] = command["value"]
+			} else {
+				others = append(others, command)
+			}
+		}
+		return others
+	}
+	take(3) // setupDone, and the name and the way to download
+	d.tell()
+	d.openMenu(settingsSheet)
+	d.wantChecked(notifyToggle, true) // On until the user turns it off.
+	d.toggle(notifyToggle)
+	d.do(`document.querySelector("#deviceName").select()`)
+	d.insert("Notebook da Ana")
+	d.click(saveSettings)
+	others := take(3)
+	if len(others) != 2 || others[0]["name"] != "Notebook da Ana" || others[1]["type"] != "setAutoDownload" {
+		t.Errorf("commands %v", others)
+	}
+	if fmt.Sprint(stored) != fmt.Sprint(event{"notify": "false", "setupDone": "true"}) {
+		t.Errorf("stored values %v", stored)
+	}
+
+	// The next start, with a name that the CLI has set.
+	d.load()
+	d.attachWith(linuxInfo(nil), stored, storedSettings("Notebook da Ana", true),
+		event{"type": "stats", "uploadFiles": 2, "uploadBytes": 2048, "downloadFiles": 1, "downloadBytes": 5})
+	d.wantNoSheet()
+	d.openMenu(settingsSheet)
+	d.wantChecked(notifyToggle, false)
+	d.wantChecked(autoToggle, true)
+	if got := enginetest.Eval[string](t, d.Page, `document.querySelector("#deviceName").value`); got != "Notebook da Ana" {
+		t.Errorf("the name is %q", got) // "Name set in the CLI"
+	}
+	d.press("\x1b")
+	d.openMenu(statsSheet)
+	d.wantText("#sentFiles", "2 arquivos")
+	d.wantText("#receivedSize", "5 B")
+	d.confirm("#resetStats")
+	d.wantSent(event{"type": "resetStats"})
+	d.press("\x1b")
+
+	// "Session from the 25th start"
+	reminder := event{"type": "reminder"}
+	d.load()
+	d.say(snapshot(linuxInfo(nil), stored, guest4821, connectedTo("Galaxy de Ana", false), reminder)...)
+	d.waitFor(started)
+	d.tell()
+	d.wantScreen("transfer")
+	d.wantNoSheet()
+	d.load()
+	d.attachWith(linuxInfo(nil), stored, reminder) // "Due"
+	d.wantVisible(donationSheet, true)
+	d.click(closeDonation)
+	d.wantSent(event{"type": "closeReminder"})
+	d.wantNoSheet()
+}
+
+// Covers "Notice at the end of transfers": with the page hidden, a notification
+// appears without a question, and a click raises the window.
+func TestDesktopNotification(t *testing.T) {
+	d := openDesktop(t, `{
+		globalThis.shown = [];
+		globalThis.questions = 0;
+		const Real = Notification;
+		globalThis.Notification = class extends Real {
+			constructor(...values) {
+				super(...values);
+				shown.push({values, notification: this});
+			}
+			static async requestPermission() {
+				questions++;
+				return "denied";
+			}
+		};
+	}`)
+	d.permit("notifications", browser.PermissionSettingGranted)
+	d.loadConnected(linuxInfo(nil), storedFile("r1", "a.txt")...)
+	ends := event{"type": "transfersEnded", "received": 1, "delivered": 0, "failed": 0}
+	d.tell(ends)
+	if d.is("shown.length > 0") {
+		t.Error("a notification appeared while the page was visible")
+	}
+
+	created, err := chromedp.CallBrowser(d.Context(), target.CreateTarget, target.CreateTargetParams{URL: "about:blank"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.waitFor("document.hidden")
+	d.say(ends)
+	d.waitFor("shown.length === 1")
+	got := enginetest.Eval[string](t, d.Page, `shown[0].values[0] + " " + shown[0].values[1].body`)
+	if want := "As transferências terminaram 1 arquivo recebido."; got != want {
+		t.Errorf("the notification says %q, want %q", got, want)
+	}
+	enginetest.Eval[any](t, d.Page, `{
+		window.closings = 0;
+		shown[0].notification.close = () => { closings++; };
+		shown[0].notification.dispatchEvent(new Event("click"));
+	}`)
+	d.wantSent(event{"type": "raise"})
+	if !d.is("closings === 1 && questions === 0") {
+		t.Error("the click did not close the notification, or the page asked for the permission")
+	}
+	if _, err := chromedp.CallBrowser(d.Context(), target.CloseTarget, target.CloseTargetParams{TargetID: created.TargetID}); err != nil {
+		t.Fatal(err)
+	}
+	d.waitFor("!document.hidden")
+}

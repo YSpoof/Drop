@@ -8,7 +8,7 @@ import (
 )
 
 // ending says below the strip why a session is over whose lists stay in view.
-templ ending(session Signal[Session]) {
+templ ending(session Signal[Session], desktop Signal[Desktop]) {
 	{{ endings := text.SessionEndings() }}
 	<div
 		id="ended"
@@ -28,7 +28,10 @@ templ ending(session Signal[Session]) {
 					Dispatch("drop:retry")
 				})... }
 			>{ text.ActionRetry }</button>
-			<button type="button" id="updateEnded" class="btn btn-primary text-base" hidden?={ !needsUpdate(session.Get()) } { on.Click(func() { Dispatch("drop:reload") })... }>{ text.UpdateNow }</button>
+			<button type="button" id="updateEnded" class="btn btn-primary text-base" hidden?={ !needsUpdate(session.Get()) || onDesktop(desktop.Get()) } { on.Click(func() { Dispatch("drop:reload") })... }>{ text.UpdateNow }</button>
+			<span class="contents" hidden?={ !needsUpdate(session.Get()) }>
+				@appDownload("downloadEnded", desktop)
+			</span>
 			<button type="button" id="goHome" class="btn border-base-300 bg-base-100 text-base text-base-content" { on.Click(func() { Dispatch("drop:leave") })... }>{ text.WebHome }</button>
 		</div>
 	</div>
@@ -62,15 +65,16 @@ templ leaveSheet(session Signal[Session], counts Signal[Counts], sheet Signal[Sh
 }
 
 // updateSheet says that the two sides have versions that do not fit.
-templ updateSheet(session Signal[Session], sheet Signal[Sheet], toasts Signal[[]Toast]) {
+templ updateSheet(session Signal[Session], desktop Signal[Desktop], sheet Signal[Sheet], toasts Signal[[]Toast]) {
 	@Effect(needsUpdate(session.Get()), func(needed bool) {
 		if needed {
 			sheet.Set(Sheet{Name: "update"})
 		}
 	})
 	@sheetFrame("update", text.UpdateTitle, sheet, toasts, Join()) {
-		<p>{ text.UpdateReason }</p>
+		<p>{ If(onDesktop(desktop.Get()), text.UpdateApp, text.UpdateReason) }</p>
 		<p class="text-muted">{ text.UpdateOther }</p>
-		<button type="button" id="updateNow" class="btn btn-primary text-base" { on.Click(func() { Dispatch("drop:reload") })... }>{ text.UpdateNow }</button>
+		<button type="button" id="updateNow" class="btn btn-primary text-base" hidden?={ onDesktop(desktop.Get()) } { on.Click(func() { Dispatch("drop:reload") })... }>{ text.UpdateNow }</button>
+		@appDownload("downloadNow", desktop)
 	}
 }
