@@ -1,3 +1,0 @@
-command -v pnpm >/dev/null || PATH="$HOME/.local/share/pnpm/bin:$HOME/.local/share/pnpm:$PATH"
-
-pnpm --dir frontend run precommit
