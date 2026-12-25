@@ -1,0 +1,9 @@
+<!doctype html>
+<!-- As engine.html, for the tests that interrupt a transfer. -->
+<meta charset="utf-8">
+<title>drop engine</title>
+<script type="module">
+	import * as tab from "./enginePageLoss.js";
+	tab.startEngine();
+	globalThis.tab = tab;
+</script>

@@ -1,0 +1,9 @@
+<!doctype html>
+<!-- One browser client for the end-to-end tests: its feed is the variable tab. -->
+<meta charset="utf-8">
+<title>drop engine</title>
+<script type="module">
+	import * as tab from "./enginePage.js";
+	tab.startEngine();
+	globalThis.tab = tab;
+</script>

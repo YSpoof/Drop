@@ -1,0 +1,148 @@
+package web
+
+import (
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/text"
+)
+
+// Trays is the part of the page that belongs to the scripts: templstack neither
+// binds nor changes what is inside, so no handler or signal works there.
+//
+// On a narrow window both trays lie in one cell below the tabs and the closed
+// one is invisible, so each keeps its scroll position. ui/trayView.js fills the
+// elements that data-part names, and hears the buttons with data-action (an
+// action of the row or of the whole tray), data-show and
+// data-add. The trays are named own and received, as the sides of trayModel.js.
+templ Trays() {
+	<div id="trays" class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] wide:grid-cols-2 wide:grid-rows-1 wide:gap-5" { Keep()... }>
+		<p class="sr-only" role="status" data-part="announcement"></p>
+		<div class="grid grid-cols-2 gap-2 px-3 wide:hidden" role="tablist" aria-label={ text.TraysLabel }>
+			@trayTab("own", "up", text.TraySent)
+			@trayTab("received", "down", text.TrayReceived)
+		</div>
+		@tray("own", text.TraySent) {
+			@emptyTray("up", text.EmptyTraySent) {
+				<p class="text-muted wide:hidden">{ text.EmptyTrayAdd }</p>
+				<p class="text-muted max-wide:hidden">{ text.EmptyTrayDrag }</p>
+			}
+			@trayRows()
+			@trayFooter("flex") {
+				@addMenuButton("btn-primary")
+				@addButton("files", "file", text.ActionAddFiles, "btn btn-primary flex-auto px-2 text-base max-wide:hidden")
+				@addButton("folder", "folder", text.ActionAddFolder, "btn flex-auto border-base-300 bg-base-100 px-2 text-base max-wide:hidden")
+				@addButton("text", "text", text.ActionAddText, "btn flex-auto border-base-300 bg-base-100 px-2 text-base max-wide:hidden")
+				// Four labels do not fit into a window of 900 pixels.
+				<button type="button" class="btn btn-square border-base-300 bg-base-100 max-wide:hidden" title={ text.ActionPaste } aria-label={ text.ActionPaste } data-add="paste">
+					@icon("paste", "size-5.5")
+				</button>
+			}
+		}
+		@tray("received", text.TrayReceived) {
+			<p class="bg-warning-soft px-4 py-2.5 text-warning-text wide:px-5" data-part="memoryLimit" hidden></p>
+			<p class="bg-primary-soft px-4 py-2.5 wide:px-5" data-part="saveByTap" hidden>{ text.SaveByTap }</p>
+			@emptyTray("down", text.EmptyTrayArrived) {
+				<p class="text-muted">{ text.EmptyTrayPeer }</p>
+				<button type="button" class="btn border-transparent bg-primary-soft text-primary-text wide:hidden" data-show="own">{ text.EmptyTraySend }</button>
+			}
+			@trayRows()
+			// On a wide window nothing but these two actions stands here.
+			@trayFooter("flex wide:not-group-data-actions/tray:hidden") {
+				<button type="button" class="btn btn-primary max-wide:btn-lg flex-1 px-3 text-base" data-action="download" data-part="downloadAll" hidden>
+					@icon("download", "size-5.5")
+					<span>{ text.ActionDownloadAll }<span class="max-wide:hidden" data-part="offers"></span></span>
+				</button>
+				<button type="button" class="btn max-wide:btn-lg flex-1 border-transparent px-3 text-base bg-primary-soft text-primary-text" data-action="save" data-part="saveAll" hidden>
+					@icon("save", "size-5.5")
+					{ text.ActionSaveAll }
+				</button>
+				@addMenuButton("border-base-300 bg-base-100")
+			}
+		}
+		<div id="addMenu" class="inset-auto right-3 bottom-20 m-0 w-60 rounded-box border border-base-300 bg-base-100 p-1.5 text-base-content shadow-xl open:grid" popover>
+			@addMenuItem("files", "file", text.ActionAddFiles)
+			@addMenuItem("folder", "folder", text.ActionAddFolder)
+			@addMenuItem("text", "text", text.ActionAddText)
+			@addMenuItem("paste", "paste", text.ActionPaste)
+		</div>
+	</div>
+}
+
+templ trayTab(name, iconName, title string) {
+	<button type="button" id={ name + "Tab" } class="grid min-h-19 content-start gap-0.75 rounded-t-box bg-base-300 px-3.5 pt-2.5 pb-3 text-start text-muted aria-selected:bg-base-100 aria-selected:text-base-content" role="tab" aria-controls={ name + "Tray" } data-show={ name }>
+		<span class="flex items-center gap-1.5 font-bold">
+			@icon(iconName, "size-5.5")
+			{ title }
+		</span>
+		<span class="truncate text-sm" data-part="tabState"></span>
+		<progress class="progress h-1.25 text-primary-text" max="1" value="0" aria-label={ text.TrayProgress } data-part="tabProgress" hidden></progress>
+	</button>
+}
+
+templ tray(name, title string) {
+	<section id={ name + "Tray" } class="group/tray flex min-h-0 min-w-0 flex-col bg-base-100 max-wide:col-start-1 max-wide:row-start-2 max-wide:not-data-open:invisible wide:overflow-hidden wide:rounded-box wide:border wide:border-base-300" role="tabpanel" aria-labelledby={ name + "Title" } tabindex="-1" data-tray={ name }>
+		<header class="grid gap-2 border-b border-base-300 px-5 pt-4.5 pb-3.5 max-wide:hidden">
+			<h2 id={ name + "Title" } class="text-lg leading-tight font-bold">{ title }</h2>
+			<p class="flex justify-between gap-3 text-muted tabular-nums">
+				<span data-part="summary"></span>
+				<b data-part="speed"></b>
+			</p>
+			<progress class="progress invisible h-1.25 text-primary-text group-data-active/tray:visible" max="1" value="0" aria-label={ text.TrayProgress } data-part="progress"></progress>
+		</header>
+		<div class="flex items-center gap-1 border-b border-base-300 py-1 pr-3 pl-1" data-part="crumbs" hidden>
+			<button type="button" class="btn btn-square btn-ghost" title={ text.ActionFolderBack } aria-label={ text.ActionFolderBack } data-action="back" data-part="back">
+				@icon("back", "size-5.5")
+			</button>
+			<p class="grid min-w-0">
+				<b class="truncate" dir="ltr" data-part="folder"></b>
+				<span class="truncate text-sm text-muted" data-part="path"></span>
+			</p>
+		</div>
+		{ children... }
+	</section>
+}
+
+templ emptyTray(iconName, title string) {
+	<div class="m-4 grid flex-1 place-content-center justify-items-center gap-3.5 overflow-auto rounded-box border-2 border-dashed border-control p-5 text-center" data-part="empty">
+		@icon(iconName, "size-7.5 text-primary-text")
+		<h3 class="text-lg leading-tight font-bold">{ title }</h3>
+		{ children... }
+	</div>
+}
+
+// trayRows is the list of a tray. The elements around it are as high as the
+// rows that are not in the document.
+templ trayRows() {
+	<div class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" data-part="scroller" hidden>
+		<div data-part="before"></div>
+		<ul role="list" data-part="rows"></ul>
+		<div data-part="after"></div>
+	</div>
+}
+
+templ trayFooter(class string) {
+	<footer class={ class, "gap-2 border-t border-base-300 px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] wide:px-5 wide:py-3.5" }>
+		{ children... }
+	</footer>
+}
+
+templ addMenuButton(class string) {
+	<button type="button" class={ "btn btn-lg flex-1 px-3 text-base wide:hidden", class } popovertarget="addMenu">
+		@icon("plus", "size-5.5")
+		{ text.ActionAdd }
+	</button>
+}
+
+templ addButton(kind, iconName, label, class string) {
+	<button type="button" class={ class } data-add={ kind }>
+		@icon(iconName, "size-5.5")
+		{ label }
+	</button>
+}
+
+templ addMenuItem(kind, iconName, label string) {
+	<button type="button" class="flex min-h-12 items-center gap-3 rounded-field px-3 text-start font-medium hover:bg-base-200" data-add={ kind } popovertarget="addMenu" popovertargetaction="hide">
+		@icon(iconName, "size-5.5 text-primary-text")
+		{ label }
+	</button>
+}

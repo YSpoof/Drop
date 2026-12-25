@@ -1,0 +1,11 @@
+package web
+
+import "drop/internal/web/assets"
+
+// icon shows a symbol of media/icons.svg in the colour of the text around it.
+// size holds the classes for its width and height.
+templ icon(name, size string) {
+	<svg class={ "flex-none", size } aria-hidden="true">
+		<use href={ assets.Static.URL("media/icons.svg") + "#" + name }></use>
+	</svg>
+}

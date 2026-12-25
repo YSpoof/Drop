@@ -1,0 +1,89 @@
+// Package web is the web app: a templstack route tree with one page, and the
+// routes around it. New puts them together. Handler, which templstack
+// generates, serves only the page and the error page.
+package web
+
+import (
+	"github.com/yspoof/templstack/ui"
+
+	"drop/internal/text"
+	"drop/internal/web/assets"
+)
+
+// layout is the document around the page and the error page. A script appends the
+// code to data-share-link. There is no og:url, because some messengers open that
+// address instead of the shared one, and it could not hold the code.
+//
+//templstack:layout
+templ layout() {
+	{{ site := siteOf(ctx) }}
+	<!DOCTYPE html>
+	<html lang="pt-BR" data-share-link={ site.shareLink() }>
+		<head>
+			<meta charset="utf-8"/>
+			<script src={ assets.Static.URL("ui/answer.js") }></script>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="light dark"/>
+			<meta name="theme-color" content="#eff2f8" media="(prefers-color-scheme: light)"/>
+			<meta name="theme-color" content="#10141c" media="(prefers-color-scheme: dark)"/>
+			<title>{ text.AppName }</title>
+			<meta name="description" content={ text.WebDescription }/>
+			<meta property="og:title" content={ text.AppName }/>
+			<meta property="og:description" content={ text.WebDescription }/>
+			<meta property="og:type" content="website"/>
+			if site.origin != "" {
+				<meta property="og:image" content={ site.origin + assets.Static.URL("media/preview.webp") }/>
+				<meta name="twitter:card" content="summary_large_image"/>
+			}
+			if site.Manifest {
+				<link rel="manifest" href="/manifest.json"/>
+			}
+			<link rel="icon" href={ assets.Static.URL("media/favicon.svg") } type="image/svg+xml"/>
+			<link rel="stylesheet" href={ assets.Static.URL("media/font.css") }/>
+			@ui.Styles()
+			@ui.Scripts()
+			@ui.Script(site.entry())
+		</head>
+		<body>
+			{ children... }
+		</body>
+	</html>
+}
+
+// app is the page for /. It holds all screens, and all but one are hidden.
+//
+//templstack:page
+//templstack:server it is the only page, so nothing navigates to it in place
+templ app() {
+	<div class="mx-auto flex h-dvh max-w-370 flex-col wide:px-6 wide:pb-6">
+		<header class="flex min-h-14 items-center gap-2 py-1.5 pr-2 pl-4 wide:px-0">
+			<span class="flex items-center gap-1.5 text-xl font-bold tracking-tight">
+				@icon("drop", "h-7.5 w-6 text-primary-text")
+				{ text.AppName }
+			</span>
+		</header>
+		<main class="flex min-h-0 flex-1 flex-col">
+			<section id="home" class="flex-1"></section>
+			<section id="transfer" class="flex min-h-0 flex-1 flex-col" hidden>
+				@Trays()
+			</section>
+			@FileRow()
+		</main>
+	</div>
+}
+
+// problem answers an unknown address with status 404 and a page that failed
+// with 500. The link loads a new document, because the scripts of the layout
+// have already run here without the page.
+//
+//templstack:error
+templ problem(status int) {
+	@ui.Head() {
+		<title>{ text.WebProblem(status) + " · " + text.AppName }</title>
+	}
+	<main class="mx-auto grid min-h-dvh max-w-md content-center justify-items-center gap-4 p-5 text-center">
+		<h1 class="text-2xl font-bold">{ text.WebProblem(status) }</h1>
+		<p class="text-muted">{ text.WebProblemHint(status) }</p>
+		<a class="btn btn-primary" href="/" data-templstack-reload>{ text.WebHome }</a>
+	</main>
+}

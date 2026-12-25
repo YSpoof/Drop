@@ -1,0 +1,97 @@
+package web
+
+import "drop/internal/text"
+
+// FileRow holds the templates of the rows in a tray, which are a file, a folder
+// and a text, and of what a script puts into them. They stand outside of Trays,
+// where a new render of the page replaces them, so scripts look one up by its id
+// for each clone. They fill the elements that data-part names and every
+// data-subject with the name of the item.
+//
+// Names run from left to right, whatever they hold, so that a foreign name
+// cannot move its extension away from the end.
+//
+// A row has data-status (running, waiting, failed, offered, declined, finished),
+// data-speed while its speed is known, and data-expanded for a text that is
+// shown completely.
+templ FileRow() {
+	<template id="fileRow">
+		<li class="group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4">
+			<span class="text-primary-text" data-part="icon"></span>
+			<div class="grid min-w-0 flex-1 gap-0.75">
+				<span class="truncate font-semibold" dir="ltr" data-part="name"></span>
+				@rowState()
+			</div>
+			<div class="flex" data-part="actions"></div>
+		</li>
+	</template>
+	<template id="folderRow">
+		<li class="group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4 has-[[data-action=open]:hover]:bg-base-200">
+			@icon("folder", "size-5.5 text-primary-text")
+			<div class="grid min-w-0 flex-1 gap-0.75">
+				<div class="flex min-w-0 items-center gap-1">
+					// The whole row opens the folder.
+					<button type="button" class="cursor-pointer truncate text-start font-semibold after:absolute after:inset-0" dir="ltr" data-action="open" data-part="name"></button>
+					@icon("chevron", "size-4.5")
+				</div>
+				@rowState()
+			</div>
+			<div class="flex" data-part="actions"></div>
+		</li>
+	</template>
+	<template id="textRow">
+		<li class="group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4">
+			@icon("text", "size-5.5 text-primary-text")
+			<div class="grid min-w-0 flex-1 justify-items-start gap-0.75">
+				<p class="line-clamp-12 w-full font-medium wrap-anywhere whitespace-pre-wrap group-data-expanded:line-clamp-none" dir="auto" data-part="text"></p>
+				<button type="button" class="btn -ml-3 btn-ghost px-3 text-primary-text" aria-expanded="false" data-action="expand" data-part="expand" hidden>
+					<span class="group-data-expanded:hidden">{ text.ActionShowAll }</span>
+					<span class="not-group-data-expanded:hidden">{ text.ActionShowLess }</span>
+				</button>
+				<p class="text-sm text-muted group-data-[status=failed]:text-error-text">{ text.TextKind }<span data-part="word"></span></p>
+			</div>
+			<div class="flex group-data-expanded:self-start" data-part="actions"></div>
+		</li>
+	</template>
+	// A row gets only the icon of its file and the actions it has: each icon is
+	// a tree of its own for the browser, too slow for all of them in every row.
+	<template id="fileIcons">
+		@icon("file", "size-5.5")
+		@icon("image", "size-5.5")
+		@icon("video", "size-5.5")
+		@icon("audio", "size-5.5")
+		@icon("archive", "size-5.5")
+	</template>
+	<template id="rowActions">
+		@mainAction("download", "download", text.ActionDownload)
+		@mainAction("retry", "retry", text.ActionRetry)
+		@mainAction("save", "save", text.Save)
+		@mainAction("copy", "copy", text.ActionCopy)
+		@rowAction("saveAgain", "save", text.ActionSaveAgain, "btn-ghost")
+		@rowAction("cancel", "close", text.ActionCancel, "btn-ghost")
+		@rowAction("remove", "trash", text.ActionRemove, "btn-ghost")
+	</template>
+	// The direction keeps a control before the address from showing another host
+	// than the link opens.
+	<template id="textLink">
+		<a class="text-primary-text underline underline-offset-3" dir="ltr" target="_blank" rel="noopener noreferrer"></a>
+	</template>
+}
+
+// rowState is the progress and the line below a name. While a speed is known,
+// a narrow window has no room for the word of the state.
+templ rowState() {
+	<progress class="progress h-1.25 text-primary-text" max="1" value="0" data-part="progress" hidden></progress>
+	<p class="text-sm wrap-anywhere text-muted tabular-nums group-data-[status=failed]:text-error-text"><span data-part="detail"></span><span class="max-wide:group-data-speed:sr-only" data-part="word"></span></p>
+}
+
+templ mainAction(action, iconName, label string) {
+	@rowAction(action, iconName, label, "border-transparent bg-primary-soft text-primary-text")
+}
+
+templ rowAction(action, iconName, label, class string) {
+	<button type="button" class={ "btn relative z-1 btn-square", class } title={ label } data-action={ action }>
+		@icon(iconName, "size-5.5")
+		<span class="sr-only">{ label + ": " }<span data-subject></span></span>
+	</button>
+}

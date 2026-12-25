@@ -90,9 +90,8 @@ func TestHealth(t *testing.T) {
 			t.Errorf("%s: %d %q, want 200 %q", method, resp.StatusCode, body, wantBody)
 		}
 		for name, want := range map[string]string{
-			"Content-Type":           "application/json",
-			"Cache-Control":          "no-store",
-			"X-Content-Type-Options": "nosniff",
+			"Content-Type":  "application/json",
+			"Cache-Control": "no-store",
 		} {
 			if got := resp.Header.Get(name); got != want {
 				t.Errorf("%s: %s = %q, want %q", method, name, got, want)

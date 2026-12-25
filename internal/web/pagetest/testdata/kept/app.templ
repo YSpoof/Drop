@@ -1,0 +1,25 @@
+// Package kept is a route tree for the test of the trays: its page places them
+// as the app does, with a signal around them that a button changes.
+package kept
+
+import (
+	"strconv"
+
+	"github.com/yspoof/templstack/on"
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/web"
+)
+
+//templstack:page
+//templstack:server the app places them on a page of this kind too
+templ page() {
+	{{ renders := State(ctx, 0) }}
+	<button id="change" { on.Click(func() { renders.Set(renders.Get() + 1) })... }>Change</button>
+	if renders.Get() >= 0 {
+		<section id="around" data-renders={ strconv.Itoa(renders.Get()) } hidden?={ renders.Get()%2 == 1 }>
+			@web.Trays()
+			@web.FileRow()
+		</section>
+	}
+}

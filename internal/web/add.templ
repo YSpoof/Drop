@@ -1,0 +1,26 @@
+package web
+
+import (
+	. "github.com/yspoof/templstack/rx"
+
+	"drop/internal/text"
+)
+
+// AddTools is what ui/add.js needs in the page: the inputs that open the file
+// dialogs and the overlay of dragged files. It belongs to the scripts, as the
+// trays do, and has to stand outside every screen, which may be hidden.
+templ AddTools() {
+	<div id="addTools" { Keep()... }>
+		<input type="file" data-pick="files" multiple hidden/>
+		<input type="file" data-pick="folder" webkitdirectory hidden/>
+		// A popover, to lie above the open menu and sheets. It takes the pointer and
+		// its content does not, so the drag stays on one element that nothing removes.
+		<div class="fixed inset-0 m-0 size-full border-0 bg-primary/90 p-5 text-primary-content" data-part="overlay" popover="manual">
+			<div class="pointer-events-none grid h-full place-content-center justify-items-center gap-2 rounded-box border-3 border-dashed border-current p-5 text-center">
+				@icon("download", "size-14")
+				<p class="text-3xl font-bold">{ text.DropTitle }</p>
+				<p class="wrap-anywhere" dir="auto" data-part="destination"></p>
+			</div>
+		</div>
+	</div>
+}

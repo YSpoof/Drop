@@ -1,0 +1,28 @@
+// One example of every event of the feed.
+
+export const events = [
+  {type: "reset"},
+  {type: "browserInfo", storage: "disk", saveByTap: false, missing: []},
+  {type: "settings", autoDownload: false, name: ""},
+  {type: "sessionSaved", role: "host", code: "4821", ownItems: 3},
+  {type: "resetEnd"},
+  {type: "sessionStarted", role: "guest", code: "4821"},
+  {type: "server", state: "connected", version: "2", clientVersion: 2},
+  {type: "code", code: "4821"},
+  {type: "joinFailed", reason: "away"},
+  {type: "linkState", state: "connecting", reason: "away"},
+  {type: "linkState", state: "connected", deviceId: "d1", peerName: "Ana", lan: true, peer: "new"},
+  {type: "ownItem", id: "o1", addedId: "a1", kind: "file", name: "a.txt", size: 10},
+  {type: "ownState", id: "o1", addedId: "a1", state: "sending"},
+  {type: "progress", id: "o1", own: true, bytes: 5, size: 10},
+  {type: "ownItemRemoved", id: "o1", addedId: "a1"},
+  {type: "addedProblem", addedId: "a2", path: "b.txt", reason: "read"},
+  {type: "offerReceived", id: "r1", kind: "file", name: "c.txt", size: 10, held: 0},
+  {type: "receivedState", id: "r1", state: "done", savedAs: "c.txt"},
+  {type: "copyState", ids: ["r1"], state: "ready"},
+  {type: "offerRemoved", id: "r1"},
+  {type: "transfersEnded", received: 1, delivered: 0, failed: 0},
+  {type: "commandFailed", command: "join", reason: "state"},
+  {type: "sessionEnded", outcome: "lost"},
+  {type: "somethingNew"},
+];

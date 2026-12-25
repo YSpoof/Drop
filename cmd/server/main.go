@@ -1,5 +1,5 @@
-// Command server is the Drop server: signaling at /ws and a health check at
-// /health.
+// Command server is the Drop server: the web app at /, the client programs below
+// /downloads/, signaling at /ws and a health check at /health.
 package main
 
 import (
@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"drop/internal/build"
+	"drop/internal/downloads"
 	"drop/internal/signaling"
+	"drop/internal/web"
 )
 
 const (
@@ -64,10 +66,12 @@ func run(ctx context.Context, getenv func(string) string, listen func(port strin
 	})
 	signalingServer := signaling.NewServer(hub, cfg.signaling)
 	webServer := &http.Server{
-		Handler:           routes(signalingServer),
-		ReadHeaderTimeout: headerTimeout,
-		IdleTimeout:       idleTimeout,
-		ErrorLog:          logger,
+		Handler: site(routes(signalingServer), downloads.New(nil)),
+		// Otherwise net/http answers "OPTIONS *" itself, without the headers.
+		DisableGeneralOptionsHandler: true,
+		ReadHeaderTimeout:            headerTimeout,
+		IdleTimeout:                  idleTimeout,
+		ErrorLog:                     logger,
 	}
 
 	ctx, stop := context.WithCancel(ctx)
@@ -108,6 +112,23 @@ func listen(port string) (net.Listener, error) {
 	return ln, err
 }
 
+// site puts the web app and the client programs beside the routes of api, and
+// the security headers on every answer.
+func site(api http.Handler, clients *downloads.Handler) http.Handler {
+	cfg := web.Config{
+		Downloads:     clients.Available(),
+		Analytics:     build.Version != "dev",
+		ServiceWorker: true,
+		Manifest:      true,
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/ws", api)
+	mux.Handle("/health", api)
+	mux.Handle(downloads.Prefix, clients)
+	mux.Handle("/", web.New(cfg))
+	return web.Headers(cfg, mux)
+}
+
 func routes(signalingServer http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /ws", signalingServer)
@@ -128,6 +149,5 @@ func health(w http.ResponseWriter, _ *http.Request) {
 	header := w.Header()
 	header.Set("Content-Type", "application/json")
 	header.Set("Cache-Control", "no-store")
-	header.Set("X-Content-Type-Options", "nosniff")
 	w.Write(body)
 }

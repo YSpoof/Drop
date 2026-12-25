@@ -1,0 +1,223 @@
+{
+  "events": [
+    {"name": "reset", "json": {"type": "reset"}},
+    {
+      "name": "browserInfo with private storage",
+      "browserOnly": true,
+      "json": {"type": "browserInfo", "storage": "disk", "saveByTap": false, "missing": []}
+    },
+    {
+      "name": "browserInfo without private storage and WebRTC, on the iOS home screen",
+      "browserOnly": true,
+      "json": {
+        "type": "browserInfo", "storage": "memory", "fileLimit": 536870912, "saveByTap": true, "missing": ["webRtc"]
+      }
+    },
+    {
+      "name": "browserInfo of a page whose storage cannot start",
+      "browserOnly": true,
+      "json": {
+        "type": "browserInfo", "storage": "memory", "fileLimit": 536870912, "saveByTap": false, "missing": ["storage"]
+      }
+    },
+    {"name": "settings", "json": {"type": "settings", "autoDownload": false, "name": ""}},
+    {"name": "settings of the user", "json": {"type": "settings", "autoDownload": true, "name": "Ana"}},
+    {
+      "name": "sessionSaved",
+      "browserOnly": true,
+      "json": {"type": "sessionSaved", "role": "host", "code": "4821", "ownItems": 3}
+    },
+    {"name": "resetEnd", "json": {"type": "resetEnd"}},
+    {"name": "sessionStarted as host", "json": {"type": "sessionStarted", "role": "host"}},
+    {"name": "sessionStarted as guest", "json": {"type": "sessionStarted", "role": "guest", "code": "4821"}},
+    {
+      "name": "sessionStarted, repeated after a link was open",
+      "json": {"type": "sessionStarted", "role": "guest", "code": "4821", "linked": true}
+    },
+    {
+      "name": "server connected",
+      "json": {"type": "server", "state": "connected", "version": "server-1", "clientVersion": 7}
+    },
+    {"name": "server disconnected", "json": {"type": "server", "state": "disconnected"}},
+    {"name": "code", "json": {"type": "code", "code": "4821"}},
+    {"name": "joinFailed", "json": {"type": "joinFailed", "reason": "away"}},
+    {
+      "name": "joinFailed with a pause",
+      "json": {"type": "joinFailed", "reason": "rateLimited", "retryAfter": 60}
+    },
+    {"name": "linkState while the host is away", "json": {"type": "linkState", "state": "connecting", "reason": "away"}},
+    {
+      "name": "linkState connecting",
+      "json": {
+        "type": "linkState", "state": "connecting", "deviceId": "peer-device", "peerName": "Ana", "lan": true
+      }
+    },
+    {
+      "name": "linkState connected",
+      "json": {
+        "type": "linkState", "state": "connected", "deviceId": "peer-device", "peerName": "Ana", "lan": true,
+        "peer": "new"
+      }
+    },
+    {
+      "name": "linkState reconnecting",
+      "json": {
+        "type": "linkState", "state": "reconnecting", "deviceId": "peer-device", "peerName": "Ana", "lan": true
+      }
+    },
+    {
+      "name": "linkState reconnecting at the start of a continued session",
+      "json": {"type": "linkState", "state": "reconnecting", "deviceId": "peer-device"}
+    },
+    {
+      "name": "linkState waiting for the next guest",
+      "json": {
+        "type": "linkState", "state": "waiting", "deviceId": "peer-device", "peerName": "Ana", "lan": true,
+        "reason": "updateNeeded", "peerVersion": 3
+      }
+    },
+    {
+      "name": "linkState waiting after a guest left",
+      "json": {
+        "type": "linkState", "state": "waiting", "deviceId": "peer-device", "peerName": "Ana", "lan": true,
+        "reason": "left"
+      }
+    },
+    {"name": "sessionEnded", "json": {"type": "sessionEnded", "outcome": "ended"}},
+    {
+      "name": "sessionEnded by a refused join",
+      "json": {"type": "sessionEnded", "outcome": "joinFailed", "reason": "rateLimited", "retryAfter": 60}
+    },
+    {
+      "name": "sessionEnded by another version",
+      "json": {"type": "sessionEnded", "outcome": "updateNeeded", "peerVersion": 3}
+    },
+    {
+      "name": "ownItem of a file",
+      "json": {
+        "type": "ownItem", "id": "03030303030303030303030303030303", "addedId": "02020202020202020202020202020202",
+        "kind": "file", "name": "photos/a.jpg", "size": 10
+      }
+    },
+    {
+      "name": "ownItem of a text",
+      "json": {
+        "type": "ownItem", "id": "05050505050505050505050505050505", "addedId": "04040404040404040404040404040404",
+        "kind": "text", "text": "Hello"
+      }
+    },
+    {
+      "name": "ownState",
+      "json": {
+        "type": "ownState", "id": "03030303030303030303030303030303", "addedId": "02020202020202020202020202020202",
+        "state": "sending"
+      }
+    },
+    {
+      "name": "ownState failed",
+      "json": {
+        "type": "ownState", "id": "03030303030303030303030303030303", "addedId": "02020202020202020202020202020202",
+        "state": "failed", "reason": "space"
+      }
+    },
+    {
+      "name": "ownItemRemoved",
+      "json": {
+        "type": "ownItemRemoved", "id": "03030303030303030303030303030303",
+        "addedId": "02020202020202020202020202020202"
+      }
+    },
+    {
+      "name": "addedProblem",
+      "json": {
+        "type": "addedProblem", "addedId": "06060606060606060606060606060606", "path": "photos/b.jpg", "reason": "read"
+      }
+    },
+    {
+      "name": "offerReceived of a file",
+      "json": {
+        "type": "offerReceived", "id": "11111111111111111111111111111111", "kind": "file", "name": "videos/c.mp4",
+        "size": 1000, "held": 0
+      }
+    },
+    {
+      "name": "offerReceived of a text",
+      "json": {"type": "offerReceived", "id": "22222222222222222222222222222222", "kind": "text", "text": "Hi"}
+    },
+    {
+      "name": "offerReceived in the place of an earlier item",
+      "json": {
+        "type": "offerReceived", "id": "33333333333333333333333333333333", "kind": "file", "name": "videos/c.mp4",
+        "size": 1000, "held": 400, "replaces": "11111111111111111111111111111111"
+      }
+    },
+    {
+      "name": "receivedState",
+      "json": {"type": "receivedState", "id": "33333333333333333333333333333333", "state": "done"}
+    },
+    {
+      "name": "receivedState failed",
+      "json": {
+        "type": "receivedState", "id": "44444444444444444444444444444444", "state": "failed", "reason": "sessionEnded"
+      }
+    },
+    {"name": "offerRemoved", "json": {"type": "offerRemoved", "id": "55555555555555555555555555555555"}},
+    {
+      "name": "progress",
+      "json": {
+        "type": "progress", "id": "11111111111111111111111111111111", "own": false, "bytes": 400, "size": 1000
+      }
+    },
+    {
+      "name": "progress of an own file",
+      "json": {"type": "progress", "id": "03030303030303030303030303030303", "own": true, "bytes": 10, "size": 10}
+    },
+    {
+      "name": "transfersEnded after only stopped files",
+      "json": {"type": "transfersEnded", "received": 0, "delivered": 0, "failed": 0}
+    },
+    {"name": "transfersEnded", "json": {"type": "transfersEnded", "received": 1, "delivered": 0, "failed": 2}},
+    {"name": "commandFailed", "json": {"type": "commandFailed", "command": "join", "reason": "state"}},
+    {
+      "name": "commandFailed for a message without a type",
+      "json": {"type": "commandFailed", "command": "", "reason": "invalid"}
+    },
+    {
+      "name": "copyState ready",
+      "browserOnly": true,
+      "json": {"type": "copyState", "ids": ["33333333333333333333333333333333"], "state": "ready"}
+    },
+    {
+      "name": "copyState saved",
+      "browserOnly": true,
+      "json": {"type": "copyState", "ids": ["33333333333333333333333333333333"], "state": "saved", "name": "c.mp4"}
+    },
+    {
+      "name": "copyState saved before the page was loaded",
+      "browserOnly": true,
+      "json": {"type": "copyState", "ids": ["77777777777777777777777777777777"], "state": "saved"}
+    },
+    {
+      "name": "copyState gone",
+      "browserOnly": true,
+      "json": {"type": "copyState", "ids": ["33333333333333333333333333333333"], "state": "gone"}
+    }
+  ],
+  "commands": [
+    {"name": "host", "json": {"type": "host"}},
+    {"name": "join", "json": {"type": "join", "code": "4821"}},
+    {"name": "end", "json": {"type": "end"}},
+    {"name": "addText", "json": {"type": "addText", "text": "Hello"}},
+    {"name": "remove", "json": {"type": "remove", "ids": ["03030303030303030303030303030303"]}},
+    {
+      "name": "pull",
+      "json": {"type": "pull", "ids": ["11111111111111111111111111111111", "44444444444444444444444444444444"]}
+    },
+    {"name": "stop", "json": {"type": "stop", "ids": ["11111111111111111111111111111111"]}},
+    {"name": "dismiss", "json": {"type": "dismiss", "ids": ["22222222222222222222222222222222"]}},
+    {"name": "clear", "json": {"type": "clear"}},
+    {"name": "setAutoDownload", "json": {"type": "setAutoDownload", "on": true}},
+    {"name": "setName", "json": {"type": "setName", "name": "Ana"}},
+    {"name": "save", "browserOnly": true, "json": {"type": "save", "ids": ["33333333333333333333333333333333"]}}
+  ]
+}

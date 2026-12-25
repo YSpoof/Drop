@@ -1,0 +1,10 @@
+/* Open Sans with the Latin letters, https://fonts.google.com/specimen/Open+Sans,
+   licence in openSansLicense.txt. This rule is not in styles/app.css because
+   the address of the font holds the hash of this set, which only a stylesheet
+   of the set can name. */
+@font-face {
+  font-family: "Open Sans";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("openSans.woff2") format("woff2");
+}
