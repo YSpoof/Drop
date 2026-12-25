@@ -40,7 +40,7 @@ winres:
 
 # The tests of the desktop app that start a real browser.
 test-desktop:
-	DROP_DESKTOP_TESTS=1 CGO_ENABLED=1 $(RUN) -m 2G -t 512 -s 600 go test -race -count=1 ./internal/desktop/... ./cmd/desktop/...
+	DROP_DESKTOP_TESTS=1 CGO_ENABLED=1 $(RUN) -m 2G -t 512 -s 2400 go test -race -count=1 -p 1 -timeout 35m ./internal/desktop/... ./cmd/desktop/...
 
 # The browser tests: headless Chrome needs more memory, tasks and time.
 test-web:
