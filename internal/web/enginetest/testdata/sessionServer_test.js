@@ -4,13 +4,26 @@
 import {equal} from "../harness/assert.js";
 import {
   away, code, connected, connecting, disconnected, ended, guest, host, hostAgain, invalid, join, joinFailed,
-  leave, linkState, minute, other, peerHello, reconnecting, reconnectingGuest, second, serverDown, serverUp,
-  Tab, waiting,
+  leave, left, linkState, minute, other, peerHello, reconnecting, reconnectingGuest, second, serverDown, serverUp,
+  Tab, unhost, waiting,
 } from "./sessionDoubles.js";
 
 export const timeout = 60_000;
 
 const linkB = "00000000000000bb";
+const linkC = "00000000000000cc";
+
+// A host whose last peer has left while its hello on a new link is on the way.
+async function leftBeforeItsHello() {
+  const tab = new Tab();
+  await tab.linkedHost();
+  await tab.link.lose();
+  await tab.offered(linkB);
+  await tab.link.open(null);
+  await tab.server.receive(left);
+  tab.expect(reconnecting(guest), connecting(guest));
+  return tab;
+}
 
 export const tests = {
   async serverRestartDuringATransfer() {
@@ -225,6 +238,44 @@ export const tests = {
     await tab.offered(linkB);
     await tab.link.open({...peerHello("b"), deviceId: "other-device"});
     tab.expect(reconnecting(guest), connecting(other), connected(other));
+  },
+
+  // The last peer leaves before its hello on a new link has arrived, and another
+  // device joins while the host waits for that hello.
+  async anotherGuestAfterTheLastPeerLeft() {
+    const tab = await leftBeforeItsHello();
+    await tab.paired(other);
+    tab.expect(ended("ended"));
+    // The server ignores unhost during a pairing.
+    tab.expectSent(leave, unhost);
+    equal([tab.link.isClosed, tab.session.active, tab.clock.waiting], [true, false, 0]);
+  },
+
+  async lastPeerJoinsAgainAfterLeaving() {
+    const tab = await leftBeforeItsHello();
+    await tab.paired(guest);
+    equal(tab.link.isClosed, true);
+    await tab.offered(linkC);
+    await tab.link.open();
+    await tab.pass(minute);
+    tab.expect(connected(guest, "returned"));
+    tab.expectSent();
+    equal(tab.session.active, true);
+  },
+
+  // Only the peer of an open link can end the session.
+  async anotherGuestAfterANewOneLeft() {
+    const tab = new Tab();
+    await tab.hosting();
+    await tab.paired(guest);
+    await tab.offered(linkB);
+    await tab.link.open(null);
+    await tab.server.receive(left);
+    await tab.paired(other);
+    await tab.offered(linkC);
+    await tab.link.open();
+    tab.expect(connecting(guest), connecting(other), connected(other));
+    tab.expectSent();
   },
 
   async joinAfterGivingUp() {

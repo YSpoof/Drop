@@ -535,6 +535,13 @@ function run(config, kept, {write, holds}, onOver) {
         else tell({type: "leave"});
         return;
       }
+      if (link?.hasLeft && link.peer.deviceId === lastPeer && !isLastPeer) {
+        // The last peer has ended the session, and only its hello was awaited.
+        // The server ignores unhost until a leave ends the new pairing.
+        pair = peer;
+        finish("ended");
+        return;
+      }
       // A link to the same device can still open.
       if (link?.peer.deviceId !== peer.deviceId || link.hasLeft) {
         dropLink();
