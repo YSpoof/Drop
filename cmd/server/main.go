@@ -119,11 +119,11 @@ func listen(port string) (net.Listener, error) {
 func site(api http.Handler, clients *downloads.Handler) http.Handler {
 	cfg := web.Config{
 		Downloads:     clients.Available(),
-		Analytics:     build.Version != "dev",
 		ServiceWorker: true,
 		Manifest:      true,
 	}
-	if cfg.Analytics {
+	// Only deployed builds count visits.
+	if build.Version != "dev" {
 		cfg.AnalyticsID = analyticsID
 	}
 	mux := http.NewServeMux()
