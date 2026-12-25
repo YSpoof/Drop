@@ -24,5 +24,24 @@
       "sdpMLineIndex": 0,
       "usernameFragment": "4ZcD"
     }
+  },
+  "candidateNullFragment": {
+    "type": "candidate",
+    "link": "00000000000000aa",
+    "candidate": {
+      "candidate": "candidate:3258027899 1 udp 2130706431 192.0.2.7 46154 typ host",
+      "sdpMid": "0",
+      "sdpMLineIndex": 0,
+      "usernameFragment": null
+    }
+  },
+  "candidateWithoutFragment": {
+    "type": "candidate",
+    "link": "00000000000000aa",
+    "candidate": {
+      "candidate": "candidate:3258027899 1 udp 2130706431 192.0.2.7 46154 typ host",
+      "sdpMid": "0",
+      "sdpMLineIndex": 0
+    }
   }
 }

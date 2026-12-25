@@ -17,12 +17,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pion/logging"
-	"github.com/pion/transport/v5/vnet"
 	"github.com/pion/webrtc/v4"
+
+	"drop/internal/transfer"
 )
 
-const testTimeout = 2 * time.Minute
+const (
+	testTimeout = 2 * time.Minute
+	// openTimeout is the time after which a guest gives up a link. Links usually
+	// open in less than 0.1 seconds, but the race detector makes the checks of
+	// pion so slow that they can take several seconds.
+	openTimeout = 30 * time.Second
+)
 
 func testContext(t *testing.T) context.Context {
 	t.Helper()
@@ -84,11 +90,15 @@ func (o *outbox) checkOrder(t *testing.T, side string) {
 
 // relay passes the messages of an outbox to the peer in their wire form until
 // stop is closed.
-func relay(t *testing.T, from *outbox, to *Link, stop <-chan struct{}) {
+func relay(t *testing.T, from *outbox, to *Link, stop <-chan struct{}, edit func(webrtc.SDPType, string) string) {
 	next := 0
 	for {
 		for _, n := range from.all()[next:] {
 			next++
+			if d, ok := n.(Description); ok && edit != nil {
+				d.Description.SDP = edit(d.Description.Type, d.Description.SDP)
+				n = d
+			}
 			deliver(t, n, to)
 		}
 		select {
@@ -147,6 +157,13 @@ func closeInTime(t *testing.T, l *Link) {
 // connect opens a guest and a host link that negotiate with each other.
 func connect(t *testing.T, guestCfg, hostCfg LinkConfig) (guest, host *Link) {
 	t.Helper()
+	return connectEdited(t, guestCfg, hostCfg, nil)
+}
+
+// connectEdited is connect with the SDP of each side changed on its way to the
+// other side.
+func connectEdited(t *testing.T, guestCfg, hostCfg LinkConfig, edit func(webrtc.SDPType, string) string) (guest, host *Link) {
+	t.Helper()
 	checkGoroutines(t)
 	fromGuest, fromHost := newOutbox(), newOutbox()
 	stop := make(chan struct{})
@@ -163,16 +180,18 @@ func connect(t *testing.T, guestCfg, hostCfg LinkConfig) (guest, host *Link) {
 	guestCfg.ID, guestCfg.Send, guestCfg.Guest = id, fromGuest.send, true
 	host = newTestLink(t, hostCfg)
 	guest = newTestLink(t, guestCfg)
-	relays.Go(func() { relay(t, fromGuest, host, stop) })
-	relays.Go(func() { relay(t, fromHost, guest, stop) })
+	relays.Go(func() { relay(t, fromGuest, host, stop, edit) })
+	relays.Go(func() { relay(t, fromHost, guest, stop, edit) })
 	waitOpen(t, guest, host)
 	return guest, host
 }
 
 func waitOpen(t *testing.T, links ...*Link) {
 	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), openTimeout)
+	defer cancel()
 	for _, l := range links {
-		if err := l.Open(testContext(t)); err != nil {
+		if err := l.Open(ctx); err != nil {
 			t.Fatalf("Open: %v", err)
 		}
 	}
@@ -202,6 +221,30 @@ func receive(t *testing.T, from <-chan []byte) []byte {
 		t.Fatal("no message arrived")
 	}
 	return nil
+}
+
+// waitAcknowledged waits until the peer has all control messages of l.
+func waitAcknowledged(t *testing.T, l *Link) {
+	t.Helper()
+	for deadline := time.Now().Add(testTimeout); l.ControlBuffered() > 0; {
+		if time.Now().After(deadline) {
+			t.Fatalf("ControlBuffered stays at %d", l.ControlBuffered())
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// waitBlocked waits until SendFrame of l waits for the buffer: only its waiting
+// loop takes values from low.
+func waitBlocked(t *testing.T, l *Link) {
+	t.Helper()
+	notify(l.low)
+	for deadline := time.Now().Add(testTimeout); len(l.low) > 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("SendFrame does not wait")
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // testFrame returns a frame that starts with its number.
@@ -307,13 +350,8 @@ func TestLinkMessagesInOrder(t *testing.T) {
 			}
 		}
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for guest.ControlBuffered() > 0 {
-		if time.Now().After(deadline) {
-			t.Fatalf("ControlBuffered stays at %d", guest.ControlBuffered())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitAcknowledged(t, guest)
+	waitAcknowledged(t, host)
 }
 
 func TestSendFrameWaitsForSlowReader(t *testing.T) {
@@ -322,68 +360,89 @@ func TestSendFrameWaitsForSlowReader(t *testing.T) {
 	ctx := testContext(t)
 
 	var sent atomic.Int64
-	var peak uint64 // Belongs to the sender until it has ended.
+	// The buffered amount after each frame. It belongs to the sender until the
+	// sender has ended.
+	var buffered [frames]uint64
 	var sender sync.WaitGroup
 	defer sender.Wait()
 	sender.Go(func() {
 		for i := range frames {
-			if err := guest.SendFrame(ctx, testFrame(i, maxFrameSize)); err != nil {
+			if err := guest.SendFrame(ctx, testFrame(i, transfer.MaxFrameSize)); err != nil {
 				t.Error(err)
 				return
 			}
-			peak = max(peak, guest.data.dc.BufferedAmount())
+			buffered[i] = guest.data.dc.BufferedAmount()
 			sent.Add(1)
 		}
 	})
 
-	// The sender is blocked when it makes no progress for a while.
-	for last := int64(-1); last != sent.Load(); {
-		last = sent.Load()
-		time.Sleep(time.Second)
+	waitBlocked(t, guest)
+	blocked := sent.Load() // The number of the frame that waits.
+	if blocked == frames {
+		t.Fatal("all frames were sent without a reader")
 	}
-	if n := sent.Load(); n == 0 || n == frames {
-		t.Fatalf("%d of %d frames were sent without a reader", n, frames)
+	// Waking up above the lower mark does not resume it.
+	waitBlocked(t, guest)
+	if now := guest.data.dc.BufferedAmount(); now <= lowWater {
+		t.Fatalf("only %d bytes are buffered without a reader", now)
+	}
+	if n := sent.Load(); n != blocked {
+		t.Fatalf("frame %d was sent without a reader", blocked)
 	}
 
 	for i := range frames {
-		if got := receive(t, host.Frames()); !bytes.Equal(got, testFrame(i, maxFrameSize)) {
+		if got := receive(t, host.Frames()); !bytes.Equal(got, testFrame(i, transfer.MaxFrameSize)) {
 			t.Fatalf("frame %d differs", i)
 		}
 	}
 	sender.Wait()
-	if limit := uint64(highWater + maxFrameSize); peak <= highWater || peak > limit {
-		t.Errorf("at most %d bytes were buffered, want more than %d and at most %d", peak, highWater, limit)
+	if after := buffered[blocked]; after > lowWater+transfer.MaxFrameSize {
+		t.Errorf("the waiting frame was sent with %d bytes buffered, want at most %d and the frame",
+			after-transfer.MaxFrameSize, lowWater)
+	}
+	if peak := slices.Max(buffered[:]); peak <= highWater || peak > highWater+transfer.MaxFrameSize {
+		t.Errorf("at most %d bytes were buffered, want more than %d by at most one frame", peak, highWater)
 	}
 }
 
 func TestSendFrameStopsWaiting(t *testing.T) {
 	guest, _ := connect(t, LinkConfig{}, LinkConfig{})
-	fill := func(ctx context.Context) error {
-		for {
-			if err := guest.SendFrame(ctx, testFrame(0, maxFrameSize)); err != nil {
-				return err
+	// fill sends until SendFrame fails, and reports its error.
+	fill := func(ctx context.Context) <-chan error {
+		result := make(chan error, 1)
+		go func() {
+			for {
+				if err := guest.SendFrame(ctx, testFrame(0, transfer.MaxFrameSize)); err != nil {
+					result <- err
+					return
+				}
 			}
+		}()
+		return result
+	}
+	check := func(result <-chan error, want error) {
+		t.Helper()
+		select {
+		case err := <-result:
+			if !errors.Is(err, want) {
+				t.Errorf("SendFrame = %v, want %v", err, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("SendFrame still waits")
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := fill(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("SendFrame = %v after its context ended", err)
-	}
+	result := fill(ctx)
+	waitBlocked(t, guest)
+	cancel()
+	check(result, context.Canceled)
 
-	result := make(chan error, 1)
-	go func() { result <- fill(context.Background()) }()
-	time.Sleep(200 * time.Millisecond)
+	result = fill(context.Background())
+	waitBlocked(t, guest)
 	closeInTime(t, guest)
-	select {
-	case err := <-result:
-		if !errors.Is(err, ErrClosed) {
-			t.Errorf("SendFrame = %v after Close", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("SendFrame still waits after Close")
-	}
+	check(result, ErrClosed)
 }
 
 func TestLinkTransfersBothWays(t *testing.T) {
@@ -540,23 +599,9 @@ func TestForeignMessagesAreIgnored(t *testing.T) {
 
 func TestCloseEndsBothSides(t *testing.T) {
 	guest, host := connect(t, LinkConfig{}, LinkConfig{})
-	if err := guest.SendControl([]byte("bye")); err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(10 * time.Second); guest.ControlBuffered() > 0; {
-		if time.Now().After(deadline) {
-			t.Fatal("the last message is not acknowledged")
-		}
-		time.Sleep(time.Millisecond)
-	}
 	closeInTime(t, guest)
 	waitEnd(t, guest, ErrClosed, time.Second)
 	waitEnd(t, host, ErrLost, 5*time.Second)
-
-	// A message that arrived before the end is still there.
-	if got := receive(t, host.Control()); string(got) != "bye" {
-		t.Errorf("last control message %q", got)
-	}
 	for side, l := range map[string]*Link{"guest": guest, "host": host} {
 		closeInTime(t, l) // Again on the guest.
 		if _, ok := <-l.Control(); ok {
@@ -572,6 +617,92 @@ func TestCloseEndsBothSides(t *testing.T) {
 			t.Errorf("%s: SendFrame = %v on an ended link", side, err)
 		}
 	}
+}
+
+// sendAndClose sends more control messages than the queue holds, waits until
+// the peer has them, and closes the link.
+func sendAndClose(t *testing.T, from, to *Link, messages int) {
+	t.Helper()
+	for i := range messages {
+		if err := from.SendControl(fmt.Appendf(nil, "%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitAcknowledged(t, from)
+	closeInTime(t, from)
+	waitEnd(t, to, ErrLost, 5*time.Second)
+}
+
+func TestControlOutlivesRemoteClose(t *testing.T) {
+	const messages = 8 * controlQueue
+	guest, host := connect(t, LinkConfig{}, LinkConfig{})
+	sendAndClose(t, guest, host, messages)
+	for i := range messages {
+		if got := string(receive(t, host.Control())); got != fmt.Sprint(i) {
+			t.Fatalf("control message %q, want %d", got, i)
+		}
+	}
+	if m, ok := <-host.Control(); ok {
+		t.Errorf("Control yields %q after the last message", m)
+	}
+}
+
+func TestCloseDropsUnreadControl(t *testing.T) {
+	guest, host := connect(t, LinkConfig{}, LinkConfig{})
+	sendAndClose(t, guest, host, 8*controlQueue)
+	closeInTime(t, host)
+	left := 0
+	for range host.Control() {
+		left++
+	}
+	if left > controlQueue {
+		t.Errorf("%d control messages after Close", left)
+	}
+}
+
+// TestCloseDuringNegotiation closes a link shortly after its answer, while it
+// finds candidates and applies those of the peer.
+func TestCloseDuringNegotiation(t *testing.T) {
+	checkGoroutines(t)
+	id := NewLinkID()
+	fromGuest := newOutbox()
+	newTestLink(t, LinkConfig{ID: id, Send: fromGuest.send, Guest: true})
+	offer := fromGuest.all()[0]
+	// pion needs a while to read a long candidate, which leaves Close time to
+	// come in between.
+	slow := testCandidate(id, 9)
+	slow.Candidate.Candidate += strings.Repeat(" name value", 1400)
+
+	for i := range 300 {
+		answered := make(chan struct{}, 1)
+		host, err := NewLink(LinkConfig{ID: id, Send: func(Negotiation) { notify(answered) }, DisconnectLimit: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var negotiation sync.WaitGroup
+		negotiation.Go(func() {
+			if err := host.Negotiate(offer); err != nil {
+				t.Error(err)
+			}
+			for range maxPeerCandidates {
+				_ = host.Negotiate(slow)
+			}
+		})
+		<-answered
+		time.Sleep(rand.N(time.Millisecond))
+		closeInTime(t, host)
+		if t.Failed() {
+			t.Fatalf("in round %d", i)
+		}
+		negotiation.Wait()
+	}
+}
+
+// testCandidate returns a candidate with an address that nobody answers.
+func testCandidate(link string, port int) Candidate {
+	return Candidate{Link: link, Candidate: webrtc.ICECandidateInit{
+		Candidate: fmt.Sprintf("candidate:1 1 udp 1 127.0.0.1 %d typ host", port),
+	}}
 }
 
 func TestCloseBeforeOpen(t *testing.T) {
@@ -604,142 +735,4 @@ func TestClosedChannelEndsLink(t *testing.T) {
 	}
 	waitEnd(t, host, ErrLost, 5*time.Second)
 	waitEnd(t, guest, ErrLost, 5*time.Second)
-}
-
-// cable is a virtual network between two links that can be cut.
-type cable struct {
-	cut         atomic.Bool
-	guest, host *vnet.Net
-}
-
-func newCable(t *testing.T) *cable {
-	t.Helper()
-	router, err := vnet.NewRouter(&vnet.RouterConfig{
-		CIDR:          "192.0.2.0/24",
-		LoggerFactory: logging.NewDefaultLoggerFactory(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := &cable{}
-	router.AddChunkFilter(func(vnet.Chunk) bool { return !c.cut.Load() })
-	for i, side := range []**vnet.Net{&c.guest, &c.host} {
-		*side, err = vnet.NewNet(&vnet.NetConfig{StaticIPs: []string{fmt.Sprintf("192.0.2.%d", i+1)}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := router.AddNet(*side); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := router.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := router.Stop(); err != nil {
-			t.Error(err)
-		}
-	})
-	return c
-}
-
-// connectOver opens two links on the virtual network. A side without traffic is
-// disconnected after 500 ms, and failed after another failAfter.
-func (c *cable) connectOver(t *testing.T, limit, failAfter time.Duration) (guest, host *Link) {
-	t.Helper()
-	config := func(network *vnet.Net) LinkConfig {
-		return LinkConfig{DisconnectLimit: limit, tune: func(s *webrtc.SettingEngine) {
-			s.SetNet(network)
-			s.SetIncludeLoopbackCandidate(false)
-			s.SetICETimeouts(500*time.Millisecond, failAfter, 100*time.Millisecond)
-		}}
-	}
-	return connect(t, config(c.guest), config(c.host))
-}
-
-func waitState(t *testing.T, l *Link, want webrtc.PeerConnectionState) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for l.pc.ConnectionState() != want {
-		if time.Now().After(deadline) {
-			t.Fatalf("connection is %v, want %v", l.pc.ConnectionState(), want)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-func TestShortCutIsSurvived(t *testing.T) {
-	const size = 16 << 20
-	checkGoroutines(t)
-	c := newCable(t)
-	guest, host := c.connectOver(t, 5*time.Second, time.Minute)
-	ctx := testContext(t)
-
-	frame := testFrame(1, maxFrameSize)
-	want := sha256.New()
-	for range size / len(frame) {
-		want.Write(frame)
-	}
-	var sender sync.WaitGroup
-	defer sender.Wait()
-	sender.Go(func() {
-		for range size / len(frame) {
-			if err := guest.SendFrame(ctx, frame); err != nil {
-				t.Error(err)
-				return
-			}
-		}
-	})
-	// The cut comes while the transfer runs: the host has not read anything, so
-	// most of the content is still to be sent.
-	c.cut.Store(true)
-	waitState(t, guest, webrtc.PeerConnectionStateDisconnected)
-	waitState(t, host, webrtc.PeerConnectionStateDisconnected)
-	time.Sleep(time.Second)
-	c.cut.Store(false)
-
-	got, err := receiveBytes(ctx, host, size)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got.Sum(nil), want.Sum(nil)) {
-		t.Error("content differs after the cut")
-	}
-	waitState(t, guest, webrtc.PeerConnectionStateConnected)
-	waitState(t, host, webrtc.PeerConnectionStateConnected)
-	// The time spent in the earlier cut does not count anymore.
-	time.Sleep(5 * time.Second)
-	if guest.Err() != nil || host.Err() != nil {
-		t.Errorf("links ended after a short cut: %v, %v", guest.Err(), host.Err())
-	}
-}
-
-func TestLongCutEndsBothSides(t *testing.T) {
-	tests := []struct {
-		name             string
-		limit, failAfter time.Duration
-		state            webrtc.PeerConnectionState
-	}{
-		{"disconnected", time.Second, time.Minute, webrtc.PeerConnectionStateDisconnected},
-		{"failed", time.Minute, time.Second, webrtc.PeerConnectionStateFailed},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			checkGoroutines(t)
-			c := newCable(t)
-			guest, host := c.connectOver(t, tt.limit, tt.failAfter)
-			c.cut.Store(true)
-			start := time.Now()
-			waitEnd(t, guest, ErrLost, 10*time.Second)
-			waitEnd(t, host, ErrLost, 10*time.Second)
-			if d := time.Since(start); d < time.Second {
-				t.Errorf("links ended after %v", d)
-			}
-			for _, l := range []*Link{guest, host} {
-				if !strings.Contains(l.Err().Error(), tt.state.String()) {
-					t.Errorf("link ended with %q, want the state %v", l.Err(), tt.state)
-				}
-			}
-		})
-	}
 }

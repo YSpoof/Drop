@@ -22,26 +22,29 @@ const (
 )
 
 const (
-	// maxFrameSize is the largest message this side sends and accepts.
-	maxFrameSize = 256 << 10
-	// unknownFrameSize is used while the limit of the peer is not known.
-	unknownFrameSize = 64 << 10
-
 	// SendFrame waits while more than highWater bytes are buffered, until
 	// lowWater bytes are left.
 	highWater = 4 << 20
 	lowWater  = 1 << 20
 
 	// controlQueue is the number of received control messages that wait for
-	// the reader. They stay readable after the link has ended.
+	// the reader before the peer is slowed down.
 	controlQueue = 64
+
+	// maxPeerCandidates and maxUnexpectedChannels bound what a peer can make
+	// this side store. Candidates over the limit are ignored. More unexpected
+	// channels end the link, because a correct guest opens exactly two channels
+	// and a correct host none.
+	maxPeerCandidates     = 100
+	maxUnexpectedChannels = 8
 )
 
 // Reasons why a link ended, as returned by Link.Err.
 var (
 	// ErrClosed means that Close was called on this side.
 	ErrClosed = errors.New("rtc: link closed")
-	// ErrLost means that the connection failed or that the peer closed it.
+	// ErrLost means that the connection failed, that the peer closed it, or
+	// that the peer broke a limit.
 	ErrLost = errors.New("rtc: link lost")
 )
 
@@ -64,9 +67,11 @@ type LinkConfig struct {
 	// Send hands out a message for the peer. Calls come one at a time and in
 	// the order in which the peer must receive the messages, the first ones
 	// from within NewLink or Negotiate. Send must not call methods of the link
-	// and must not block for long, because Close waits for it.
+	// and must not block for long, because Close may wait for it.
 	Send func(Negotiation)
 
+	// onPanic is what guard needs, or nil.
+	onPanic func(value any)
 	// tune changes the settings of pion in tests.
 	tune func(*webrtc.SettingEngine)
 }
@@ -74,14 +79,22 @@ type LinkConfig struct {
 // Link is one WebRTC connection to the peer. It implements transfer.Link, whose
 // methods for sending work after Open has returned without an error.
 //
-// Ownership: mu guards the negotiation. The goroutine of watch owns the
-// disconnect timer and closes the connection. One goroutine for each channel
-// reads its messages and is the only one that closes the Go channel they go to.
+// Ownership: peerMu guards what the peer sent for the negotiation, and sendMu
+// what this side sends. pion calls run under peerMu, and Close waits for the
+// callbacks of pion, so no callback may take peerMu and no pion call may run
+// under sendMu. The goroutine of watch owns the disconnect timer and closes the
+// connection. One goroutine for each channel reads its messages and is the only
+// one that closes the Go channel they go to.
 type Link struct {
 	id    string
 	guest bool
 	send  func(Negotiation)
-	pc    *webrtc.PeerConnection
+	// onPanic ends the link and reports the panic. It is nil when the owner of
+	// the link wants no report.
+	onPanic func(value any)
+	pc      *webrtc.PeerConnection
+	// stopNet ends the lookups of names, for which closing pc would wait.
+	stopNet context.CancelFunc
 
 	ctrl channel
 	data channel
@@ -90,18 +103,24 @@ type Link struct {
 	// stateChanged receives a value after each change of the connection state.
 	stateChanged chan struct{}
 
-	mu              sync.Mutex
+	peerMu             sync.Mutex
+	remoteSet          bool
+	peerCandidates     []Candidate // Received before the remote description.
+	peerCandidateCount int
+
+	sendMu          sync.Mutex // Also held during each call of send.
 	localSent       bool
 	localCandidates []Candidate // Found before the local description was sent.
-	remoteSet       bool
-	peerCandidates  []Candidate // Received before the remote description.
 
-	endOnce  sync.Once
-	err      error         // Written once before done is closed.
-	done     chan struct{} // The link has ended.
-	closeErr error         // Written once before released is closed.
-	released chan struct{} // The connection and all goroutines are gone.
-	readers  sync.WaitGroup
+	unexpectedChannels int // Used only by onDataChannel.
+
+	closeOnce sync.Once
+	closing   chan struct{} // Close was called.
+	endOnce   sync.Once
+	err       error         // Written once before done is closed.
+	done      chan struct{} // The link has ended.
+	released  chan struct{} // The connection and all goroutines are gone.
+	readers   sync.WaitGroup
 }
 
 // channel is one data channel of a link. dc and raw do not change after opened
@@ -118,9 +137,16 @@ type channel struct {
 // before it returns. The host waits for the offer in Negotiate. The caller must
 // call Close, also when the link ends by itself or does not open.
 func NewLink(cfg LinkConfig) (*Link, error) {
+	netCtx, stopNet := context.WithCancel(context.Background())
+	network, err := newLinkNet(netCtx)
+	if err != nil {
+		stopNet()
+		return nil, fmt.Errorf("rtc: read network interfaces: %w", err)
+	}
 	var settings webrtc.SettingEngine
+	settings.SetNet(network)
 	settings.SetIncludeLoopbackCandidate(true)
-	settings.SetSCTPMaxMessageSize(maxFrameSize)
+	settings.SetSCTPMaxMessageSize(transfer.MaxFrameSize)
 	// With detached channels the link reads messages itself. It then also gets
 	// those that arrived right before the peer closed the connection.
 	settings.DetachDataChannels()
@@ -135,6 +161,7 @@ func NewLink(cfg LinkConfig) (*Link, error) {
 	pc, err := webrtc.NewAPI(webrtc.WithSettingEngine(settings)).
 		NewPeerConnection(webrtc.Configuration{ICEServers: servers})
 	if err != nil {
+		stopNet()
 		return nil, fmt.Errorf("rtc: create connection: %w", err)
 	}
 
@@ -143,26 +170,45 @@ func NewLink(cfg LinkConfig) (*Link, error) {
 		guest:        cfg.Guest,
 		send:         cfg.Send,
 		pc:           pc,
+		stopNet:      stopNet,
 		ctrl:         channel{label: controlLabel, opened: make(chan struct{}), incoming: make(chan []byte, controlQueue)},
 		data:         channel{label: dataLabel, opened: make(chan struct{}), incoming: make(chan []byte)},
 		low:          make(chan struct{}, 1),
 		stateChanged: make(chan struct{}, 1),
+		closing:      make(chan struct{}),
 		done:         make(chan struct{}),
 		released:     make(chan struct{}),
 	}
+	if cfg.onPanic != nil {
+		l.onPanic = func(value any) {
+			l.end(fmt.Errorf("%w: panic: %v", ErrLost, value))
+			cfg.onPanic(value)
+		}
+	}
 	pc.OnICECandidate(l.onLocalCandidate)
 	pc.OnDataChannel(l.onDataChannel)
-	pc.OnConnectionStateChange(func(webrtc.PeerConnectionState) { notify(l.stateChanged) })
-	l.readers.Go(func() { l.read(&l.ctrl) })
-	l.readers.Go(func() { l.read(&l.data) })
+	pc.OnConnectionStateChange(func(webrtc.PeerConnectionState) {
+		defer guard(l.onPanic)
+		notify(l.stateChanged)
+	})
+	// Control messages that have arrived outlive the end of the link, so that
+	// the reader finds a bye behind them. Frames do not: a transfer resumes.
+	l.readers.Go(func() { l.read(&l.ctrl, l.closing) })
+	l.readers.Go(func() { l.read(&l.data, l.done) })
 	go l.watch(cfg.DisconnectLimit)
 
+	handedOver := false
+	defer func() {
+		if !handedOver { // after an error or a panic
+			l.Close()
+		}
+	}()
 	if cfg.Guest {
 		if err := l.offer(); err != nil {
-			l.Close()
 			return nil, fmt.Errorf("rtc: create offer: %w", err)
 		}
 	}
+	handedOver = true
 	return l, nil
 }
 
@@ -182,19 +228,23 @@ func (l *Link) Open(ctx context.Context) error {
 }
 
 // Negotiate takes a message from the peer. It ignores messages of other links,
-// a second description, and a candidate that cannot be used. After an error the
-// link cannot open anymore.
+// a second description, a candidate that cannot be used, and candidates over the
+// limit. After an error the link cannot open anymore.
 func (l *Link) Negotiate(n Negotiation) error {
 	if n.LinkID() != l.id {
 		return nil
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.peerMu.Lock()
+	defer l.peerMu.Unlock()
 
 	switch n := n.(type) {
 	case Description:
 		return l.applyDescription(n.Description)
 	case Candidate:
+		if l.peerCandidateCount == maxPeerCandidates {
+			return nil
+		}
+		l.peerCandidateCount++
 		if l.remoteSet {
 			_ = l.pc.AddICECandidate(n.Candidate)
 		} else {
@@ -220,10 +270,7 @@ func (l *Link) SendControl(message []byte) error {
 	if err := l.usable(&l.ctrl); err != nil {
 		return err
 	}
-	if _, err := l.ctrl.raw.WriteDataChannel(message, true); err != nil {
-		return fmt.Errorf("rtc: send control message: %w", err)
-	}
-	return nil
+	return l.write(&l.ctrl, message, true)
 }
 
 // ControlBuffered returns the bytes of control messages that the peer has not
@@ -255,23 +302,27 @@ func (l *Link) SendFrame(ctx context.Context, frame []byte) error {
 			}
 		}
 	}
-	if _, err := l.data.raw.WriteDataChannel(frame, false); err != nil {
-		return fmt.Errorf("rtc: send frame: %w", err)
+	return l.write(&l.data, frame, false)
+}
+
+// write sends one message. A failure ends the link, because a reliable channel
+// with a missing message is of no use.
+func (l *Link) write(c *channel, message []byte, isText bool) error {
+	if _, err := c.raw.WriteDataChannel(message, isText); err != nil {
+		l.end(fmt.Errorf("%w: write to channel %s: %w", ErrLost, c.label, err))
+		return l.err
 	}
 	return nil
 }
 
-// FrameSize returns the largest frame that both sides accept.
+// FrameSize returns the largest frame that the peer accepts.
 func (l *Link) FrameSize() int {
-	peerLimit := l.pc.SCTP().GetCapabilities().MaxMessageSize
-	if peerLimit == 0 {
-		return unknownFrameSize
-	}
-	return int(min(peerLimit, maxFrameSize))
+	return transfer.FrameSize(l.pc.SCTP().GetCapabilities().MaxMessageSize)
 }
 
-// Control yields the incoming control messages. Those that arrived before the
-// link ended can still be read afterwards.
+// Control yields the incoming control messages. When the link ends by itself,
+// the messages that arrived before can still be read, and the channel is closed
+// after the last one. Close drops them.
 func (l *Link) Control() <-chan []byte { return l.ctrl.incoming }
 
 // Frames yields the incoming frames. While nobody takes them, the peer is
@@ -282,11 +333,12 @@ func (l *Link) Frames() <-chan []byte { return l.data.incoming }
 func (l *Link) Done() <-chan struct{} { return l.done }
 
 // Close ends the link and waits until the connection and its goroutines are
-// gone. It is safe to call more than once.
+// gone. It is safe to call more than once, and always returns nil.
 func (l *Link) Close() error {
+	l.closeOnce.Do(func() { close(l.closing) })
 	l.end(ErrClosed)
 	<-l.released
-	return l.closeErr
+	return nil
 }
 
 // end records why the link ended. Only the first call counts.
@@ -310,9 +362,22 @@ func (l *Link) usable(c *channel) error {
 	}
 }
 
-// watch ends the link when the connection is lost, and closes the connection
-// after the link has ended for any reason.
+// watch closes the connection after the link has ended for any reason.
 func (l *Link) watch(disconnectLimit time.Duration) {
+	defer close(l.released)
+	defer guard(l.onPanic)
+	l.watchState(disconnectLimit)
+	l.stopNet()
+	// pion releases everything also when it fails. The error only says that a
+	// step came too late, such as the reset of a channel after the connection.
+	_ = l.pc.GracefulClose()
+	l.readers.Wait()
+}
+
+// watchState ends the link when the connection is lost, and returns when the
+// link has ended.
+func (l *Link) watchState(disconnectLimit time.Duration) {
+	defer guard(l.onPanic)
 	var expired <-chan time.Time
 	for l.Err() == nil {
 		select {
@@ -334,39 +399,36 @@ func (l *Link) watch(disconnectLimit time.Duration) {
 			}
 		}
 	}
-	l.closeErr = l.pc.GracefulClose()
-	l.readers.Wait()
-	close(l.released)
 }
 
 // read passes on the messages of one channel until the channel closes. It waits
 // for the reader of the messages, which fills the receive buffer of pion and so
-// slows down the peer.
-func (l *Link) read(c *channel) {
+// slows down the peer. It stops waiting when giveUp is closed.
+func (l *Link) read(c *channel, giveUp <-chan struct{}) {
+	defer guard(l.onPanic)
 	defer close(c.incoming)
 	select {
 	case <-c.opened:
 	case <-l.done:
-		return
+		// Both can be true. An open channel may hold messages.
+		select {
+		case <-c.opened:
+		default:
+			return
+		}
 	}
-	buf := make([]byte, maxFrameSize)
+	buf := make([]byte, transfer.MaxFrameSize)
 	for {
+		// After the connection has closed, pion first returns the messages that
+		// arrived before.
 		n, _, err := c.raw.ReadDataChannel(buf)
 		if err != nil {
 			l.end(fmt.Errorf("%w: channel %s: %w", ErrLost, c.label, err))
 			return
 		}
-		message := bytes.Clone(buf[:n])
-		// The first attempt keeps messages that arrived before the end, such as
-		// a bye, as far as the queue has room.
 		select {
-		case c.incoming <- message:
-			continue
-		default:
-		}
-		select {
-		case c.incoming <- message:
-		case <-l.done:
+		case c.incoming <- bytes.Clone(buf[:n]):
+		case <-giveUp:
 			return
 		}
 	}
@@ -382,8 +444,6 @@ func (l *Link) offer() error {
 		}
 		l.bind(c, dc)
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	offer, err := l.pc.CreateOffer(nil)
 	if err != nil {
 		return err
@@ -391,9 +451,10 @@ func (l *Link) offer() error {
 	return l.describe(offer)
 }
 
-// onDataChannel takes the channels of the guest and closes any other. pion
+// onDataChannel takes the two channels of the guest and closes any other. pion
 // waits for it before it accepts the next channel.
 func (l *Link) onDataChannel(dc *webrtc.DataChannel) {
+	defer guard(l.onPanic)
 	var c *channel
 	switch dc.Label() {
 	case controlLabel:
@@ -401,11 +462,23 @@ func (l *Link) onDataChannel(dc *webrtc.DataChannel) {
 	case dataLabel:
 		c = &l.data
 	}
-	if l.guest || c == nil || c.dc != nil {
-		_ = dc.Close()
+	reliable := dc.Ordered() && dc.MaxRetransmits() == nil && dc.MaxPacketLifeTime() == nil
+	if !l.guest && c != nil && c.dc == nil && reliable {
+		l.bind(c, dc)
 		return
 	}
-	l.bind(c, dc)
+
+	l.unexpectedChannels++
+	if l.unexpectedChannels > maxUnexpectedChannels {
+		l.end(fmt.Errorf("%w: too many unexpected channels", ErrLost))
+	}
+	// pion keeps a channel that was not detached until the connection closes.
+	dc.OnOpen(func() {
+		defer guard(l.onPanic)
+		if raw, err := dc.Detach(); err == nil {
+			_ = raw.Close()
+		}
+	})
 }
 
 // bind makes dc the data channel behind c.
@@ -413,9 +486,13 @@ func (l *Link) bind(c *channel, dc *webrtc.DataChannel) {
 	c.dc = dc
 	if c == &l.data {
 		dc.SetBufferedAmountLowThreshold(lowWater)
-		dc.OnBufferedAmountLow(func() { notify(l.low) })
+		dc.OnBufferedAmountLow(func() {
+			defer guard(l.onPanic)
+			notify(l.low)
+		})
 	}
 	dc.OnOpen(func() {
+		defer guard(l.onPanic)
 		raw, err := dc.Detach()
 		if err != nil {
 			l.end(fmt.Errorf("%w: open channel %s: %w", ErrLost, c.label, err))
@@ -427,7 +504,7 @@ func (l *Link) bind(c *channel, dc *webrtc.DataChannel) {
 }
 
 // applyDescription applies the offer or answer of the peer and the candidates
-// that came before it. The host then answers. The caller holds mu.
+// that came before it. The host then answers. The caller holds peerMu.
 func (l *Link) applyDescription(remote webrtc.SessionDescription) error {
 	expected := webrtc.SDPTypeOffer
 	if l.guest {
@@ -459,12 +536,14 @@ func (l *Link) applyDescription(remote webrtc.SessionDescription) error {
 }
 
 // describe applies and sends the local description, and then the candidates that
-// were found in the meantime. The caller holds mu.
+// were found in the meantime.
 func (l *Link) describe(local webrtc.SessionDescription) error {
 	// This starts the search for candidates.
 	if err := l.pc.SetLocalDescription(local); err != nil {
 		return err
 	}
+	l.sendMu.Lock()
+	defer l.sendMu.Unlock()
 	l.send(Description{Link: l.id, Description: local})
 	l.localSent = true
 	for _, c := range l.localCandidates {
@@ -477,16 +556,29 @@ func (l *Link) describe(local webrtc.SessionDescription) error {
 // onLocalCandidate sends a candidate of this side, or keeps it until the local
 // description was sent. pion passes nil after the last candidate.
 func (l *Link) onLocalCandidate(found *webrtc.ICECandidate) {
+	defer guard(l.onPanic)
 	if found == nil || l.Err() != nil {
 		return
 	}
 	c := Candidate{Link: l.id, Candidate: found.ToJSON()}
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.sendMu.Lock()
+	defer l.sendMu.Unlock()
 	if l.localSent {
 		l.send(c)
 	} else {
 		l.localCandidates = append(l.localCandidates, c)
+	}
+}
+
+// guard is deferred first in each goroutine of this package and in each callback
+// of pion. It hands a panic to onPanic, and the goroutine ends. Without onPanic
+// the panic goes on and ends the process.
+func guard(onPanic func(value any)) {
+	if onPanic == nil {
+		return
+	}
+	if value := recover(); value != nil {
+		onPanic(value)
 	}
 }
 

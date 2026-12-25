@@ -1,0 +1,80 @@
+package rtc
+
+import (
+	"context"
+	"net"
+	"net/netip"
+	"slices"
+	"strings"
+
+	"github.com/pion/transport/v5"
+	"github.com/pion/transport/v5/stdnet"
+)
+
+// linkNet is the network that pion sees for one link.
+type linkNet struct {
+	*stdnet.Net
+	// ctx ends the lookups of names. pion cannot cancel them, but waits for
+	// them when it closes a connection.
+	ctx        context.Context
+	interfaces []*transport.Interface
+}
+
+func newLinkNet(ctx context.Context) (*linkNet, error) {
+	system, err := stdnet.NewNet()
+	if err != nil {
+		return nil, err
+	}
+	all, err := system.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	return &linkNet{Net: system, ctx: ctx, interfaces: withoutLinkLocal(all)}, nil
+}
+
+// withoutLinkLocal removes the IPv6 link-local addresses. pion never tells the
+// peer about them, but checks each one with every IPv6 address of the peer. On a
+// computer with many interfaces these checks delay the link by seconds.
+//
+// An IP filter of pion would do the same, but then pion asks the STUN servers
+// once from each address instead of once.
+func withoutLinkLocal(all []*transport.Interface) []*transport.Interface {
+	kept := make([]*transport.Interface, 0, len(all))
+	for _, from := range all {
+		to := transport.NewInterface(from.Interface)
+		addrs, _ := from.Addrs() // The only error is that there are none.
+		for _, addr := range addrs {
+			ip, ok := addr.(*net.IPNet)
+			if ok && ip.IP.To4() == nil && ip.IP.IsLinkLocalUnicast() {
+				continue
+			}
+			to.AddAddress(addr)
+		}
+		kept = append(kept, to)
+	}
+	return kept
+}
+
+// Interfaces returns the interfaces with the addresses that pion may use.
+func (n *linkNet) Interfaces() ([]*transport.Interface, error) { return n.interfaces, nil }
+
+// ResolveUDPAddr is net.ResolveUDPAddr for a host and a port, but it stops when
+// the link ends.
+func (n *linkNet) ResolveUDPAddr(network, address string) (*net.UDPAddr, error) {
+	host, service, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	port, err := net.DefaultResolver.LookupPort(n.ctx, network, service)
+	if err != nil {
+		return nil, err
+	}
+	// "udp", "udp4" and "udp6" become "ip", "ip4" and "ip6".
+	ips, err := net.DefaultResolver.LookupNetIP(n.ctx, "ip"+strings.TrimPrefix(network, "udp"), host)
+	if err != nil {
+		return nil, err
+	}
+	// Like the net package, prefer IPv4 when both would do.
+	ip := ips[max(0, slices.IndexFunc(ips, func(ip netip.Addr) bool { return ip.Unmap().Is4() }))]
+	return net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip.Unmap(), uint16(port))), nil
+}

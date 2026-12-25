@@ -6,16 +6,19 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 )
 
+// canonical returns a form that is equal for messages with the same meaning. A
+// usernameFragment of null means the same as an absent one.
 func canonical(t *testing.T, data jsontext.Value) string {
 	t.Helper()
 	c := data.Clone()
 	if err := c.Canonicalize(); err != nil {
 		t.Fatal(err)
 	}
-	return string(c)
+	return strings.Replace(string(c), `,"usernameFragment":null`, "", 1)
 }
 
 func TestSignalsRoundTrip(t *testing.T) {
@@ -27,7 +30,7 @@ func TestSignalsRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(data, &examples); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"offer", "answer", "candidate"} {
+	for _, name := range []string{"offer", "answer", "candidate", "candidateNullFragment", "candidateWithoutFragment"} {
 		if _, ok := examples[name]; !ok {
 			t.Errorf("no example named %q", name)
 		}

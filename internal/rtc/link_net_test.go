@@ -1,0 +1,110 @@
+package rtc
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/netip"
+	"testing"
+	"time"
+
+	"github.com/pion/transport/v5"
+	"github.com/pion/webrtc/v4"
+
+	"drop/internal/signaling"
+)
+
+// TestNoLinkLocalAddresses verifies that pion does not get the addresses that
+// make a link slow on a computer with many interfaces.
+func TestNoLinkLocalAddresses(t *testing.T) {
+	bridge := transport.NewInterface(net.Interface{Name: "bridge0", Flags: net.FlagUp})
+	for _, cidr := range []string{"172.17.0.1/16", "169.254.7.7/16", "fe80::1/64", "fd00::1/64", "2001:db8::1/64"} {
+		ip, network, err := net.ParseCIDR(cidr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		network.IP = ip
+		bridge.AddAddress(network)
+	}
+	unused := transport.NewInterface(net.Interface{Name: "tap0", Flags: net.FlagUp})
+	unused.AddAddress(&net.IPNet{IP: net.ParseIP("fe80::2"), Mask: net.CIDRMask(64, 128)})
+
+	kept := withoutLinkLocal([]*transport.Interface{bridge, unused})
+	if len(kept) != 2 || kept[0].Name != "bridge0" || kept[0].Flags != net.FlagUp {
+		t.Fatalf("interfaces %v", kept)
+	}
+	addrs, err := kept[0].Addrs()
+	if got, want := fmt.Sprint(addrs), "[172.17.0.1/16 169.254.7.7/16 fd00::1/64 2001:db8::1/64]"; err != nil || got != want {
+		t.Errorf("addresses %s, %v, want %s", got, err, want)
+	}
+	if addrs, _ := kept[1].Addrs(); len(addrs) != 0 {
+		t.Errorf("addresses %v of an interface with a link-local one", addrs)
+	}
+
+	// The same on the interfaces of this computer.
+	guest, _ := connect(t, LinkConfig{}, LinkConfig{})
+	for _, s := range guest.pc.GetStats() {
+		c, ok := s.(webrtc.ICECandidateStats)
+		if !ok || c.Type != webrtc.StatsTypeLocalCandidate {
+			continue
+		}
+		if ip, err := netip.ParseAddr(c.IP); err != nil || ip.Is6() && ip.IsLinkLocalUnicast() {
+			t.Errorf("local candidate with address %q, %v", c.IP, err)
+		}
+	}
+}
+
+func TestResolveUDPAddr(t *testing.T) {
+	n, err := newLinkNet(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ network, address string }{
+		{"udp4", "127.0.0.1:3478"},
+		{"udp", "127.0.0.1:3478"},
+		{"udp6", "[::1]:3478"},
+		{"udp4", "224.0.0.251:5353"}, // pion looks up the two addresses of mDNS.
+		{"udp6", "[ff02::fb]:5353"},
+		{"udp4", "localhost:3478"},
+		{"udp6", "127.0.0.1:3478"},
+		{"udp4", "127.0.0.1"},
+	} {
+		want, wantErr := net.ResolveUDPAddr(tt.network, tt.address)
+		got, err := n.ResolveUDPAddr(tt.network, tt.address)
+		if (err != nil) != (wantErr != nil) || got.String() != want.String() {
+			t.Errorf("%s %s = %v, %v, want %v, %v", tt.network, tt.address, got, err, want, wantErr)
+		}
+	}
+}
+
+// TestCloseDuringNameLookup closes a link while pion looks up the name of the
+// STUN server and no name server answers.
+func TestCloseDuringNameLookup(t *testing.T) {
+	checkGoroutines(t)
+	asked := make(chan struct{}, 1)
+	earlier := net.DefaultResolver
+	t.Cleanup(func() { net.DefaultResolver = earlier })
+	net.DefaultResolver = &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			notify(asked)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	}
+
+	l := newTestLink(t, LinkConfig{
+		ID: NewLinkID(), Guest: true, Send: func(Negotiation) {},
+		ICEServers: []signaling.ICEServer{{URLs: []string{"stun:stun.invalid:3478"}}},
+	})
+	select {
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the name of the server was not looked up")
+	}
+	start := time.Now()
+	closeInTime(t, l)
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("Close took %v", took)
+	}
+}
