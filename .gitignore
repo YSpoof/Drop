@@ -1,35 +1,14 @@
-# Dependencies
-node_modules/
-frontend/node_modules/
-
 # Build output
-frontend/.svelte-kit/
-frontend/build/
 bin/
-dist/
+.gotmp/
+.templstack/
 
 # Downloaded client artifacts
 /downloads/
-/static/downloads/
-frontend/static/downloads/
 
 # Environment
 .env
 !.env.example
 
-# pnpm
-.pnpm-store/
-
-# Playwright
-/test-results/
-/playwright-report/
-/blob-report/
-/playwright/.cache/
-/playwright/.auth/
-frontend/test-results/
-frontend/playwright-report/
-
-# Misc
+# Scratch
 /.tmp/
-# Rust
-target/
