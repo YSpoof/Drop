@@ -12,8 +12,9 @@ const (
 	// linkRetryPause is the pause after a link that failed before it was open.
 	linkRetryPause = time.Second
 
-	// firstJoinPause and joinPause are the pauses between two joins, before and
-	// after the first pairing.
+	// firstJoinPause is the pause between two joins before the first pairing. In
+	// each later sequence of joins it is the pause before the first repeat, and
+	// joinPause the one before each further repeat.
 	firstJoinPause = 5 * time.Second
 	joinPause      = 15 * time.Second
 
@@ -33,6 +34,7 @@ const (
 type guestState struct {
 	stopped  bool // the code is gone, so the guest does not join
 	hostLeft bool // the host left between two links; the next join tells why
+	repeated bool // a join was repeated since the last pairing
 
 	openLimit timer // from the first pairing to the first open link
 
@@ -56,7 +58,7 @@ func (s *Session) onHostPaired(m signaling.Paired) {
 		return
 	}
 	s.pair, s.token = &m, m.Token
-	g.hostLeft = false
+	g.hostLeft, g.repeated = false, false
 	if s.neverPaired() {
 		g.tick.stop() // It counted the time that the host was away.
 		g.openLimit.start(guestLinkLimit, func() {
@@ -88,10 +90,15 @@ func (s *Session) onJoinFailed(m signaling.JoinFailed) {
 	case signaling.JoinInvalid:
 		s.onCodeGone()
 	case signaling.JoinRateLimited:
+		g.repeated = true
 		s.askTimer.start(time.Duration(min(max(m.RetryAfter, 1), maxRetryAfter))*time.Second, s.ask)
 	default:
-		g.hostLeft = false
-		s.askTimer.start(joinPause, s.ask)
+		pause := firstJoinPause
+		if g.repeated {
+			pause = joinPause
+		}
+		g.hostLeft, g.repeated = false, true
+		s.askTimer.start(pause, s.ask)
 	}
 }
 

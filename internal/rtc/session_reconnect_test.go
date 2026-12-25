@@ -114,7 +114,7 @@ func TestSessionHostReturns(t *testing.T) {
 	guest.expect(JoinFailed{Reason: signaling.JoinAway})
 	host.breakLink()
 	guest.expect(host.reconnecting())
-	guest.advance(15 * time.Second)
+	guest.advance(5 * time.Second)
 	guest.expect(JoinFailed{Reason: signaling.JoinAway})
 
 	host.expect(serverDown, guest.reconnecting())
@@ -133,6 +133,55 @@ func TestSessionHostReturns(t *testing.T) {
 	if joins[1].Token == "" || joins[3] != joins[1] {
 		t.Errorf("joins %+v, want the token in each after the first", joins)
 	}
+}
+
+// expectJoinAfter checks that the guest sends its next join after pause, and not
+// before.
+func (c *testClient) expectJoinAfter(pause time.Duration) {
+	c.t.Helper()
+	joins := len(sent[signaling.Join](c.srv, c.device))
+	c.advance(pause - time.Millisecond)
+	c.expectNothing()
+	expectSent[signaling.Join](c.t, c.srv, c.device, joins)
+	c.advance(time.Millisecond)
+	waitSent[signaling.Join](c.t, c.srv, c.device, joins+1)
+}
+
+// Requirement "Joining again": the joins come after 0, 5, 20 and 35 seconds.
+func TestSessionJoiningAgainRhythm(t *testing.T) {
+	srv, guest := startHostless(t) // The first join was answered.
+	expectSent[signaling.Join](t, srv, "guest", 2)
+	for _, pause := range []time.Duration{5 * time.Second, 15 * time.Second, 15 * time.Second} {
+		guest.expectJoinAfter(pause)
+		guest.expect(JoinFailed{Reason: signaling.JoinAway})
+	}
+}
+
+// Requirement "Joining again", scenario "Host page reloaded". After the new
+// pairing, the next loss starts with the short pause again.
+func TestSessionHostPageReloaded(t *testing.T) {
+	srv := startServer(t)
+	host, guest := startSession(t, srv)
+	kept := host.kept()
+	srv.cutOff("host") // The first page does not come back.
+	guest.expect(JoinFailed{Reason: signaling.JoinAway})
+	host.breakLink()
+	guest.expect(host.reconnecting())
+
+	guest.advance(2 * time.Second)
+	reloaded := srv.client("host")
+	reloaded.run(kept)
+	reloaded.expect(LinkState{State: LinkReconnecting, DeviceID: "guest"}, serverUp, Code{Code: kept.Code})
+	guest.expectJoinAfter(3 * time.Second)
+	guest.expect(host.connecting(), host.connected(transfer.PeerRestarted))
+	reloaded.expect(guest.connecting(), guest.connected(transfer.PeerNew))
+
+	reloaded.advance(redialPause) // From now on it dials at once.
+	srv.cutOff("host")
+	guest.expect(JoinFailed{Reason: signaling.JoinAway})
+	guest.expectJoinAfter(5 * time.Second)
+	guest.expect(JoinFailed{Reason: signaling.JoinAway})
+	guest.expectJoinAfter(15 * time.Second)
 }
 
 // Requirement "Joining again", scenario "Guest changes its network", and
@@ -160,7 +209,7 @@ func TestSessionCodeNoLongerExists(t *testing.T) {
 	host.close()
 	guest.expect(guest.peer("host", LinkReconnecting, ""), JoinFailed{Reason: signaling.JoinAway})
 	srv.expireCodes()
-	guest.advance(15 * time.Second)
+	guest.advance(5 * time.Second)
 	guest.expect(JoinFailed{Reason: signaling.JoinInvalid})
 	guest.expectEnd(SessionEnded{Outcome: OutcomeLost})
 	expectSent[signaling.Leave](t, srv, "guest", 0)

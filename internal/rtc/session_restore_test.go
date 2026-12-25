@@ -130,7 +130,7 @@ func TestSessionRestoredHostAway(t *testing.T) {
 			if failed.Reason != tt.reason {
 				t.Fatalf("first answer %+v", failed)
 			}
-			pause := joinPause
+			pause := firstJoinPause
 			if tt.reason == signaling.JoinRateLimited {
 				pause = time.Duration(failed.RetryAfter) * time.Second
 			}
