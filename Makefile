@@ -1,14 +1,55 @@
 RUN := scripts/run.sh
 BUILD_SHA ?= dev
 
-.PHONY: build test vet
+# The Tailwind compiler starts many threads, and its first run downloads it.
+GENERATE := $(RUN) -m 3G -t 1024 -s 600 go tool templstack generate internal/web internal/web/pagetest/testdata/kept
+GENERATED_SUMS = find internal/web -name '*_templ.go' -o -name '*_templstack.go' -o -name '*_templstack.css' | sort | xargs sha256sum
+
+.PHONY: build build-cli build-desktop clients dev generate test test-desktop test-web vet winres
 
 build:
 	$(RUN) go build -trimpath -ldflags "-s -w -X drop/internal/build.Version=$(BUILD_SHA)" -o bin/server ./cmd/server
 
-test:
-	CGO_ENABLED=1 $(RUN) go test -race ./...
+# The Go code of the templates, the routes and the stylesheet.
+generate:
+	$(GENERATE)
 
+# The server on port 4321, built again after each change. It has no time limit.
+# Ctrl-C does not reach the process group that the runner makes, so pass it on.
+dev:
+	@$(RUN) -m 4G -t 1024 -s 0 go tool templstack dev ./cmd/server & trap "kill $$!" INT TERM; wait; wait
+
+test:
+	CGO_ENABLED=1 $(RUN) -m 2G -s 900 go test -race ./...
+
+# The client programs that the server offers for download, where their code exists.
+clients:
+	BUILD_SHA=$(BUILD_SHA) $(RUN) -m 2G -s 600 scripts/build-clients.sh internal/downloads/files
+
+# The command-line client for both systems.
+build-cli:
+	BUILD_SHA=$(BUILD_SHA) $(RUN) -m 2G -s 600 scripts/build-clients.sh bin drop
+
+# The desktop app for both systems, with the CLI that the same script builds.
+build-desktop:
+	BUILD_SHA=$(BUILD_SHA) $(RUN) -m 2G -s 600 scripts/build-clients.sh bin
+
+# The committed resources of the Windows program, from cmd/desktop/winres.
+winres:
+	$(RUN) -s 300 go tool go-winres make --arch amd64 --in cmd/desktop/winres/winres.json --out cmd/desktop/rsrc
+
+# The tests of the desktop app that start a real browser.
+test-desktop:
+	DROP_DESKTOP_TESTS=1 CGO_ENABLED=1 $(RUN) -m 2G -t 512 -s 600 go test -race -count=1 ./internal/desktop/... ./cmd/desktop/...
+
+# The browser tests: headless Chrome needs more memory, tasks and time.
+test-web:
+	DROP_WEB_TESTS=1 CGO_ENABLED=1 $(RUN) -m 2G -t 512 -s 600 go test -race -count=1 ./internal/web/...
+
+# Generates again and fails when a generated file was not up to date.
 vet:
+	@before=$$($(GENERATED_SUMS)); $(GENERATE) || exit 1; after=$$($(GENERATED_SUMS)); \
+	[ "$$before" = "$$after" ] || { echo "generated files that were not up to date:"; \
+	printf '%s\n' "$$before" "$$after" | sort | uniq -u | cut -c67- | sort -u; exit 1; }
 	$(RUN) go vet ./...
-	$(RUN) sh -c 'out=$$(gofmt -l .) && [ -z "$$out" ] || { echo "$$out"; exit 1; }'
+	$(RUN) sh -c 'out=$$(gofmt -l cmd internal) && [ -z "$$out" ] || { echo "$$out"; exit 1; }'

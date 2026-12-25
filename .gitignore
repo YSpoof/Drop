@@ -2,6 +2,7 @@
 bin/
 .gotmp/
 .templstack/
+.templstack-*.tmp
 
 # Downloaded client artifacts
 /downloads/
@@ -12,3 +13,7 @@ bin/
 
 # Scratch
 /.tmp/
+
+# Client programs built for the server's downloads
+internal/downloads/files/*
+!internal/downloads/files/README.md
