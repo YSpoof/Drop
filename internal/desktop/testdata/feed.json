@@ -1,0 +1,91 @@
+{
+  "events": [
+    {
+      "name": "desktopInfo on Linux",
+      "json": {
+        "type": "desktopInfo", "platform": "linux", "window": "app", "version": "build-1", "computerName": "notebook-ana",
+        "siteOrigin": "https://drop.lzart.com.br", "downloadDir": "/home/ana/Downloads", "downloadDirSet": false,
+        "downloadDirOk": true, "menuEntry": false
+      }
+    },
+    {
+      "name": "desktopInfo on Windows with a newer release",
+      "json": {
+        "type": "desktopInfo", "platform": "windows", "window": "tab", "version": "build-1", "computerName": "PC-ANA",
+        "siteOrigin": "https://drop.lzart.com.br", "downloadDir": "D:\\Drop", "downloadDirSet": true,
+        "downloadDirOk": false, "updateLink": "https://drop.lzart.com.br/downloads/Drop-win_x64.exe"
+      }
+    },
+    {"name": "pageValues at the first start", "json": {"type": "pageValues", "values": {}}},
+    {"name": "pageValues", "json": {"type": "pageValues", "values": {"setupDone": "true", "notify": ""}}},
+    {
+      "name": "stats",
+      "json": {"type": "stats", "uploadFiles": 3, "uploadBytes": 3000, "downloadFiles": 0, "downloadBytes": 0}
+    },
+    {
+      "name": "desktopFolder",
+      "json": {"type": "desktopFolder", "addedId": "07070707070707070707070707070707", "name": "fotos"}
+    },
+    {
+      "name": "desktopFolder removed",
+      "json": {"type": "desktopFolder", "addedId": "07070707070707070707070707070707", "name": "fotos", "removed": true}
+    },
+    {"name": "reminder", "json": {"type": "reminder"}},
+    {"name": "dropResult with all added", "json": {"type": "dropResult", "batch": 3, "refused": []}},
+    {"name": "dropResult", "json": {"type": "dropResult", "batch": 4, "refused": [0, 2]}},
+    {"name": "detached", "json": {"type": "detached"}},
+    {"name": "quitting", "json": {"type": "quitting"}},
+    {
+      "name": "receivedState of a stored file",
+      "json": {
+        "type": "receivedState", "id": "33333333333333333333333333333333", "state": "done", "savedAs": "videos/c (1).mp4"
+      }
+    },
+    {
+      "name": "addedProblem of a folder that cannot be watched",
+      "json": {
+        "type": "addedProblem", "addedId": "07070707070707070707070707070707", "path": "/home/ana/fotos", "reason": "watch"
+      }
+    },
+    {
+      "name": "addedProblem of a folder that is already added",
+      "json": {
+        "type": "addedProblem", "addedId": "08080808080808080808080808080808", "path": "/home/ana/fotos",
+        "reason": "duplicate"
+      }
+    },
+    {
+      "name": "commandFailed while a dialog is open",
+      "json": {"type": "commandFailed", "command": "pickFiles", "reason": "busy"}
+    },
+    {
+      "name": "commandFailed for a file that is gone",
+      "json": {"type": "commandFailed", "command": "showInFolder", "reason": "gone"}
+    },
+    {
+      "name": "commandFailed by the system",
+      "json": {"type": "commandFailed", "command": "openDownloads", "reason": "system"}
+    },
+    {
+      "name": "commandFailed without the download folder",
+      "json": {"type": "commandFailed", "command": "host", "reason": "folder"}
+    }
+  ],
+  "commands": [
+    {"name": "pickFiles", "json": {"type": "pickFiles"}},
+    {"name": "pickFolder", "json": {"type": "pickFolder"}},
+    {"name": "dropped", "json": {"type": "dropped", "batch": 3, "count": 2}},
+    {"name": "showInFolder", "json": {"type": "showInFolder", "id": "33333333333333333333333333333333"}},
+    {"name": "openDownloads", "json": {"type": "openDownloads"}},
+    {"name": "pickDownloadDir", "json": {"type": "pickDownloadDir"}},
+    {"name": "resetDownloadDir", "json": {"type": "resetDownloadDir"}},
+    {"name": "setMenuEntry", "json": {"type": "setMenuEntry", "on": true}},
+    {"name": "openLink", "json": {"type": "openLink", "url": "https://drop.lzart.com.br/"}},
+    {"name": "openLink of a mail address", "json": {"type": "openLink", "url": "mailto:a@example.com"}},
+    {"name": "resetStats", "json": {"type": "resetStats"}},
+    {"name": "closeReminder", "json": {"type": "closeReminder"}},
+    {"name": "setPageValue", "json": {"type": "setPageValue", "key": "setupDone", "value": "true"}},
+    {"name": "raise", "json": {"type": "raise"}},
+    {"name": "quit", "json": {"type": "quit"}}
+  ]
+}
