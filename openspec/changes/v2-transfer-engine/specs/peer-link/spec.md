@@ -181,11 +181,15 @@ A guest without a working link SHALL open a new link, with a new `link` identifi
 - **THEN** the guest sends an offer with a new `link` and no `join`
 
 ### Requirement: Joining again
-When the pairing ended and the session goes on, the guest SHALL send `join {code, token}`, with the `token` of its last `paired`, at once and then every 15 seconds while the answer is `joinFailed` with reason `away` or `busy`. After `rateLimited` it SHALL wait `retryAfter` seconds. After `invalid` it SHALL stop, and SHALL end the session with outcome `lost` when it has no working link.
+When the pairing ended and the session goes on, the guest SHALL send `join {code, token}`, with the `token` of its last `paired`, at once, again 5 seconds later, and then every 15 seconds while the answer is `joinFailed` with reason `away` or `busy`. After `rateLimited` it SHALL wait `retryAfter` seconds. After `invalid` it SHALL stop, and SHALL end the session with outcome `lost` when it has no working link.
 
 #### Scenario: Host returns
 - **WHEN** the host lost its signaling connection, the guest gets `away`, and the host is back within 1 minute
 - **THEN** a later `join` of the guest succeeds and a new link opens
+
+#### Scenario: Host page reloaded
+- **WHEN** a host reloads its page, the guest's first `join` gets `away`, and the host is back 2 seconds later
+- **THEN** the guest's second `join`, 5 seconds after the first, succeeds
 
 #### Scenario: Guest changes its network
 - **WHEN** the guest reconnects to the signaling server while the server still holds its old connection
