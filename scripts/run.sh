@@ -27,8 +27,6 @@ shift $((OPTIND - 1))
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 # -trimpath is this PC's rule for the shared build cache: keep it when changing the flags.
 export GOFLAGS="${GOFLAGS:--p=2 -trimpath}"
-# A templstack tool built with -trimpath cannot find the Go tree by itself.
-export GOROOT="${GOROOT:-$(go env GOROOT)}"
 export GOTMPDIR="${GOTMPDIR:-$root/.gotmp}"
 mkdir -p "$GOTMPDIR"
 
