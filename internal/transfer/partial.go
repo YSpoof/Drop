@@ -35,6 +35,10 @@ const (
 	openTries = 10
 )
 
+// ErrInUse reports that another program is receiving the same item into the
+// same download directory.
+var ErrInUse = errors.New("another Drop program is receiving this item")
+
 // partialName matches the files that Drop creates in partialDir.
 var partialName = regexp.MustCompile(`^([0-9a-f]{64}(?:-[0-9]+)?)\.(?:data|json|tmp)$`)
 
@@ -56,7 +60,7 @@ type partial struct {
 	base    string // path of the pair without an extension
 	content Content
 
-	file    *os.File // nil until the first write when nothing was held
+	file    *os.File // locked; nil until the first write when nothing was held
 	written int64
 	durable int64  // the count in the metadata file
 	final   string // the final name in the metadata file
@@ -215,7 +219,7 @@ func (p *partial) discard() error {
 	return err
 }
 
-// discardHeld deletes the pair at base, which this process has not open.
+// discardHeld deletes the pair at base, which this process does not use.
 func discardHeld(root *os.Root, base string) error {
 	file, err := openHeld(root, base)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -228,7 +232,7 @@ func discardHeld(root *os.Root, base string) error {
 	return removePair(root, base)
 }
 
-// openHeld opens an existing data file and removes what a crash during the
+// openHeld opens and locks an existing data file and removes what a crash during the
 // final step left behind.
 func openHeld(root *os.Root, base string) (*os.File, error) {
 	file, err := openData(root, base, 0)
@@ -239,7 +243,7 @@ func openHeld(root *os.Root, base string) (*os.File, error) {
 	return file, nil
 }
 
-// openData opens the data file at base. The extra flag is os.O_CREATE or 0.
+// openData opens and locks the data file at base. The extra flag is os.O_CREATE or 0.
 func openData(root *os.Root, base string, flag int) (*os.File, error) {
 	for range openTries {
 		file, err := root.OpenFile(base+dataExt, os.O_RDWR|flag, 0o666)
@@ -258,8 +262,13 @@ func openData(root *os.Root, base string, flag int) (*os.File, error) {
 	return nil, fmt.Errorf("%s%s keeps changing", base, dataExt)
 }
 
-// claim reports whether the path of the data file still leads to file.
+// claim locks file and reports whether the path of the data file still leads to
+// it. Another process may have finished or deleted the file between its opening
+// here and the lock.
 func claim(root *os.Root, base string, file *os.File) (bool, error) {
+	if err := lockFile(file); err != nil {
+		return false, err
+	}
 	opened, err := file.Stat()
 	if err != nil {
 		return false, err
@@ -277,7 +286,9 @@ func claim(root *os.Root, base string, file *os.File) (bool, error) {
 	return os.SameFile(opened, current), nil
 }
 
+// closeData closes a data file and releases its lock.
 func closeData(file *os.File) {
+	unlockFile(file)
 	file.Close()
 }
 
@@ -321,7 +332,7 @@ func removePlaceholder(root *os.Root, base string) {
 
 // removeExpired deletes the partial files that were not written for
 // partialLife, and the placeholders of all others. It leaves alone what it
-// cannot open and names that Drop does not create.
+// cannot lock and names that Drop does not create.
 func removeExpired(root *os.Root, now time.Time) {
 	// Without the directory there is nothing to remove.
 	entries, _ := fs.ReadDir(root.FS(), partialDir)
@@ -353,7 +364,7 @@ func removeIfExpired(root *os.Root, base string, now time.Time) {
 		return
 	}
 	defer closeData(file)
-	// Another process may have used the pair before it was opened here.
+	// Another process may have used the pair before it was locked here.
 	if now.Sub(lastWritten(root, base)) > partialLife {
 		// What cannot be removed is tried again at the next start.
 		_ = removePair(root, base)
