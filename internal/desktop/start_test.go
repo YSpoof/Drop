@@ -18,6 +18,7 @@ import (
 	"drop/internal/rtc"
 	"drop/internal/text"
 	"drop/internal/transfer"
+	"drop/internal/web/assets"
 )
 
 // wholeApp is Run with the real steps. The computer has no browser that shows a
@@ -250,7 +251,8 @@ func TestWholeAppServesThePage(t *testing.T) {
 		t.Errorf("status %d without a cookie", resp.StatusCode)
 	}
 	cookie := load(t, http.MethodGet, address).Cookies()[0]
-	for path, kind := range map[string]string{"/": "text/html; charset=utf-8", "/page.js": "text/javascript; charset=utf-8"} {
+	entry := assets.Static.URL("ui/desktop.js")
+	for path, kind := range map[string]string{"/": "text/html; charset=utf-8", entry: "text/javascript; charset=utf-8"} {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, origin+path, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -260,7 +262,11 @@ func TestWholeAppServesThePage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		body, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
+		if err != nil || path == "/" && !strings.Contains(string(body), `src="`+entry+`"`) {
+			t.Errorf("%s: %v, %s", path, err, body)
+		}
 		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != kind ||
 			!strings.HasPrefix(resp.Header.Get("Content-Security-Policy"), "default-src 'none'") {
 			t.Errorf("%s: status %d, %v", path, resp.StatusCode, resp.Header)

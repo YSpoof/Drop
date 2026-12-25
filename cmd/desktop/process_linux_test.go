@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 
 	"drop/internal/desktop/instance"
 	"drop/internal/desktop/window"
+	"drop/internal/signaling"
 	"drop/internal/text"
 )
 
@@ -97,6 +99,25 @@ func withBrowser(t *testing.T) *computer {
 	c.program(filepath.Base(browsers[0].Path),
 		"PATH=/usr/bin:/bin\nexport PATH\nexec '"+browsers[0].Path+`' --headless --remote-debugging-port=0 "$@"`)
 	return c
+}
+
+// withSignaling gives the app a signaling server that it can reach.
+func (c *computer) withSignaling() {
+	c.Helper()
+	handler := signaling.NewServer(signaling.NewHub(signaling.HubConfig{}), signaling.ServerOptions{})
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handler.Run(ctx)
+	}()
+	server := httptest.NewServer(handler)
+	c.Cleanup(func() {
+		stop()
+		server.Close()
+		<-done
+	})
+	c.env = append(c.env, "DROP_WS_URL=ws"+strings.TrimPrefix(server.URL, "http"))
 }
 
 func (c *computer) path(name string) string { return filepath.Join(c.home, name) }
@@ -358,13 +379,18 @@ func (s socket) call(method string, params event) event {
 	return result
 }
 
-// untilShown waits until the page shows a text.
+// untilShown waits until the page has a text in the list of the items to send.
 func (s socket) untilShown(text string) {
 	s.t.Helper()
-	eventually(s.t, "the page shows "+text, func() bool {
-		result := s.call("Runtime.evaluate", event{"expression": "document.body.textContent"})
-		shown, _ := result["result"].(map[string]any)["value"].(string)
-		return strings.Contains(shown, text)
+	s.untilTrue(`document.getElementById("ownTray")?.textContent.includes("` + text + `")`)
+}
+
+// untilTrue waits until a condition holds in the page.
+func (s socket) untilTrue(condition string) {
+	s.t.Helper()
+	eventually(s.t, condition, func() bool {
+		result := s.call("Runtime.evaluate", event{"expression": condition})
+		return result["result"].(map[string]any)["value"] == true
 	})
 }
 
@@ -494,6 +520,7 @@ func TestFilesReachTheWindow(t *testing.T) {
 	for _, name := range []string{"primeiro.txt", "segundo.txt", "solto.txt"} {
 		c.file(name)
 	}
+	c.withSignaling()
 	app := c.start("primeiro.txt")
 	shown := c.window()
 	page := dial(t, shown.Socket, nil)
@@ -501,6 +528,11 @@ func TestFilesReachTheWindow(t *testing.T) {
 
 	c.start("segundo.txt").ends(0, "")
 	page.untilShown("segundo.txt")
+
+	// The page takes a drop only where it shows the items to send.
+	page.untilTrue(`document.querySelector("#host:enabled") !== null`)
+	page.call("Runtime.evaluate", event{"expression": `document.querySelector("dialog[open]")?.close(); document.getElementById("host").click()`})
+	page.untilTrue(`document.getElementById("waiting").checkVisibility()`)
 
 	for _, kind := range []string{"dragEnter", "dragOver", "drop"} {
 		page.call("Input.dispatchDragEvent", event{"type": kind, "x": 100, "y": 100, "data": event{

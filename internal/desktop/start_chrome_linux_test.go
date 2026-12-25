@@ -12,8 +12,9 @@ import (
 	"drop/internal/text"
 )
 
-// withWindow makes the app use the real browser, without a display. It skips the
-// test unless DROP_DESKTOP_TESTS=1 is set.
+// withWindow makes the app use the real browser, without a display. It also gets
+// a port, over which windowPage acts as the user. It skips the test unless
+// DROP_DESKTOP_TESTS=1 is set.
 func (wa *wholeApp) withWindow() {
 	wa.Helper()
 	if os.Getenv("DROP_DESKTOP_TESTS") != "1" {
@@ -28,7 +29,7 @@ func (wa *wholeApp) withWindow() {
 		wa.Setenv(name, home)
 	}
 	headless := filepath.Join(home, "browser")
-	script := "#!/bin/sh\nexec '" + installed[0].Path + `' --headless "$@"` + "\n"
+	script := "#!/bin/sh\nexec '" + installed[0].Path + `' --headless --remote-debugging-port=0 "$@"` + "\n"
 	if err := os.WriteFile(headless, []byte(script), 0o700); err != nil {
 		wa.Fatal(err)
 	}
