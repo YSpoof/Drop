@@ -20,15 +20,20 @@ const utf8Length = (text) => new TextEncoder().encode(text).length;
 // is gone.
 const isChanged = (error) => ["NotReadableError", "NotFoundError"].includes(error?.name);
 
-// Reads one frame. The header is part of the Blob, so nothing is copied here.
-async function readFrame(number, file, from, to) {
+// Reads the content from `from` to `to` in one read, as frames of `size` content
+// bytes, the last one shorter. The headers are part of the Blob, so nothing is
+// copied here.
+async function readFrames(number, file, from, to, size) {
   const header = new Uint8Array(frameHeaderSize);
   putFrameHeader(header, number);
-  const frame = await new Blob([header, file.slice(from, to)]).arrayBuffer();
-  if (frame.byteLength !== frameHeaderSize + to - from) {
-    throw new DOMException("the file ends early", "NotReadableError");
-  }
-  return frame;
+  const parts = [];
+  for (let at = from; at < to; at += size) parts.push(header, file.slice(at, Math.min(at + size, to)));
+  const data = await new Blob(parts).arrayBuffer();
+  const length = (parts.length / 2) * frameHeaderSize + to - from;
+  if (data.byteLength !== length) throw new DOMException("the file ends early", "NotReadableError");
+  const whole = frameHeaderSize + size;
+  const frame = (_, i) => new Uint8Array(data, i * whole, Math.min(whole, length - i * whole));
+  return Array.from({length: parts.length / 2}, frame);
 }
 
 /**
@@ -152,34 +157,40 @@ export function createSender({emit, tell, isBusy, progress, newId, hash}) {
     at.sending = false;
   }
 
-  // Sends the content of a stream and its end. One frame is read ahead of what
-  // the window and the link take. After every wait the stream can be closed.
+  // Sends the content of a stream and its end. One read is ahead of what the
+  // window and the link take. After every wait the stream can be closed.
+  // A link can ask for more than one frame for each read: a benchmark does.
   async function send(at, stream) {
     const {item, number} = stream;
     const {link} = at;
+    const framesPerRead = link.framesPerRead ?? 1;
     let from = stream.bytes;
     for (;;) {
-      const size = Math.min(link.frameSize - frameHeaderSize, item.size - from);
-      let frame;
+      const size = link.frameSize - frameHeaderSize;
+      const to = Math.min(item.size, from + framesPerRead * size);
+      let frames;
       try {
-        frame = size > 0 ? await readFrame(number, item.file, from, from + size) : endFrame(number);
+        frames = to > from ? await readFrames(number, item.file, from, to, size) : [endFrame(number)];
       } catch (error) {
         if (stream.open) fail(item, number, isChanged(error) ? failReasons.changed : failReasons.read);
         return;
       }
-      while (stream.open && at.sent + size - at.credited > windowSize) {
-        at.wake = Promise.withResolvers();
-        await at.wake.promise;
+      for (const frame of frames) {
+        const bytes = frame.byteLength - frameHeaderSize;
+        while (stream.open && at.sent + bytes - at.credited > windowSize) {
+          at.wake = Promise.withResolvers();
+          await at.wake.promise;
+        }
+        await link.ready();
+        if (!stream.open) return;
+        link.sendFrame(frame);
+        if (bytes === 0) {
+          setState(item, "sent");
+          return;
+        }
+        countSent(at, stream, bytes);
+        from += bytes;
       }
-      await link.ready();
-      if (!stream.open) return;
-      link.sendFrame(frame);
-      if (size === 0) {
-        setState(item, "sent");
-        return;
-      }
-      countSent(at, stream, size);
-      from += size;
     }
   }
 
@@ -268,7 +279,7 @@ export function createSender({emit, tell, isBusy, progress, newId, hash}) {
      * A link has opened. A returned peer gets only what it has not answered,
      * any other one everything.
      *
-     * @param {import("./engine.js").Link} link
+     * @param {import("./engine.js").Link & {framesPerRead?: number}} link
      * @param {string} deviceId of the peer
      * @param {boolean} returned
      */

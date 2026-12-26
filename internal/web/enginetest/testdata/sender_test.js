@@ -343,6 +343,41 @@ export const tests = {
     equalStreams(await peer.takeStreams(), [1, data]);
   },
 
+  async fourFramesForEachRead() {
+    // Six frames with content and the end: a read of four and a shorter one.
+    const data = bytes(5 * mostContent + 1001);
+    const {arrayBuffer} = Blob.prototype;
+    const sent = [];
+    const reads = [];
+    for (const framesPerRead of [1, 4]) {
+      const {peer, ids: [id]} = await offering(file("a", data));
+      const frames = [];
+      const sendFrame = peer.engineEnd.sendFrame.bind(peer.engineEnd);
+      peer.engineEnd.sendFrame = (frame) => {
+        frames.push(new Uint8Array(frame).slice());
+        sendFrame(frame);
+      };
+      peer.engineEnd.framesPerRead = framesPerRead;
+      let count = 0;
+      Blob.prototype.arrayBuffer = function counted() {
+        count++;
+        return arrayBuffer.call(this);
+      };
+      try {
+        peer.pull(id, 0, 7);
+        equalStreams(await peer.takeStreams(), [7, data]);
+      } finally {
+        Blob.prototype.arrayBuffer = arrayBuffer;
+      }
+      sent.push(frames);
+      reads.push(count);
+    }
+    const [one, four] = sent;
+    equal(reads, [6, 2]);
+    equal([one.length, four.length], [7, 7]);
+    one.forEach((frame, i) => equalBytes(four[i], frame));
+  },
+
   // Progress of a sent item
 
   async progressFollowsTheCredit() {

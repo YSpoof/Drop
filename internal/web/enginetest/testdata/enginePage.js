@@ -18,6 +18,9 @@ const cipherBlock = 16;
  */
 export const content = {arrived: 0, handedOver: 0, stored: 0, mostInPage: 0, mostInWorker: 0, mostHeld: 0};
 
+/** How the page sends. A benchmark changes it before its peer pulls. */
+export const sending = {framesPerRead: 1};
+
 function count(field, bytes) {
   content[field] += bytes;
   const {arrived, handedOver, stored} = content;
@@ -35,7 +38,7 @@ function countingLink(config) {
       handlers.frame(data);
     },
   });
-  return Object.create(link, {listen: {value: listen}});
+  return Object.create(link, {listen: {value: listen}, framesPerRead: {get: () => sending.framesPerRead}});
 }
 
 async function countingStore(config) {
