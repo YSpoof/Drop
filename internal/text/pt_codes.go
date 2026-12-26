@@ -57,7 +57,7 @@ func WaitSeconds(seconds int) string {
 }
 
 // CodeLapsed is why a session ended as lost on which no link was ever open: the
-// server no longer knew the code.
+// code no longer leads to the host.
 const CodeLapsed = "O código deixou de valer antes de os dispositivos se conectarem. Peça um código novo."
 
 // SessionEnded is the text for the outcome of a session. For joinFailed,
