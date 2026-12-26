@@ -79,8 +79,10 @@ func (p feedTab) drop(paths ...string) {
 func feedServer(t *testing.T) (server *enginetest.Server, first, second string) {
 	t.Helper()
 	server = enginetest.NewServer(t)
-	// It answers nobody, so the test needs no internet.
-	serveSignaling(t, server, signaling.ICEServer{URLs: []string{"stun:127.0.0.1:9"}})
+	// It answers nobody, so the test needs no internet: only a privileged
+	// process can listen on the port, and none does. Firefox refuses many low
+	// ports, such as that of discard.
+	serveSignaling(t, server, signaling.ICEServer{URLs: []string{"stun:127.0.0.1:2"}})
 	serveAddress(server)
 	return server, server.URL + blank, strings.Replace(server.URL, "127.0.0.1", "localhost", 1) + blank
 }

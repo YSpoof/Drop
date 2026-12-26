@@ -24,6 +24,10 @@ import (
 type Firefox struct {
 	// Timeout limits each load and evaluation.
 	Timeout time.Duration
+	// Downloads is the folder that receives the downloads.
+	Downloads string
+	// Log is the file with the output of the process.
+	Log     string
 	conn    net.Conn
 	reader  *bufio.Reader
 	command int
@@ -78,7 +82,7 @@ user_pref("browser.download.dir", %q);
 		_ = cmd.Wait() // a killed or crashed browser shows in the commands
 	}()
 
-	f := &Firefox{Timeout: defaultTimeout}
+	f := &Firefox{Timeout: defaultTimeout, Downloads: downloads, Log: log.Name()}
 	f.close = sync.OnceFunc(func() {
 		if f.conn != nil {
 			if _, err := f.call("Marionette:Quit", struct{}{}, closeTimeout); err != nil {
@@ -120,6 +124,18 @@ func (f *Firefox) Open(t testing.TB, url string) {
 
 // Close shuts Firefox down and waits until its process has ended.
 func (f *Firefox) Close() { f.close() }
+
+// Wait waits until the JavaScript expression condition is truthy.
+func (f *Firefox) Wait(t testing.TB, condition string) {
+	t.Helper()
+	EvalFirefox[any](t, f, `(async () => {
+		while (!(`+condition+`)) {
+			const pause = Promise.withResolvers();
+			setTimeout(pause.resolve, 50);
+			await pause.promise;
+		}
+	})()`)
+}
 
 // The value travels as JSON text, which keeps Marionette's own conversion of
 // objects out of it. The eval is that of Marionette's sandbox, because the
@@ -166,7 +182,8 @@ func (f *Firefox) eval(expression string, into any) error {
 	if answer.Value.Error != "" {
 		return errors.New(answer.Value.Error)
 	}
-	return json.Unmarshal([]byte(answer.Value.Value), into)
+	// Names match as in Eval, whatever their case.
+	return json.Unmarshal([]byte(answer.Value.Value), into, json.MatchCaseInsensitiveNames(true))
 }
 
 // connect waits until Marionette listens on port and opens a session.
