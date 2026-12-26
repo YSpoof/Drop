@@ -50,7 +50,7 @@ Requires `v2-signaling-server` and `v2-transfer-engine` to be implemented. Group
 - [x] 6.2 Add `make build-cli` for `bin/Drop-cli-linux_x64` and `bin/Drop-cli-win_x64.exe` with the build identifier; verify both files exist and the Linux one prints the identifier with `--version`
 - [x] 6.3 Add `cmd/drop/e2e_test.go`: two quick mode runs against a test signaling server, one with a file (both exit 0, same content), one with a folder (existing files arrive, a file created later arrives, both exit 0 after the sender leaves), one where the receiver leaves early (sender exits 1), and one where a guest without a working link fails first and a second guest then receives the file; verify it passes 20 times in a row with `-race`
 - [x] 6.4 Document installation, flags, keys, exit codes, `DROP_WS_URL`, the configuration file, and that new files on network drives may be missed in `README.md`, and in the release instructions the step that raises `internal/build.ClientVersion`; verify every command shown runs as written
-- [ ] 6.5 Verify the whole change: `make vet` and `make test` (with `-race`) exit 0 and `openspec validate v2-cli --strict` passes
+- [x] 6.5 Verify the whole change: `make vet` and `make test` (with `-race`) exit 0 and `openspec validate v2-cli --strict` passes
 - [ ] 6.6 Check by hand in a real terminal on Linux and on Windows: host and join with the interactive screens, download a folder, cancel, add a file, read a text, lose and regain the network, leave to the menu, exit, and stop the program with a forced internal failure, and on Windows receive a file with no folder set after moving the Downloads folder; verify "Terminal restored" and "Language" on every screen and note the result in this file
 
 ## Workflow follow-up

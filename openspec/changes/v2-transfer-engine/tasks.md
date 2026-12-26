@@ -56,7 +56,7 @@ Prerequisite: `v2-signaling-server` is implemented, with host takeover, guest re
 ## 9. Integration
 
 - [x] 9.1 Add one end-to-end test: two engines with real files pair through a test signaling server over pion links on loopback, exchange a text, a folder with subfolders and a 200 MiB file in both directions, lose the link in the middle, reconnect and finish; verify that all hashes match, no file exists twice, and `.drop-partial` holds no data file
-- [ ] 9.2 Verify the whole change: `make vet` and `make test` exit 0, no file is longer than 800 lines, and `openspec validate v2-transfer-engine --strict` passes
+- [x] 9.2 Verify the whole change: `make vet` and `make test` exit 0, no file is longer than 800 lines, and `openspec validate v2-transfer-engine --strict` passes
 
 ## Workflow follow-up
 
