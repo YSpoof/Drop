@@ -66,7 +66,7 @@ Code of SoundSync may be copied under the MIT license only from files that the o
 - [x] 8.2 Add the end of the app to this test: close the window during a download, and check that the peer got `bye`, the exit code is 0, no process of the profile is left, and the lock is free; start again, offer the same file, and check that only the rest is sent, for "Download continues after a restart"; repeat the end with a `Sink` that blocks in the final step, and check that `Run` returns within 9 seconds, that the lock is free, and that the recorded count of another unfinished file is used at the next start
 - [x] 8.3 Add the process tests: SIGTERM ends in order; after SIGKILL the browser ends by itself within 5 seconds and a new start works; a second start hands over a file; verify that all pass 20 times in a row
 - [x] 8.4 Add the desktop app to `README.md`: installation, supported browsers, fallback and what is lost there, warning about unsigned files, data and log directories, `DROP_WS_URL`; verify that every command runs as written
-- [ ] 8.5 Verify the whole change: `make vet` for both systems, `make test`, `make test-desktop` and `make build-desktop` exit 0, no file is longer than 800 lines, `openspec validate v2-desktop --strict` passes, and an image built from the checkout serves both desktop files under `/downloads/`
+- [x] 8.5 Verify the whole change: `make vet` for both systems, `make test`, `make test-desktop` and `make build-desktop` exit 0, no file is longer than 800 lines, `openspec validate v2-desktop --strict` passes, and an image built from the checkout serves both desktop files under `/downloads/`
 
 ## 9. Checks by hand
 
