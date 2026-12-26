@@ -425,6 +425,21 @@ const cases = {
     host.link.close();
   },
 
+  // A second report of the same state starts no second limit, which would outlive
+  // the recovery and end the link.
+  async repeatedInterruption() {
+    const {guest, host} = await openPair({guest: {disconnectLimit: 400}});
+    setState(guest, "disconnected");
+    await pause(200);
+    setState(guest, "disconnected");
+    setState(guest, "connected");
+    await pause(500);
+    equal(guest.ends, []);
+    guest.link.sendControl("kept");
+    await until(() => host.control.length > 0);
+    closeAll(guest, host);
+  },
+
   // The page was suspended: the clock went on, and no timer ran.
   async checkAfterSuspension() {
     const {guest, host} = await openPair();
