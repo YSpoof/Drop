@@ -261,6 +261,10 @@ func EvalFirefox[T any](t testing.TB, f *Firefox, expression string) T {
 	return value
 }
 
+// Try is EvalFirefox, but it returns the error instead of failing the test, for
+// a page that another one may replace while it is asked.
+func (f *Firefox) Try(expression string, into any) error { return f.eval(expression, into) }
+
 func (f *Firefox) eval(expression string, into any) error {
 	if err := f.setTimeout("script", f.Timeout); err != nil {
 		return err
