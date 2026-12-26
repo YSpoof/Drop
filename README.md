@@ -1,8 +1,58 @@
 # Drop
 
-O [Drop](https://drop.lzart.com.br) compartilha arquivos entre dois dispositivos, direto de um para o outro, por WebRTC. É inspirado no [SnapDrop](https://github.com/SnapDrop/snapdrop/) e existe como app web, cliente de linha de comando e aplicativo desktop.
+O [Drop](https://drop.lzart.com.br) compartilha arquivos entre dois dispositivos, direto de um para o outro, por WebRTC. É inspirado no [SnapDrop](https://github.com/SnapDrop/snapdrop/).
 
 Um dispositivo gera um código de 4 dígitos e o outro entra com o código ou com o link. A partir daí os dois enviam e recebem arquivos e pastas. O servidor só apresenta os dispositivos um ao outro: os arquivos não passam por ele nem ficam guardados nele.
+
+São três programas, que conversam entre si:
+
+| Programa | Onde roda |
+|---|---|
+| [App web](#app-web) | No navegador, sem instalar |
+| [Cliente de linha de comando](#cliente-de-linha-de-comando) | No terminal, no Linux e no Windows (x64) |
+| [Aplicativo desktop](#aplicativo-desktop) | Em janela própria, no Linux e no Windows (x64) |
+
+Este README descreve a versão 2, do branch `v2`, que ainda não foi publicada. Até ela entrar na `main`, o site e os links de download daqui entregam a versão 1.
+
+## App web
+
+Abra <https://drop.lzart.com.br> nos dois dispositivos. Não há cadastro.
+
+### Uso
+
+1. Em um, toque em **Gerar um código**. A tela mostra o código, o QR code, **Copiar link** e **Copiar código**.
+2. No outro, digite o código em **Possuo um código** (o quarto dígito já conecta), abra o link ou aponte a câmera para o QR code.
+3. O que você envia aparece em **Enviando** e o que chega, em **Recebendo**: lado a lado em telas largas, em duas abas nas estreitas.
+
+| Para | Como |
+|---|---|
+| Enviar | **Adicionar**: **Arquivos**, **Pasta**, **Texto** ou **Colar o que copiei**. No computador, também arrastando para a página ou colando |
+| Enviar uma pasta | Seguem os arquivos que ela tem no momento. Não há essa opção no Android, no iPhone e no iPad |
+| Enviar um texto | Até 16.384 bytes; um texto maior vai como arquivo |
+| Receber | **Baixar** ou **Baixar todos**. Com **Baixar tudo automaticamente**, nas **Configurações**, não é preciso tocar |
+| Guardar o que chegou | O navegador salva sozinho quando o que foi pedido termina; vários arquivos vêm em um zip. No app aberto pela tela de início do iPhone ou do iPad, toque em **Salvar** ou **Salvar todos** |
+| Salvar outra vez | **Salvar de novo**, por 1 hora. Um arquivo recebido e nunca salvo fica guardado por até 7 dias |
+| Encerrar | **Sair da sessão** |
+
+- O código vale enquanto quem o gerou estiver conectado e, depois de uma queda, fica reservado por 10 minutos. Depois de 5 códigos errados em um minuto, é preciso esperar.
+- Ao recarregar a página, a sessão volta, mas o navegador esquece os arquivos escolhidos para envio: escolha-os de novo, e o download continua de onde parou.
+- Se os dois não se alcançarem diretamente, conecte-os à mesma rede: não há servidor que retransmita os arquivos.
+- Para mostrar o selo **LAN** (mesma rede), o navegador pergunta seu endereço público a `api.ipify.org`. O site publicado conta as visitas com o Google Analytics, sem códigos, nomes de arquivos nem textos.
+
+No menu ficam **Configurações** (nome, modo de download e aviso ao terminar), **Estatísticas**, **Instalar o Drop** e **Sobre e doações**.
+
+### Instalar como aplicativo
+
+Em **Instalar o Drop**, toque em **Instalar**. No iPhone e no iPad, use o botão Compartilhar do navegador e **Adicionar à Tela de Início**; nos demais sem o botão, o menu do navegador. O Firefox no computador e os navegadores embutidos em outros apps não instalam. A mesma tela oferece o cliente e o aplicativo desktop para baixar.
+
+- No Android, o app instalado aparece em "Compartilhar" de outros apps (até 500 arquivos e 4 GiB). Os arquivos esperam na tela inicial até haver uma conexão.
+- Com **Avisar quando terminar**, uma notificação aparece quando as transferências acabam e o Drop está em segundo plano. No iPhone e no iPad, só no app instalado.
+- No celular, deixe a tela aberta até terminar: o sistema pode parar a página em segundo plano.
+- Instalado ou não, o Drop precisa do servidor para conectar; não há modo offline.
+
+### Navegadores
+
+Chrome ou Edge 119, Firefox 121, Safari 17.4, ou mais novos, em um endereço `https://` ou em `localhost`. Os testes automáticos usam só o Chrome; Firefox, Safari e celulares de verdade ainda não foram conferidos. Uma janela anônima pode aceitar apenas arquivos menores, e a página avisa o limite.
 
 ## Cliente de linha de comando
 
@@ -275,20 +325,80 @@ make build
 bin/server
 ```
 
-`GET /health` responde `{"ok":true,"sha":"dev"}`. O servidor é configurado por variáveis de ambiente:
+O servidor atende em todas as interfaces, só em HTTP. Em outro terminal:
 
-| Variável | Uso |
-|---|---|
-| `PORT` | Porta (padrão `4321`) |
-| `DROP_CLIENT_IP_HEADER` | Cabeçalho com o endereço do cliente, atrás de um proxy; vazio usa o da conexão |
-| `DROP_ALLOWED_ORIGINS` | Outras origens aceitas em `/ws`, separadas por vírgula |
-| `DROP_STUN_URLS` | Servidores STUN, separados por vírgula (padrão `stun:stun.l.google.com:19302`) |
+```sh
+curl http://localhost:4321/health
+```
+
+A resposta é `{"ok":true,"sha":"dev"}`. As [variáveis de ambiente](#variáveis-de-ambiente) são as mesmas da produção. Sem `make clients` antes da compilação, os endereços em `/downloads/` respondem 404.
 
 ## Publicar uma versão
 
 Quando os clientes instalados (linha de comando e desktop) precisarem avisar que há atualização, aumente em 1 o número `ClientVersion` em `internal/build/build.go` antes de compilar o servidor e os clientes.
 
 O servidor informa esse número a cada cliente que conecta (mensagem `welcome`). Um cliente com número menor mostra "Há uma versão nova do Drop" com o link de download: no modo interativo, no menu e na tela de espera; no modo rápido, em uma linha na saída de erro. A sessão continua normalmente. O aplicativo desktop mostra o aviso na janela, com o link do arquivo novo; ele não se atualiza sozinho.
+
+## Servidor em produção
+
+A imagem (`Dockerfile`) é `scratch` com um único executável, que traz a página, os arquivos dela e os quatro programas para download. Não usa volume e atende na porta `4321`. O argumento de build `BUILD_SHA` identifica o servidor e os clientes.
+
+Um push na `main` aciona `.gitea/workflows/deploy.yml`: ele monta a imagem com o commit, envia ao registro e atualiza o serviço no Swarm. Nenhum teste roda ali. Se a montagem falhar, a versão no ar continua.
+
+### Variáveis de ambiente
+
+| Variável | Padrão | O que é |
+|---|---|---|
+| `PORT` | `4321` | Porta |
+| `DROP_CLIENT_IP_HEADER` | vazio; na imagem, `CF-Connecting-IP` | Cabeçalho com o endereço do cliente; vazio usa o da conexão |
+| `DROP_ALLOWED_ORIGINS` | vazio | Outras origens aceitas em `/ws`, separadas por vírgula |
+| `DROP_STUN_URLS` | `stun:stun.l.google.com:19302` | Servidores STUN, separados por vírgula |
+
+Ao iniciar, o log diz de onde vem o endereço dos clientes, por exemplo `client addresses from header CF-Connecting-IP`.
+
+### Somente atrás do túnel
+
+A porta não pode ser alcançada a não ser pelo Cloudflare Tunnel. O servidor acredita no cabeçalho `CF-Connecting-IP`: quem chegasse direto escolheria o próprio endereço e escaparia do limite de códigos errados e de conexões. O túnel também fornece o HTTPS, que o navegador exige. Sem o túnel, defina `DROP_CLIENT_IP_HEADER` vazio.
+
+### Uma instância só
+
+Códigos, pareamentos e limites ficam na memória, e a página só funciona com os arquivos da mesma compilação. Use uma réplica, com atualização `stop-first` (o padrão do Swarm). Ao reiniciar:
+
+- transferências em andamento continuam pela conexão direta;
+- os códigos se perdem: links já enviados param de valer, e quem estava esperando recebe um código novo;
+- os clientes reconectam sozinhos, e uma página antiga é recarregada quando volta à tela inicial sem nada pendente.
+
+### Google Analytics
+
+Só uma compilação com `BUILD_SHA` conta visitas, na propriedade fixada em `cmd/server/main.go`. Nas configurações dessa propriedade, desligue antes de publicar:
+
+- a **medição otimizada** (*enhanced measurement*), que envia por conta própria os endereços dos links clicados e os nomes dos arquivos baixados, e um link em um texto recebido é conteúdo do usuário;
+- a **coleta de dados fornecidos pelo usuário** (*user-provided data*), que procura e-mails na página, onde ficam os textos recebidos.
+
+### Depois de publicar
+
+```sh
+curl https://drop.lzart.com.br/health
+for f in Drop-cli-linux_x64 Drop-cli-win_x64.exe Drop-linux_x64 Drop-win_x64.exe; do
+  curl -sI -o /dev/null -w "%{http_code} $f\n" "https://drop.lzart.com.br/downloads/$f"
+done
+```
+
+- `/health` mostra o commit publicado, e os quatro downloads respondem `200`.
+- Um celular e um computador em redes diferentes se conectam.
+- Com a aba de rede do navegador aberta, clicar em um link de um texto recebido e receber um texto com um e-mail não geram requisição ao Google Analytics.
+
+Quem usava a versão 1 no navegador, inclusive como app instalado, passa sozinho para a 2, sem o nome e as estatísticas antigos. O cliente de linha de comando e o aplicativo desktop da versão 1 precisam ser baixados de novo.
+
+### Voltar para a versão 1
+
+Rode de novo o workflow do último commit da versão 1 ou aponte o serviço para a imagem dele, no servidor do Swarm:
+
+```sh
+docker service update stack_<IMAGE_NAME> --image <REGISTRY>:5000/<IMAGE_NAME>:<commit>
+```
+
+`IMAGE_NAME` e `REGISTRY` são os do workflow. Os navegadores que já tinham passado para a 2 carregam a página da versão 1 pela rede, e o service worker dela volta a valer e apaga o que a 2 guardou em cache. Os links de download voltam a entregar a versão 1.
 
 ## Licença
 
