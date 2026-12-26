@@ -23,7 +23,7 @@ import (
 const stepLimit = 3 * time.Minute
 
 // TestEndToEnd runs the whole native stack: engines with real files, sessions, a
-// signaling server and WebRTC links on loopback.
+// signaling server and WebRTC links on this computer.
 func TestEndToEnd(t *testing.T) {
 	t.Run("1 MiB", func(t *testing.T) { testEndToEnd(t, 1<<20) })
 	t.Run("200 MiB", func(t *testing.T) {

@@ -60,6 +60,17 @@ A peer SHALL use at most the first 100 candidate messages that it receives for a
 - **WHEN** a peer receives 90 candidates before the remote description and 100 after it
 - **THEN** it uses 100 of them and the link is not affected by the others
 
+### Requirement: Loopback addresses of a native client
+A native client SHALL use addresses of the loopback interface for a link only when no other connected interface has an address besides IPv6 link-local ones, because a browser can refuse to check a loopback address of its peer.
+
+#### Scenario: Guest on the computer of a Firefox host
+- **WHEN** a native client joins a session that Firefox hosts on the same computer, and the computer has a network
+- **THEN** the native client offers no loopback candidate, and the link opens through an address of the network
+
+#### Scenario: Computer without a network
+- **WHEN** two native clients of one computer pair and no interface besides loopback has an address
+- **THEN** both offer their loopback addresses and the link opens
+
 ### Requirement: Link identifier
 `link` SHALL be a random string of 16 lowercase hexadecimal characters that the guest chooses for each new WebRTC connection. An offer with a `link` that is not current SHALL make the host close its current connection, if it has one, and answer with a new one. A peer SHALL ignore an answer or candidate whose `link` is not current, and a second offer with the current `link`.
 

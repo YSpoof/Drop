@@ -37,6 +37,9 @@ type scene struct {
 
 func newScene(t *testing.T) *scene {
 	t.Helper()
+	if !relayed().IsValid() {
+		t.Skip("the relays need an IPv4 address, and the network of this computer has only IPv6")
+	}
 	s := &scene{t: t, network: &network{t: t}, changed: make(chan struct{}, 1)}
 	s.url = startSignaling(t, s.network)
 	s.host = s.newPeer("host", true)
@@ -444,19 +447,30 @@ func (n *network) close() {
 }
 
 // relayed is the one address of this computer that the links use: the first IPv4
-// address of a network, or 127.0.0.1 without one, when links have only that.
+// address of a network, or 127.0.0.1 without one, when links have only that. It
+// is not valid when the network has only IPv6: links then leave 127.0.0.1 out,
+// and the relays carry IPv4.
 var relayed = sync.OnceValue(func() netip.Addr {
 	interfaces, _ := net.Interfaces()
+	hasNetwork := false
 	for _, i := range interfaces {
 		if i.Flags&net.FlagRunning == 0 || i.Flags&net.FlagLoopback != 0 {
 			continue
 		}
 		addrs, _ := i.Addrs()
 		for _, addr := range addrs {
-			if prefix, err := netip.ParsePrefix(addr.String()); err == nil && prefix.Addr().Is4() {
+			prefix, err := netip.ParsePrefix(addr.String())
+			if err != nil {
+				continue
+			}
+			if prefix.Addr().Is4() {
 				return prefix.Addr()
 			}
+			hasNetwork = hasNetwork || !prefix.Addr().IsLinkLocalUnicast()
 		}
+	}
+	if hasNetwork {
+		return netip.Addr{}
 	}
 	return netip.AddrFrom4([4]byte{127, 0, 0, 1})
 })

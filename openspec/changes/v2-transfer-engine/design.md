@@ -11,6 +11,7 @@ Measured in a spike with pion v4 and Chrome on loopback under load:
 - 15 to 36 MiB/s in both directions.
 - pion delivers 64 KiB and 256 KiB messages intact. No SDP or candidate patching was needed.
 - Chrome sends mDNS host candidates, which pion resolves by default.
+- Firefox hides its host addresses behind mDNS names too, and never checks a loopback address of its peer: a native client that offers 127.0.0.1 beside a network address can choose that pair for good, and the link to a Firefox host on the same computer does not open. So a native client leaves the loopback interface out whenever another interface has an address.
 - Chrome's maximum message size is 262,144 bytes, pion offers 1,073,741,823. Firefox reports about 1 GiB.
 - pion's `OnBufferedAmountLow` fires reliably when the amount falls below the mark.
 - pion's receive buffer is 1 MiB by default.

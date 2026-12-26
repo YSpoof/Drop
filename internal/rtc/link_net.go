@@ -46,6 +46,8 @@ func newLinkNet(ctx context.Context) (*linkNet, error) {
 // the computer of its host reaches the host from 127.0.0.1 too, and pion, which
 // prefers the first interface, would choose that way for good. Firefox answers
 // there but never checks a loopback address itself, so the link would not open.
+// The price: a link between two clients of one computer ends when the computer
+// loses its network.
 func usableInterfaces(all []*transport.Interface) []*transport.Interface {
 	const connected = net.FlagUp | net.FlagRunning
 	kept := make([]*transport.Interface, 0, len(all))
