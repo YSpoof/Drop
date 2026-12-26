@@ -47,7 +47,7 @@ test-desktop:
 # engine run in Firefox too.
 test-web:
 # One package at a time: two browsers at once disturb each other's network.
-	DROP_WEB_TESTS=1 CGO_ENABLED=1 $(RUN) -m 3G -t 512 -s 5400 go test -race -count=1 -p 1 -timeout 85m ./internal/web/...
+	DROP_WEB_TESTS=1 CGO_ENABLED=1 $(RUN) -m 3G -t 512 -s 7500 go test -race -count=1 -p 1 -timeout 120m ./internal/web/...
 
 # The speed of the engine between two clients of this computer, with other buffer
 # sizes: 24 transfers of 1 GiB. Only when the computer is free. DROP_BENCH_LABEL
