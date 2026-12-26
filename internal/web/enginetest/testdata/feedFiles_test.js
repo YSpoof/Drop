@@ -357,8 +357,8 @@ const batches = {
 };
 
 /** A guest whose files finish at once, each in a batch of its own. */
-async function finishedTogether(digits) {
-  const files = filesOf(digits);
+async function finishedTogether(digits, folder) {
+  const files = filesOf(digits, folder);
   const page = await offered(files);
   await page.send(...files.map((file) => pull([file])));
   await page.peer.send(files);
@@ -424,18 +424,42 @@ const automaticSaves = {
     equal(downloads.length, 2);
   },
 
+  // The interface clears the lists as soon as it has the end of the session.
+  async clearedOnTheEndOfTheSession() {
+    const files = filesOf("1234", "photos/");
+    const page = await offered(files);
+    await page.send(pull(files.slice(0, 2)), pull(files.slice(2)));
+    await page.peer.send([files[0], files[2]]);
+    page.feed.subscribe((event) => {
+      if (event.type === "sessionEnded") page.feed.send({type: "clear"});
+    });
+    await page.send({type: "end"});
+    await page.pass(5000);
+    equal((await page.ui.take("sessionEnded", "resetEnd")).map(({type}) => type), ["sessionEnded", "resetEnd"]);
+    equal(downloads, ["1.txt", "3.txt"]);
+  },
+
+  async sessionEndsWhileFilesWait() {
+    const page = await finishedTogether("12345", "photos/");
+    await page.pass(100);
+    equal(downloads, ["1.txt"]);
+    await page.send({type: "end"});
+    equal(downloads, ["1.txt", "photos.zip"]);
+    equal(await savedCopies(page), [copy("saved", "1", "1.txt"), copy("saved", "2345", "photos.zip")]);
+    await page.pass(5000);
+    equal([downloads.length, await savedCopies(page)], [2, []]);
+  },
+
   async clearedWhileFilesWait() {
-    const page = await finishedTogether("123456");
+    const page = await finishedTogether("123456", "photos/");
     await page.send({type: "end"});
     await page.ui.take();
     await page.send({type: "clear"});
     const events = await page.ui.take();
     await page.pass(5000);
-    equal(downloads, ["1.txt"]);
-    equal(events.filter(({type}) => type === "offerReceived").map(({name}) => name), [
-      "2.txt", "3.txt", "4.txt", "5.txt", "6.txt",
-    ]);
-    equal(events.filter(({type}) => type === "copyState").map(({state}) => state), Array(5).fill("ready"));
+    equal(downloads, ["1.txt", "photos.zip"]);
+    // All are saved, so none is left to be listed.
+    equal(events.filter(({type}) => type === "offerReceived" || type === "copyState"), []);
     await page.ui.expect();
   },
 };

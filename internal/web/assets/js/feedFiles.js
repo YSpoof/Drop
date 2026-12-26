@@ -52,6 +52,14 @@ export function createFeedFiles({store, timers, inSession, emit, onCopies, onRun
     if (ids) void save([...ids]);
   }
 
+  // The batches that wait are saved as one, so the browser gets one download and
+  // none of them needs a pause.
+  function saveQueued() {
+    const ids = queue.flatMap((batch) => [...batch]);
+    queue = [];
+    if (ids.length > 0) void save(ids);
+  }
+
   function startPause() {
     timers.clearTimeout(pause);
     pause = timers.setTimeout(saveNext, saveMillis);
@@ -246,7 +254,11 @@ export function createFeedFiles({store, timers, inSession, emit, onCopies, onRun
     },
 
     /** The session has ended, after the items changed with it. */
-    sessionEnded: giveUp,
+    sessionEnded() {
+      giveUp();
+      // The interface can clear the lists right after, so nothing can wait.
+      saveQueued();
+    },
 
     /** The lists are cleared, and the engine is not used any more. */
     close() {

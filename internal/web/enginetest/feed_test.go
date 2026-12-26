@@ -196,8 +196,17 @@ func TestFeedTransfer(t *testing.T) {
 	}
 }
 
-// Chrome drops the downloads of a tab after the tenth within a second.
-func TestFeedManyFilesFinishTogether(t *testing.T) {
+// manyFiles is a pair whose host offers more files than Chrome saves at once.
+type manyFiles struct {
+	b     *enginetest.Browser
+	guest feedTab
+	files map[string][]byte
+	// offers is the expression with the ids of the items of the guest.
+	offers string
+}
+
+func offerManyFiles(t *testing.T) manyFiles {
+	t.Helper()
 	b, host, guest, _ := feedPair(t)
 	dir := t.TempDir()
 	files := map[string][]byte{}
@@ -211,26 +220,89 @@ func TestFeedManyFilesFinishTogether(t *testing.T) {
 	host.drop(paths...)
 	offers := `tab.offers("` + strings.Join(names, `", "`) + `")`
 	guest.Wait(t, offers+`.every(Boolean)`)
-	guest.run(`for (const id of ` + offers + `) tab.send("pull", {ids: [id]})`)
+	return manyFiles{b, guest, files, offers}
+}
 
-	downloaded := map[string][]byte{}
-	for range files {
-		download := b.Download(t)
-		data, err := os.ReadFile(download.Path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		downloaded[download.Name] = data
+// pullEach pulls each file on its own, so each is a batch of its own.
+func (m manyFiles) pullEach() {
+	m.guest.t.Helper()
+	m.guest.run(`for (const id of ` + m.offers + `) tab.send("pull", {ids: [id]})`)
+}
+
+// download returns the name of the next download and its content.
+func (m manyFiles) download(t *testing.T) (name, path string, data []byte) {
+	t.Helper()
+	download := m.b.Download(t)
+	data, err := os.ReadFile(download.Path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, name := range names {
+	return download.Name, download.Path, data
+}
+
+func (m manyFiles) check(t *testing.T, downloaded map[string][]byte) {
+	t.Helper()
+	for name, want := range m.files {
 		t.Run(name, func(t *testing.T) {
-			if data, ok := downloaded[name]; !ok || !bytes.Equal(data, files[name]) {
-				t.Errorf("downloaded: %t, with %d bytes, want %d", ok, len(data), len(files[name]))
+			if data, ok := downloaded[name]; !ok || !bytes.Equal(data, want) {
+				t.Errorf("downloaded: %t, with %d bytes, want %d", ok, len(data), len(want))
 			}
 		})
 	}
-	guest.Wait(t, offers+`.every((id) => tab.seen.some(({type, state, ids}) => (
+}
+
+// Chrome drops the downloads of a tab after the tenth within a second.
+func TestFeedManyFilesFinishTogether(t *testing.T) {
+	m := offerManyFiles(t)
+	m.pullEach()
+
+	downloaded := map[string][]byte{}
+	for range m.files {
+		name, _, data := m.download(t)
+		downloaded[name] = data
+	}
+	m.check(t, downloaded)
+	m.guest.Wait(t, m.offers+`.every((id) => tab.seen.some(({type, state, ids}) => (
 		type === "copyState" && state === "saved" && ids.includes(id))))`)
+}
+
+// The files that still wait for their turn are saved as one zip, before the
+// interface has cleared the lists.
+func TestFeedSessionEndsWhileFilesWait(t *testing.T) {
+	m := offerManyFiles(t)
+	m.guest.run(`const left = new Set(` + m.offers + `);
+		tab.feed.subscribe(({type, id, state}) => {
+			if (type === "sessionEnded") tab.send("clear");
+			if (type === "receivedState" && state === "done" && left.delete(id) && left.size === 0) tab.send("end");
+		});`)
+	m.pullEach()
+
+	downloaded := map[string][]byte{}
+	for zipped := false; !zipped; {
+		name, path, data := m.download(t)
+		if zipped = strings.HasSuffix(name, ".zip"); !zipped {
+			downloaded[name] = data
+			continue
+		}
+		archive, err := zip.OpenReader(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer archive.Close()
+		for _, entry := range archive.File {
+			reader, err := entry.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := downloaded[entry.Name]; ok {
+				t.Errorf("%s is saved twice", entry.Name)
+			}
+			if downloaded[entry.Name], err = io.ReadAll(reader); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	m.check(t, downloaded)
 }
 
 func checkFolder(t *testing.T, path string, want map[string][]byte) {
