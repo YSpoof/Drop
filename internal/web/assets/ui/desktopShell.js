@@ -19,6 +19,19 @@ function commandOf({type, id, on}) {
   }
 }
 
+// Nothing can be added any more, but the listeners of ui/add.js still run in a page
+// that is inert.
+function refuseObjects() {
+  document.querySelector("#addTools [data-part=overlay]").togglePopover(false);
+  for (const type of ["dragenter", "dragover", "drop", "paste"]) {
+    addEventListener(type, (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+    }, {capture: true});
+  }
+}
+
 /**
  * Tells the shell about the app, from the events that only its feed has, and
  * opens every link of the page outside of its window.
@@ -52,10 +65,13 @@ export function connectDesktopShell({feed, openLink}) {
         else folders.set(event.addedId, event.name);
         return true;
       case "connectionLost":
+        away = event.type;
+        return true;
       case "appEnded":
       case "detached":
       case "quitting":
         away = event.type;
+        refuseObjects(); // Each of the three is the last event.
         return true;
       default:
         return false;

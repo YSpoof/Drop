@@ -39,7 +39,7 @@ templ desktopNotices(session Signal[Session], desktop Signal[Desktop]) {
 		</div>
 		<div id="fallbackNotice" class="mx-3 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-field bg-base-100 px-4 py-2.5 wide:mx-0" hidden?={ desktop.Get().Window != "tab" }>
 			<p class="min-w-0 flex-1 basis-60">{ text.FallbackNotice }</p>
-			@desktopButton("quitDrop", "leave", text.QuitDrop, "quit")
+			@quitButton(session, desktop)
 		</div>
 		<div id="updateNotice" class="mx-3 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-field bg-primary-soft px-4 py-2.5 wide:mx-0" hidden?={ !tellsUpdate(desktop.Get(), session.Get()) }>
 			<p class="min-w-0 flex-1 basis-60">{ text.UpdateAvailable("") }</p>
@@ -63,6 +63,51 @@ templ desktopNotices(session Signal[Session], desktop Signal[Desktop]) {
 			}
 		</ul>
 	</div>
+}
+
+// quitButton asks as leaveSheet does before it ends the app during transfers. It
+// hears the counts itself, and its sheet is open beside the one of the page.
+templ quitButton(session Signal[Session], desktop Signal[Desktop]) {
+	{{ unfinished := text.Unfinished() }}
+	{{ counts := State(ctx, Counts{}) }}
+	{{ sheet := State(ctx, Sheet{}) }}
+	{{ toasts := State(ctx, []Toast{}) }}
+	@Effect(isOver(session.Get()) || isGone(desktop.Get()), func(over bool) {
+		if over {
+			sheet.Set(Sheet{}) // Nothing is left to ask about.
+		}
+	})
+	<button
+		type="button"
+		id="quitDrop"
+		class="btn border-base-300 bg-base-100 text-base"
+		{ on.Window(on.Event("drop:counts", func(e Event) { counts.Set(DetailOf(e, counts.Get())) }))... }
+		{ on.Click(func() {
+			if losesTransfers(session.Get(), counts.Get()) {
+				sheet.Set(Sheet{Name: "quit"})
+			} else {
+				Dispatch("drop:desktopCommand", DesktopCommand{Type: "quit"})
+			}
+		})... }
+	>
+		@icon("leave", "size-5.5")
+		{ text.QuitDrop }
+	</button>
+	@sheetFrame("quit", text.ConfirmExitTitle, sheet, toasts, Join()) {
+		<p>{ countText(unfinished, counts.Get().Unfinished) + " " + text.LeaveKeeps }</p>
+		<div class="flex flex-wrap gap-2">
+			<button type="button" id="stayInDrop" class="btn flex-auto border-base-300 bg-base-100 text-base" { on.Click(func() { sheet.Set(Sheet{}) })... }>{ text.LeaveStay }</button>
+			<button
+				type="button"
+				id="quitNow"
+				class="btn flex-auto border-transparent bg-error-soft text-base text-error-text"
+				{ on.Click(func() {
+					sheet.Set(Sheet{})
+					Dispatch("drop:desktopCommand", DesktopCommand{Type: "quit"})
+				})... }
+			>{ text.QuitDrop }</button>
+		</div>
+	}
 }
 
 templ desktopButton(id, iconName, label, command string) {

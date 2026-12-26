@@ -1,6 +1,10 @@
 // The messages about what the desktop app could not do.
 
-import {fill} from "./format.js";
+import {fill, wordsFor} from "./format.js";
+
+// The page gives a refused text back and says so itself. After a click on a
+// notification, nobody waits for more than the page to come to the front.
+const quiet = new Set(["addText", "raise"]);
 
 /**
  * @param {object} config
@@ -10,7 +14,8 @@ import {fill} from "./format.js";
  */
 export function tellFailures({feed, toasts, texts}) {
   const {refused, reasons, commands, dropInstead} = texts;
-  // The default browser tells no path of a dropped file.
+  // The default browser tells no path of a dropped file, and an app that is away
+  // cannot ask for one.
   let canDrop = false;
 
   function tellRefused([name, ...others]) {
@@ -22,17 +27,24 @@ export function tellFailures({feed, toasts, texts}) {
   }
 
   function tellFailed({command, reason}) {
-    const failed = commands[command];
-    if (!failed) return;
+    // The app refuses the others for another reason only when the page was too
+    // early or too late with them, which the user cannot change.
+    const isKnown = Object.hasOwn(commands, command) || reason === "system";
+    if (quiet.has(command) || !isKnown) return;
+    const failed = wordsFor(commands, command);
     const isPicker = command === "pickFiles" || command === "pickFolder";
     const text = reasons[reason] ?? (isPicker && canDrop ? `${failed} ${dropInstead}` : failed);
-    toasts.add({kind: "error", text});
+    // Many commands can fail at once.
+    toasts.add({kind: "error", group: `failed ${text}`, text});
   }
 
   feed.subscribe((event) => {
     switch (event.type) {
       case "desktopInfo":
         canDrop = event.window === "app";
+        break;
+      case "connectionLost":
+        canDrop = false;
         break;
       case "dropResult":
         tellRefused(event.names);

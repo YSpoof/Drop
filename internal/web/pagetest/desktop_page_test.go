@@ -58,6 +58,10 @@ func (a *desktopApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ws.CloseNow()
+	// The page leaves an app that says nothing for a second, which a test can take.
+	if ws.Write(r.Context(), websocket.MessageText, []byte(`{"type":"reset"}`)) != nil {
+		return
+	}
 	a.connections <- ws
 	for {
 		_, data, err := ws.Read(r.Context())
@@ -93,6 +97,7 @@ func openDesktop(t *testing.T, prepare string) *desktopPage {
 	_, err := chromedp.Call(page.Context(), cdppage.AddScriptToEvaluateOnNewDocument, cdppage.AddScriptToEvaluateOnNewDocumentParams{
 		Source: `globalThis.violations = [];
 			addEventListener("securitypolicyviolation", ({effectiveDirective}) => violations.push(effectiveDirective));
+			addEventListener("drop:counts", ({detail}) => { globalThis.unfinished = detail.Unfinished; });
 			globalThis.feed = {async drawn() {
 				for (let frame = 0; frame < 4; frame++) {
 					const {promise, resolve} = Promise.withResolvers();
@@ -267,12 +272,11 @@ func (d *desktopPage) sent() event {
 	}
 }
 
+// wantNothingSent sends a command of its own, before which no other may come.
 func (d *desktopPage) wantNothingSent() {
 	d.t.Helper()
-	d.tell()
-	if n := len(d.app.commands); n > 0 {
-		d.t.Errorf("%d commands, the first is %v", n, <-d.app.commands)
-	}
+	enginetest.Eval[any](d.t, d.Page, `dispatchEvent(new CustomEvent("drop:desktopCommand", {detail: {Type: "openDownloads", Id: "", On: false}}))`)
+	d.wantSent(event{"type": "openDownloads"})
 }
 
 // waitToast waits for a message that says this.

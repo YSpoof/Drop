@@ -42,10 +42,17 @@ func TestDesktopAwaySharedNotices(t *testing.T) {
 	d.insert("Ana")
 	d.click(saveSettings)
 	d.wantVisible(settingsSheet, false)
-	d.wantToasts()
+	noSuccess := func() {
+		t.Helper()
+		if n := enginetest.Eval[int](t, d.Page, `document.querySelectorAll("#toasts [data-kind=success]").length`); n > 0 {
+			t.Errorf("%d messages say that it worked", n)
+		}
+	}
+	noSuccess()
 	d.openMenu(statsSheet)
 	d.confirm("#resetStats")
-	d.wantToasts()
+	noSuccess()
+	d.waitToast("error", text.CommandFailed("unknown"))
 
 	d.navigate() // An app that does not answer the first load.
 	away()

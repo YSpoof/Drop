@@ -61,6 +61,7 @@ func TestWorkerFiles(t *testing.T) {
 	for name, want := range map[string]bool{
 		"ui/web.js": true, "js/wire.js": true, "media/openSans.woff2": true, "media/icon192.png": true,
 		"media/preview.webp": false, "media/screenshotNarrow.webp": false, "media/screenshotWide.webp": false,
+		"ui/desktop.js": false, "ui/desktopFeed.js": false, "ui/desktopNotices.js": false, "ui/desktopShell.js": false,
 	} {
 		if got := strings.Contains(files, assets.Static.URL(name)); got != want {
 			t.Errorf("%s in the list: %t", name, got)

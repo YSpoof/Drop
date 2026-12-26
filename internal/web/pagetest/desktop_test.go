@@ -12,6 +12,8 @@ import (
 	"drop/internal/build"
 	"drop/internal/config"
 	"drop/internal/text"
+	"drop/internal/web"
+	"drop/internal/web/assets"
 	"drop/internal/web/enginetest"
 )
 
@@ -149,6 +151,22 @@ func TestDesktopControlsAreNotPublic(t *testing.T) {
 		p.push(ended("serverUnsupported", nil))
 		wantNone("update")
 		p.wantVisible("#updateNow", true)
+	})
+	t.Run("Requests of the page and its worker", func(t *testing.T) {
+		d := deploy(t, web.New(web.Config{ServiceWorker: true, Manifest: true}))
+		tab := d.tab(t)
+		tab.visit(t, "/")
+		tab.until(t, `(await navigator.serviceWorker.ready).active.state === "activated" && document.documentElement.dataset.drop === "started"`)
+		if d.asked("GET "+assets.Static.URL("ui/shared.js")) == 0 {
+			t.Error("the requests of the page were not seen")
+		}
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		for _, got := range d.requests {
+			if strings.Contains(got.line, "/ui/desktop") {
+				t.Errorf("a visitor of the public page got %s", got.line)
+			}
+		}
 	})
 }
 
@@ -346,118 +364,6 @@ func TestDesktopUpdateNotice(t *testing.T) {
 	})
 }
 
-// Covers "Fallback in the default browser", "End of the fallback" and "One active
-// page" for the page.
-func TestDesktopFallback(t *testing.T) {
-	d := openDesktop(t, "")
-	tab := linuxInfo(event{"window": "tab"})
-	wantGone := func(d *desktopPage, title, hint string) {
-		d.t.Helper()
-		d.waitFor(`document.querySelector("#desktopGone h1").checkVisibility()`)
-		d.do("")
-		d.wantText(desktopGone+" h1", title)
-		d.wantText(desktopGone+" p", hint)
-		d.wantHeadingFocused()
-		if !d.is(`document.querySelector("#host").closest("[inert]") !== null && !document.querySelector("dialog[open]")`) {
-			d.t.Error("the page behind can still be used")
-		}
-	}
-	t.Run("Quit button", func(t *testing.T) {
-		d := d.in(t)
-		d.load()
-		d.attach(tab)
-		d.wantText(fallbackNotice+" p", text.FallbackNotice)
-		d.wantText("#quitDrop", "Sair do Drop")
-		d.click("#quitDrop")
-		d.wantSent(event{"type": "quit"})
-		d.openMenu(settingsSheet)
-		d.say(event{"type": "quitting"})
-		wantGone(d, "O Drop foi encerrado", text.AppEndedTab)
-	})
-	t.Run("Two tabs in the default browser", func(t *testing.T) {
-		d := d.in(t)
-		d.load()
-		d.attachWith(tab, event{}) // The first run is open.
-		d.wantVisible(setupSheet, true)
-		d.say(event{"type": "detached"})
-		wantGone(d, "O Drop está aberto em outra aba", text.OpenElsewhereHint)
-		d.app.ws.CloseNow()
-		if n := len(d.app.connections); n > 0 {
-			t.Error("the page connected again")
-		}
-	})
-	t.Run("Detached before the first state", func(t *testing.T) {
-		d := d.in(t)
-		d.load()
-		d.say(event{"type": "detached"})
-		wantGone(d, "O Drop está aberto em outra aba", text.OpenElsewhereHint)
-	})
-	t.Run("File dropped there", func(t *testing.T) {
-		d := d.in(t)
-		d.loadConnected(tab)
-		d.dropObjects("a.txt")
-		d.say(event{"type": "dropResult", "batch": d.sent()["batch"], "refused": []int{0}})
-		d.waitToast("error", "O Drop não encontrou a.txt neste computador. Salve como arquivo e use Escolher arquivos ou Escolher pasta.")
-		d.say(commandFailed("pickFiles", "system"))
-		d.waitToast("error", "Não foi possível abrir a janela de escolha.")
-	})
-	t.Run("Window that the app closes", func(t *testing.T) {
-		d := d.in(t)
-		d.loadConnected(linuxInfo(nil), offer("r1", "a", 5), received("r1", "receiving"))
-		d.say(event{"type": "quitting"})
-		wantGone(d, "O Drop foi encerrado", text.AppEndedWindow)
-	})
-}
-
-// Covers "Lost connection to the app" for the page.
-func TestDesktopLostConnection(t *testing.T) {
-	d := openDesktop(t, "")
-	unreachable := func(d *desktopPage) {
-		d.t.Helper()
-		d.waitFor(`document.querySelector("#appUnreachable").checkVisibility()`)
-		d.wantText("#appUnreachable", text.AppUnreachable)
-	}
-	// The browser reports each refused attempt.
-	defer func() {
-		for _, problem := range d.browser.Problems() {
-			if !strings.Contains(problem, "/feed") {
-				t.Error(problem)
-			}
-		}
-	}()
-
-	d.load()
-	d.attach(linuxInfo(nil))
-	d.app.ws.CloseNow() // "Short interruption"
-	d.do(`window.seen = false; new MutationObserver(() => { seen = true; }).observe(document.querySelector("#appUnreachable"), {attributes: true})`)
-	d.connect()
-	d.attach(linuxInfo(nil))
-	if d.is("seen") {
-		t.Error("the page told about a short interruption")
-	}
-
-	d.app.away.Store(true)
-	d.app.ws.CloseNow()
-	unreachable(d)
-	d.click("#chooseFiles")
-	d.waitToast("error", "Não foi possível abrir a janela de escolha. Você também pode soltar os arquivos na janela do Drop.")
-	d.app.away.Store(false)
-	d.connect()
-	d.attach(linuxInfo(nil))
-	d.wantVisible("#appUnreachable", false)
-
-	d.app.away.Store(true)
-	d.app.ws.CloseNow()
-	unreachable(d)
-	d.do(`{ const now = performance.now.bind(performance); performance.now = () => now() + 60_000; }`)
-	d.waitFor(`document.querySelector("#desktopGone h1").checkVisibility()`)
-	d.wantText(desktopGone+" h1", "O Drop foi encerrado")
-
-	d.navigate() // An app that does not answer the first attempt either.
-	unreachable(d)
-	d.wantVisible(desktopGone, false)
-}
-
 // dropObjects drops files that a script made, which have no path.
 func (d *desktopPage) dropObjects(names ...string) {
 	d.t.Helper()
@@ -570,7 +476,7 @@ func TestDesktopStoredValues(t *testing.T) {
 		}
 		return others
 	}
-	take(3) // setupDone, and the name and the way to download
+	take(1) // setupDone
 	d.tell()
 	d.openMenu(settingsSheet)
 	d.wantChecked(notifyToggle, true) // On until the user turns it off.
@@ -578,8 +484,8 @@ func TestDesktopStoredValues(t *testing.T) {
 	d.do(`document.querySelector("#deviceName").select()`)
 	d.insert("Notebook da Ana")
 	d.click(saveSettings)
-	others := take(3)
-	if len(others) != 2 || others[0]["name"] != "Notebook da Ana" || others[1]["type"] != "setAutoDownload" {
+	others := take(2) // notify, and only the changed one of the settings of the feed
+	if len(others) != 1 || others[0]["name"] != "Notebook da Ana" {
 		t.Errorf("commands %v", others)
 	}
 	if fmt.Sprint(stored) != fmt.Sprint(event{"notify": "false", "setupDone": "true"}) {
@@ -647,11 +553,21 @@ func TestDesktopNotification(t *testing.T) {
 		t.Error("a notification appeared while the page was visible")
 	}
 
-	created, err := chromedp.CallBrowser(d.Context(), target.CreateTarget, target.CreateTargetParams{URL: "about:blank"})
-	if err != nil {
-		t.Fatal(err)
+	// hide lies another page over this one, and returns what takes it away.
+	hide := func() (show func()) {
+		created, err := chromedp.CallBrowser(d.Context(), target.CreateTarget, target.CreateTargetParams{URL: "about:blank"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.waitFor("document.hidden")
+		return func() {
+			if _, err := chromedp.CallBrowser(d.Context(), target.CloseTarget, target.CloseTargetParams{TargetID: created.TargetID}); err != nil {
+				t.Fatal(err)
+			}
+			d.waitFor("!document.hidden")
+		}
 	}
-	d.waitFor("document.hidden")
+	show := hide()
 	d.say(ends)
 	d.waitFor("shown.length === 1")
 	got := enginetest.Eval[string](t, d.Page, `shown[0].values[0] + " " + shown[0].values[1].body`)
@@ -664,11 +580,21 @@ func TestDesktopNotification(t *testing.T) {
 		shown[0].notification.dispatchEvent(new Event("click"));
 	}`)
 	d.wantSent(event{"type": "raise"})
+	d.wantNothingSent()
 	if !d.is("closings === 1 && questions === 0") {
 		t.Error("the click did not close the notification, or the page asked for the permission")
 	}
-	if _, err := chromedp.CallBrowser(d.Context(), target.CloseTarget, target.CloseTargetParams{TargetID: created.TargetID}); err != nil {
-		t.Fatal(err)
+	show()
+
+	// The setting off.
+	d.load()
+	d.attachWith(linuxInfo(nil), event{"setupDone": "true", "notify": "false"})
+	d.tell(append([]event{guest4821, connectedTo("Galaxy de Ana", false)}, storedFile("r1", "a.txt")...)...)
+	show = hide()
+	d.say(ends, storedSettings("depois", false))
+	d.waitFor(`document.querySelector("` + ownName + `").textContent === "depois"`)
+	if !d.is("shown.length === 0 && questions === 0") {
+		t.Error("a notification appeared although the setting is off")
 	}
-	d.waitFor("!document.hidden")
+	show()
 }

@@ -34,16 +34,15 @@ func TestAppLink(t *testing.T) {
 
 func TestGone(t *testing.T) {
 	for _, tt := range []struct {
-		away, window, title, hint string
+		away, title, hint string
 	}{
-		{"", "app", "", ""},
-		{"connectionLost", "tab", "", ""},
-		{"detached", "tab", text.OpenElsewhere, text.OpenElsewhereHint},
-		{"quitting", "tab", text.AppEnded, text.AppEndedTab},
-		{"appEnded", "app", text.AppEnded, text.AppEndedWindow},
-		{"appEnded", "", text.AppEnded, text.AppEndedTab},
+		{"", "", ""},
+		{"connectionLost", "", ""},
+		{"detached", text.OpenElsewhere, text.OpenElsewhereHint},
+		{"quitting", text.AppEnded, text.AppEndedHint},
+		{"appEnded", text.AppEnded, text.AppEndedHint},
 	} {
-		d := Desktop{Away: tt.away, Window: tt.window}
+		d := Desktop{Away: tt.away}
 		if title, hint := goneTitle(d), goneHint(d); title != tt.title || hint != tt.hint || isGone(d) != (title != "") {
 			t.Errorf("%+v: %q, %q", d, title, hint)
 		}

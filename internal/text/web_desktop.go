@@ -16,8 +16,7 @@ const (
 // What covers the page when it has no app any more.
 const (
 	AppEnded          = "O Drop foi encerrado"
-	AppEndedTab       = "Você já pode fechar esta aba. Para usar o Drop de novo, abra o aplicativo."
-	AppEndedWindow    = "Você já pode fechar esta janela. Para usar o Drop de novo, abra o aplicativo."
+	AppEndedHint      = "Você já pode fechar esta página. Para usar o Drop de novo, abra o aplicativo."
 	OpenElsewhere     = "O Drop está aberto em outra aba"
 	OpenElsewhereHint = "Esta aba ficou parada. Continue na outra, ou recarregue esta para usar o Drop aqui."
 )
@@ -28,7 +27,8 @@ type DesktopFailures struct {
 	// more, is no file or folder of this computer.
 	Refused Plural `json:"refused"`
 	// Reasons are the words for a reason, whatever the command. Commands has those
-	// for each command that failed for another reason.
+	// for a command that failed for another reason, with unknown for every other
+	// command.
 	Reasons  map[string]string `json:"reasons"`
 	Commands map[string]string `json:"commands"`
 	// DropInstead follows a file dialog that did not open.
@@ -54,6 +54,7 @@ func NewDesktopFailures() DesktopFailures {
 			"state":  CommandFailed("state"),
 		},
 		Commands: map[string]string{
+			"unknown":          CommandFailed("unknown"),
 			"host":             CommandFailed("unknown"),
 			"join":             CommandFailed("unknown"),
 			"pickFiles":        noDialog,

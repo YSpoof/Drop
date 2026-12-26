@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/yspoof/templstack/ui"
@@ -77,10 +78,14 @@ var (
 )
 
 // workerFiles returns the addresses of the files that the service worker keeps.
-// Only messengers and app stores load the pictures it leaves out.
+// Only messengers and app stores load the pictures it leaves out, and only the
+// desktop app its scripts.
 func workerFiles() []string {
 	var addresses []string
 	for _, name := range assets.Names() {
+		if strings.HasPrefix(name, "ui/desktop") {
+			continue
+		}
 		switch name {
 		case "media/preview.webp", "media/screenshotNarrow.webp", "media/screenshotWide.webp":
 		default:

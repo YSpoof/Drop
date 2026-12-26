@@ -4,7 +4,6 @@
 import {createDesktopFeed} from "./desktopFeed.js";
 import {tellFailures} from "./desktopNotices.js";
 import {connectDesktopShell} from "./desktopShell.js";
-import {addShowInFolder} from "./desktopTrays.js";
 import {shellReady, start} from "./start.js";
 
 /**
@@ -34,6 +33,23 @@ function listenEarly(feed) {
     },
   };
   return {firstState, pageFeed};
+}
+
+/**
+ * Gives each finished received file the action that shows it in the file
+ * manager. The view of the trays asks `model` for the actions of a row, and hands
+ * it the chosen one.
+ */
+function addShowInFolder({model, send}) {
+  const {actionsOf, act} = model;
+  const action = "showInFolder";
+  const isStored = ({kind, side, state}) => kind === "file" && side === "received" && state === "done";
+  model.actionsOf = (row) => (isStored(row) ? [action, ...actionsOf(row)] : actionsOf(row));
+  model.act = (side, key, chosen, onCommit) => {
+    if (chosen !== action) return act(side, key, chosen, onCommit);
+    send({type: action, id: model.row(side, key).id});
+    return undefined;
+  };
 }
 
 async function startPage() {

@@ -60,10 +60,8 @@ func goneHint(d Desktop) string {
 	switch {
 	case d.Away == "detached":
 		return text.OpenElsewhereHint
-	case isGone(d) && d.Window == "app":
-		return text.AppEndedWindow
 	case isGone(d):
-		return text.AppEndedTab
+		return text.AppEndedHint
 	default:
 		return ""
 	}
