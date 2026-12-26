@@ -33,18 +33,27 @@ export function createPublisher({shell, session, model, store, host, timers}) {
   /** @type {Known} */
   const known = {starting: true, connecting: false, missing: [], name: "", autoDownload: false};
   let countsTimer;
+  // Whether the shell knows of a transfer that has not ended.
+  let hasUnfinished = false;
+  let isLooking = false;
 
   const peerName = () => session().peer.replace(unsafe, "");
+
+  const totalsOf = (side) => model().row(side, "").totals;
+  const unfinishedOf = ({running, waiting}) => running + waiting;
+  const countUnfinished = () => unfinishedOf(totalsOf("own")) + unfinishedOf(totalsOf("received"));
 
   function publishCounts() {
     timers.clearTimeout(countsTimer);
     countsTimer = undefined;
-    const own = model().row("own", "").totals;
-    const received = model().row("received", "").totals;
+    const own = totalsOf("own");
+    const received = totalsOf("received");
+    const unfinished = countUnfinished();
+    hasUnfinished = unfinished > 0;
     shell.counts({
       toSend: own.offered + own.texts,
       toSendTexts: own.texts,
-      unfinished: own.running + own.waiting + received.running + received.waiting,
+      unfinished,
       unsaved: received.unsaved,
     });
   }
@@ -68,9 +77,19 @@ export function createPublisher({shell, session, model, store, host, timers}) {
       });
     },
 
-    /** The numbers of the items may have changed. They are read a moment later. */
+    /**
+     * The numbers of the items may have changed. They are read a moment later, but that the last
+     * transfer ended or a first one began is told as soon as the model has done its work: whether
+     * the page asks before it leaves a session depends on it.
+     */
     itemsChanged() {
       countsTimer ??= timers.setTimeout(publishCounts, countsMillis);
+      if (isLooking) return;
+      isLooking = true;
+      queueMicrotask(() => {
+        isLooking = false;
+        if (countUnfinished() > 0 !== hasUnfinished) publishCounts();
+      });
     },
 
     store() {

@@ -160,10 +160,6 @@ func TestEndToEndLeave(t *testing.T) {
 // The user leaves at the moment in which the row says that the last file is
 // complete.
 func TestEndToEndLeaveRightAfterATransfer(t *testing.T) {
-	// ui/publisher.js tells the shell the numbers of the items up to 250 ms late, and
-	// the button of the header decides with them. So the page asks, and says in
-	// the question that no transfer is running.
-	t.Skip("defect: the page asks before it leaves although every transfer has ended")
 	atBothSizes(t, func(p *livePage) {
 		p.site.slow(mib)
 		other := p.connect()

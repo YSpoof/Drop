@@ -192,6 +192,23 @@ func TestLeavingASession(t *testing.T) {
 		ownFile("o1", "c.txt", 10), ownState("o1", "sending"), ownFile("o2", "d.txt", 10), offer("r3", "e.txt", 10),
 	}
 
+	// The clock of the page stands still, so nothing here waits for the counts.
+	page.atEachSize(t, "Right after the last transfer ended", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest(offer("r1", "a.txt", 10), received("r1", "receiving"))
+		p.push(received("r1", "done"))
+		p.click(leaveButton)
+		p.wantVisible(leaveSheet, false)
+		p.wantScreen("home")
+	})
+
+	page.atEachSize(t, "Right after a transfer began", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest(offer("r1", "a.txt", 10))
+		p.push(received("r1", "pulled"))
+		p.click(leaveButton)
+		p.wantText(leaveSheet+" p", "1 arquivo ainda não terminou. Os arquivos que já chegaram continuam com você.")
+		p.wantScreen("transfer")
+	})
+
 	page.atEachSize(t, "Running transfers", "/", func(p *feedPage, wide bool) {
 		p.connectedGuest(running...)
 		p.click(leaveButton)
