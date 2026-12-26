@@ -47,7 +47,7 @@ func tabPair(t *testing.T) (b *enginetest.Browser, host, guest *enginetest.Page)
 	server := enginetest.NewServer(t)
 	// No default server, so that the test needs no internet: this one answers
 	// nobody.
-	serveSignaling(t, server, signaling.ICEServer{URLs: []string{"stun:127.0.0.1:9"}})
+	serveSignaling(t, server, signaling.ICEServer{URLs: []string{"stun:127.0.0.1:1024"}})
 	serveAddress(server)
 	b = enginetest.NewProfile(t).Start(t)
 	open := func(code string) *enginetest.Page {

@@ -27,9 +27,11 @@ const candidate = (link, port) => ({
 
 const complete = ({pc}) => until(() => pc.iceGatheringState === "complete", 15_000);
 
+// The handler is called: Firefox does not give an event that a script dispatched
+// to the handler of an attribute of a connection.
 function setState({pc}, state) {
   Object.defineProperty(pc, "connectionState", {value: state, configurable: true});
-  pc.dispatchEvent(new Event("connectionstatechange"));
+  pc.onconnectionstatechange(new Event("connectionstatechange"));
 }
 
 // A connection without a link as the guest, for channels that link.js does not
@@ -72,13 +74,15 @@ const cases = {
     closeAll(guest, host);
   },
 
+  // Neither browser blocks this port, which is reserved: nothing answers there.
   async iceServers() {
-    const iceServers = [{urls: ["stun:127.0.0.1:9"]}, {urls: ["turn:127.0.0.1:9"], username: "u", credential: "c"}];
+    const iceServers = [{urls: ["stun:127.0.0.1:1024"]}, {urls: ["turn:127.0.0.1:1024"], username: "u", credential: "c"}];
     const side = createSide("host", {iceServers});
     const used = side.pc.getConfiguration().iceServers;
-    equal(used.map(({urls, username, credential}) => [urls, username, credential]), [
-      [["stun:127.0.0.1:9"], "", ""],
-      [["turn:127.0.0.1:9"], "u", "c"],
+    // Firefox leaves out a name and a credential that Chrome returns as empty.
+    equal(used.map(({urls, username = "", credential = ""}) => [urls, username, credential]), [
+      [["stun:127.0.0.1:1024"], "", ""],
+      [["turn:127.0.0.1:1024"], "u", "c"],
     ]);
     closeAll(side);
     await throws(() => createLink({id: newLinkId(), role: "host", iceServers: [{urls: ["http://x"]}]}));
@@ -365,9 +369,10 @@ const cases = {
     }
   },
 
+  // The limit is stated, because that of Firefox is 1 GiB.
   async oversizedMessage() {
-    const {guest, host} = await openPair();
-    guest.link.sendFrame(new Uint8Array((1 << 18) + 1));
+    const {guest, host} = await openPair({pass: withLimit(`a=max-message-size:${1 << 18}\r\n`)});
+    guest.link.sendFrame(new Uint8Array(guest.link.frameSize + 1));
     await until(() => guest.ends.length > 0);
     equal(guest.ends, ["end", "lost"]);
     host.link.close();
@@ -522,8 +527,9 @@ const cases = {
     sides.host = createSide("host", {id, send: (data) => sides.guest.link.negotiate(data)});
     sides.guest = createSide("guest", {id, send: (data) => sides.host.link.negotiate(data)});
     const {guest, host} = sides;
+    // Both browsers refuse this one. Firefox takes "candidate:nonsense".
     for (const {link} of [guest, host]) {
-      link.negotiate({...candidate(id, 9), candidate: {candidate: "candidate:nonsense", sdpMid: "0"}});
+      link.negotiate({...candidate(id, 9), candidate: {candidate: "nonsense", sdpMid: "0"}});
     }
     await Promise.all([guest.opened, host.opened]);
     equal([guest.pc.refusedCandidates, host.pc.refusedCandidates], [1, 1]);
