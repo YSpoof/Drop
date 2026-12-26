@@ -37,13 +37,16 @@ type savedFile struct {
 func TestZipRead(t *testing.T) {
 	server := enginetest.NewServer(t)
 	b := enginetest.NewProfile(t).Start(t)
-	p := b.Open(t, server.URL+enginetest.AssetPath+"harness/blank.html")
-	p.Timeout = 3 * time.Minute
 	for _, name := range []string{
 		"plain", "extremeTimes", "sizeAtLimit", "positionAtLimit", "belowLimit",
 		"size", "position", "sizeAndPosition", "count", "belowCount", "entries5000", "entries65535",
 	} {
 		t.Run(name, func(t *testing.T) {
+			// A tab for each case: Chrome drops, without any sign, what a tab
+			// downloads after its first 10 downloads within a second.
+			p := b.Open(t, server.URL+blank)
+			defer p.Close()
+			p.Timeout = 3 * time.Minute
 			want := enginetest.Eval[savedZip](t, p,
 				fmt.Sprintf(`import("../test/zip_test.js").then((m) => m.save(%q))`, name))
 			download := b.Download(t)
