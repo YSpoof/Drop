@@ -39,6 +39,10 @@ const (
 	maxUnexpectedChannels = 8
 )
 
+// receiveBuffer is the size of the SCTP receive buffer of pion, or 0 for the
+// default of pion, 1 MiB. Only a measurement in the tests changes it.
+var receiveBuffer uint32
+
 // Reasons why a link ended, as returned by Link.Err.
 var (
 	// ErrClosed means that Close was called on this side.
@@ -147,6 +151,7 @@ func NewLink(cfg LinkConfig) (*Link, error) {
 	settings.SetNet(network)
 	settings.SetIncludeLoopbackCandidate(true)
 	settings.SetSCTPMaxMessageSize(transfer.MaxFrameSize)
+	settings.SetSCTPMaxReceiveBufferSize(receiveBuffer)
 	// With detached channels the link reads messages itself. It then also gets
 	// those that arrived right before the peer closed the connection.
 	settings.DetachDataChannels()

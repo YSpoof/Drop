@@ -11,6 +11,10 @@ import (
 	"github.com/pion/transport/v5/stdnet"
 )
 
+// tuneSocket, when not nil, is given each UDP socket that pion opens. Only a
+// measurement in the tests sets it.
+var tuneSocket func(transport.UDPConn)
+
 // linkNet is the network that pion sees for one link.
 type linkNet struct {
 	*stdnet.Net
@@ -78,6 +82,15 @@ func isLoopback(i *transport.Interface) bool { return i.Flags&net.FlagLoopback !
 
 // Interfaces returns the interfaces with the addresses that pion may use.
 func (n *linkNet) Interfaces() ([]*transport.Interface, error) { return n.interfaces, nil }
+
+// ListenUDP is net.ListenUDP, with tuneSocket applied to the socket.
+func (n *linkNet) ListenUDP(network string, addr *net.UDPAddr) (transport.UDPConn, error) {
+	conn, err := n.Net.ListenUDP(network, addr)
+	if err == nil && tuneSocket != nil {
+		tuneSocket(conn)
+	}
+	return conn, err
+}
 
 // ResolveUDPAddr is net.ResolveUDPAddr for a host and a port, but it stops when
 // the link ends.
