@@ -46,7 +46,7 @@ Every command that builds, generates or tests goes through `scripts/run.sh`, dir
 - [x] 5.2 Add `trayView.js` with rows for files, folders and texts, and `rate.js` of `v2-web-engine`; verify "Progress of a running item", "Folders", "Text items" and "Foreign text" with names and texts that hold markup, direction controls and 16 KiB
 - [x] 5.3 Add the actions of rows and folders and the buttons at the bottom; verify "Downloading", "Cancelling" and "Removing from the list" with the commands that reach the scripted feed
 - [x] 5.4 Connect `rowWindow.js`; verify "Long lists stay fast" with 5,000 items as `design.md` D15 states: `Emulation.setCPUThrottlingRate` 4, no long task above 100 ms, at most 101 rows, and the focus
-- [ ] 5.5 Add saving and limited storage; verify "Saving received files", "Limited storage" and "Items on the home screen" with `copyState` and `browserInfo` from the scripted feed, that `save` is sent within the click, that `commandFailed` with reason `share` shows its message, and that each of the two discard actions sends one command after the second activation
+- [x] 5.5 Add saving and limited storage; verify "Saving received files", "Limited storage" and "Items on the home screen" with `copyState` and `browserInfo` from the scripted feed, that `save` is sent within the click, that `commandFailed` with reason `share` shows its message, and that each of the two discard actions sends one command after the second activation
 
 ## 6. Adding
 
@@ -55,11 +55,11 @@ Every command that builds, generates or tests goes through `scripts/run.sh`, dir
 
 ## 7. Sheets and stored values
 
-- [ ] 7.1 Add `store.js` and the other `host` functions of the browser; verify with a unit page: two tabs that change different values, a value of an unknown newer version, and a storage that throws
-- [ ] 7.2 Add settings, statistics and about; verify "Settings" with an empty name, "Statistics" and "About"
-- [ ] 7.3 Add first run and donation reminder; verify "First run", "Donation reminder due" and "Donation reminder on an idle home screen", also when both are due and when the page was opened by a share link
-- [ ] 7.4 Add developer mode, phone hint and `analytics.js`; verify "Developer mode", "Hint on phones" and "Usage measurement" with a stand-in for the analytics host that records every request
-- [ ] 7.5 Verify "Controls", "Keyboard", "Window sizes and enlarged text", "Reduced motion" and "Light and dark" on every screen and sheet: names from the accessibility tree, sizes of touch areas, one whole session by keyboard, 320x568, text at 200 percent, both schemes; write pictures of every mockup state to `.tmp/shots/` and compare them with `mockups/v2/shots/b-*`
+- [x] 7.1 Add `store.js` and the other `host` functions of the browser; verify with a unit page: two tabs that change different values, a value of an unknown newer version, and a storage that throws
+- [x] 7.2 Add settings, statistics and about; verify "Settings" with an empty name, "Statistics" and "About"
+- [x] 7.3 Add first run and donation reminder; verify "First run", "Donation reminder due" and "Donation reminder on an idle home screen", also when both are due and when the page was opened by a share link
+- [x] 7.4 Add developer mode, phone hint and `analytics.js`; verify "Developer mode", "Hint on phones" and "Usage measurement" with a stand-in for the analytics host that records every request
+- [x] 7.5 Verify "Controls", "Keyboard", "Window sizes and enlarged text", "Reduced motion" and "Light and dark" on every screen and sheet: names from the accessibility tree, sizes of touch areas, one whole session by keyboard, 320x568, text at 200 percent, both schemes; write pictures of every mockup state to `.tmp/shots/` and compare them with `mockups/v2/shots/b-*`
 
 ## 8. Installed app and service workers
 
@@ -68,7 +68,7 @@ Every command that builds, generates or tests goes through `scripts/run.sh`, dir
 - [x] 8.3 Add `notify.js`, the click in the worker and the setting; verify "Finish notification", "Notification content", "Notification permission" and "Activating a notification" with two open tabs, permission granted and denied through the DevTools protocol, and with no worker and with `leaveV1.js` as the registered worker, where the notification appears after at most 1 second
 - [x] 8.4 Add `install.js` and the install sheet; verify "Install sheet" and "Installation without a browser prompt" with an injected prompt event, an iPhone user agent, display mode `standalone`, and all combinations of missing downloads
 - [x] 8.5 Add `worker/leaveV1.js` at `/service-worker.js`, `answer.js` as the first script in the head, and `testdata/v1/` with the page and worker logic of v1; verify "Move from v1", "Move without disturbing v2", "Open v1 pages beside a page of v2" and "Data of v1" in one profile: first v1, then v2; with one and two open v1 pages at `/`, where all are loaded again and none hangs; with `/?c=4821` alone, also with all other scripts held back for 10 seconds, where it is not loaded again; with `/?c=4821` beside an open v1 tab, where only the state after a reload of that tab is checked
-- [ ] 8.6 Take the two manifest screenshots from the finished interface; verify that Chrome's manifest check (`Page.getAppManifest`, `Page.getInstallabilityErrors`) reports no error
+- [x] 8.6 Take the two manifest screenshots from the finished interface; verify that Chrome's manifest check (`Page.getAppManifest`, `Page.getInstallabilityErrors`) reports no error
 
 ## 9. Image and integration
 
