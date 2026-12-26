@@ -58,7 +58,7 @@ templ home(session Signal[Session], counts Signal[Counts], settings Signal[Setti
 		}
 	})
 	<section id="home" class="flex min-h-0 flex-1 flex-col overflow-auto wide:grid wide:grid-cols-2 wide:grid-rows-[auto_minmax(0,1fr)] wide:gap-x-5" hidden?={ session.Get().Screen != "home" }>
-		@waitingItems(counts, heading)
+		@waitingItems(session, counts, heading)
 		<div class="grid flex-1 content-center justify-items-center gap-3.5 px-4 py-5 text-center wide:row-start-2 wide:gap-5.5 wide:rounded-box wide:bg-primary-soft">
 			<h1 class="text-[1.625rem] leading-tight font-bold tracking-tight outline-none! wide:text-3xl" tabindex="-1" { heading.Attr()... }>{ text.HomeShow }</h1>
 			<p class="text-muted">{ text.HomeShowHint }</p>

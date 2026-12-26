@@ -21,6 +21,7 @@ async function startPage() {
   let isActive = () => false;
   const host = {
     ...createPickers({root: document.getElementById("addTools"), feed, isActive: () => isActive()}),
+    // For a host that is whole: every link here is an element that opens by itself.
     openLink: (address) => window.open(address, "_blank", "noopener"),
     shareLink: (code) => shareLink && shareLink + code,
     defaultName: () => defaultName,

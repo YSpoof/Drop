@@ -14,8 +14,9 @@ templ trouble(browser Signal[Browser]) {
 	<noscript>
 		<p id="needsScripts" class="mx-3 mb-3 flex-none rounded-field bg-warning-soft px-4 py-3 text-warning-text wide:mx-0">{ text.NeedsScripts }</p>
 	</noscript>
-	// Shown by the stylesheet, because no script may run here.
-	<div id="notStarted" class="invisible max-h-0 flex-none animate-late overflow-hidden px-3 in-data-drop:hidden wide:px-0 noscript:hidden" role="alert">
+	// Shown by the stylesheet, because no script may run here. The page of the desktop
+	// app, whose entry marks the document, says itself that the app does not answer.
+	<div id="notStarted" class="invisible max-h-0 flex-none animate-late overflow-hidden px-3 in-data-drop:hidden in-data-desktop:hidden wide:px-0 noscript:hidden" role="alert">
 		<div class="mb-3 rounded-field bg-warning-soft px-4 py-3 text-warning-text">
 			<p class="font-bold">{ text.NotStartedTitle }</p>
 			<p>{ text.NotStarted }</p>

@@ -2,6 +2,7 @@ package pagetest
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/chromedp/chromedp"
@@ -9,6 +10,9 @@ import (
 	"drop/internal/downloads"
 	"drop/internal/web"
 )
+
+// blockNotifications makes the page think that the user has blocked them.
+const blockNotifications = `Object.defineProperty(Notification, "permission", {value: "denied", configurable: true}); feed.store.save({})`
 
 // Every sheet can be used on a small phone, and with the text at 200 percent.
 func TestSheetsOnASmallPhone(t *testing.T) {
@@ -23,6 +27,8 @@ func TestSheetsOnASmallPhone(t *testing.T) {
 		"setup":    {"#setupName", setupNext},
 		"donation": {"#donationPix", closeDonation},
 	}
+	const setupMode = "setup, second step"
+	sheets[setupMode] = []string{"label:has(#chooseDownloads)", "label:has(#allDownloads)", "#setupBack", setupNext}
 	for _, size := range []struct{ width, height, percent int64 }{{320, 568, 100}, {380, 800, 200}} {
 		for name, controls := range sheets {
 			t.Run(fmt.Sprint(name, "/", size.width, "/", size.percent), func(t *testing.T) {
@@ -33,9 +39,15 @@ func TestSheetsOnASmallPhone(t *testing.T) {
 				p.do(fmt.Sprintf(`document.documentElement.style.fontSize = "%d%%"`, size.percent))
 				p.attach()
 				p.do(offerInstall)
-				p.do(fmt.Sprintf(`dispatchEvent(new CustomEvent("drop:sheet", {detail: {Name: %q, Text: "", PasteThere: false}}))`, name))
+				p.do(blockNotifications)
+				sheet, _, _ := strings.Cut(name, ",")
+				p.do(fmt.Sprintf(`dispatchEvent(new CustomEvent("drop:sheet", {detail: {Name: %q, Text: "", PasteThere: false}}))`, sheet))
+				p.wantVisible("#notifyBlocked", name == "settings")
+				if name == setupMode {
+					p.click(setupNext)
+				}
 				p.wantFits(name)
-				p.wantReachable(name, append(controls, "#"+name+"Sheet [title=Fechar]")...)
+				p.wantReachable(name, append(controls, "#"+sheet+"Sheet [title=Fechar]")...)
 			})
 		}
 		t.Run(fmt.Sprint("home items/", size.width, "/", size.percent), func(t *testing.T) {

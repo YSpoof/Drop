@@ -116,6 +116,9 @@ func TestFinishNotification(t *testing.T) {
 		p.push(linkState("reconnecting"), received("r1", "interrupted"))
 		p.pass(20_000)
 		p.wantFeedCalls()
+		// The feed waits until the session is over.
+		p.push(because(received("r1", "failed"), "sessionEnded"), ended("lost", nil), ends(0, 0, 1))
+		p.wantFeedCalls("notify As transferências terminaram|1 arquivo falhou.")
 	})
 }
 

@@ -127,6 +127,20 @@ func TestItemsOnTheHomeScreen(t *testing.T) {
 		p.wantHeadingFocused()
 	})
 
+	page.atEachSize(t, "Items of the session just left", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest(append(photos, unsaved...)...)
+		p.click(leaveButton)
+		p.wantScreen("home")
+		p.wantVisible("#waitingItems", false)
+		p.push(ended("ended", nil))
+		p.pass(250)
+		p.wantVisible("#waitingItems", false)
+		p.wantAsked(asked{Type: "end"}, asked{Type: "clear"})
+		p.attach(unsaved...)
+		p.wantVisible(toSendLine, false)
+		p.wantText(unsavedLine+" p", "2 arquivos recebidos ainda não foram salvos.")
+	})
+
 	page.atEachSize(t, "Unwanted files", "/", func(p *feedPage, wide bool) {
 		p.attach(append(photos, unsaved...)...)
 		p.do(listenAsReader)

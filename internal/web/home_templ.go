@@ -118,7 +118,7 @@ func home(session Signal[Session], counts Signal[Counts], settings Signal[Settin
 			return templ_7745c5c3_Err
 		}
 		templstackref.VaryIn(ctx)
-		templ_7745c5c3_Err = waitingItems(counts, heading).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = waitingItems(session, counts, heading).Render(ctx, templ_7745c5c3_Buffer)
 		templstackref.VaryOut(ctx)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err

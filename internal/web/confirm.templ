@@ -11,7 +11,8 @@ import (
 // confirmButton asks with its own label before it acts: only a second activation
 // sends drop:confirmed, which confirmed handles. A double click is one
 // activation, and the question is gone when the focus leaves. about is the id of
-// the text that says what the button is about, or "".
+// the text that says what the button is about, which becomes a part of its name,
+// or "".
 templ confirmButton(id, label, question, about string, confirmed templ.Attributer) {
 	{{ button := Ref(ctx) }}
 	{{ asking := State(ctx, false) }}
@@ -25,7 +26,7 @@ templ confirmButton(id, label, question, about string, confirmed templ.Attribute
 				"border-base-300", !asking.Get(), "bg-base-100", !asking.Get(),
 				"border-transparent", asking.Get(), "bg-error-soft", asking.Get(), "text-error-text", asking.Get())... }
 			if about != "" {
-				aria-describedby={ about }
+				aria-labelledby={ id + " " + about }
 			}
 			data-armed={ If(armed.Get(), "true", "false") }
 			{ button.Attr()... }

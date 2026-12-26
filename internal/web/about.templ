@@ -9,7 +9,7 @@ import (
 	"drop/internal/text"
 )
 
-templ statsSheet(stats Signal[Stats], sheet Signal[Sheet], toasts Signal[[]Toast]) {
+templ statsSheet(stats Signal[Stats], desktop Signal[Desktop], sheet Signal[Sheet], toasts Signal[[]Toast]) {
 	{{ files := text.StatsFiles() }}
 	@sheetFrame("stats", text.MenuStats, sheet, toasts, Join()) {
 		<dl class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
@@ -33,7 +33,9 @@ templ statsSheet(stats Signal[Stats], sheet Signal[Sheet], toasts Signal[[]Toast
 		<p class="text-muted">{ text.StatsHint }</p>
 		@confirmButton("resetStats", text.ResetStats, text.StatsConfirm, "", on.Event("drop:confirmed", func() {
 			Dispatch("drop:resetStats")
-			Dispatch("drop:notice", "statsReset")
+			if desktop.Get().Away == "" { // Without the app nothing is reset.
+				Dispatch("drop:notice", "statsReset")
+			}
 		}))
 	}
 }
@@ -57,8 +59,13 @@ templ aboutSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) {
 	}
 }
 
-// donationSheet is due until the user closes it, in whatever way.
-templ donationSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) {
+// donationSheet is due until the user closes it, in whatever way and in any tab.
+templ donationSheet(settings Signal[Settings], sheet Signal[Sheet], toasts Signal[[]Toast]) {
+	@Effect(settings.Get().DonationDue, func(due bool) {
+		if !due && sheet.Get().Name == "donation" {
+			sheet.Set(Sheet{})
+		}
+	})
 	@sheetFrame("donation", text.DonationTitle, sheet, toasts, on.Close(func() {
 		if sheet.Get().Name == "donation" {
 			Dispatch("drop:donationClosed")
@@ -66,7 +73,6 @@ templ donationSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) {
 	})) {
 		<p>{ text.DonationBody }</p>
 		@pixKey("donationPix")
-		<button type="button" id="closeDonation" class="btn border-base-300 bg-base-100 text-base" { on.Click(func() { ElementByID("donationSheet").Close() })... }>{ text.Close }</button>
 	}
 }
 

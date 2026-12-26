@@ -23,7 +23,9 @@ import templstackref "github.com/yspoof/templstack/rx/ref"
 import templstackui "github.com/yspoof/templstack/ui/gen"
 
 // settingsSheet changes nothing until the user saves. It starts from the stored
-// values each time it opens.
+// values each time it opens. A value that changes later, because the feed tells it
+// late or another tab stored it, comes into its field unless the user changed that
+// field: one that still holds the value it was filled with.
 func settingsSheet(settings Signal[Settings], browser Signal[Browser], session Signal[Session], desktop Signal[Desktop], sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -44,7 +46,24 @@ func settingsSheet(settings Signal[Settings], browser Signal[Browser], session S
 		name := templstackref.SeedKeys(State(ctx, ""), "675355e7:0")
 		autoDownload := templstackref.SeedKeys(State(ctx, false), "675355e7:1")
 		notify := templstackref.SeedKeys(State(ctx, false), "675355e7:2")
-		templ_7745c5c3_Err = templstackref.EffectRef("28931c11.0", "28931c11.1", func() any { return sheet.Get().Name == "settings" }, func(open bool) {
+		filled := templstackref.SeedKeys(State(ctx, Settings{}), "675355e7:3")
+		templ_7745c5c3_Err = templstackref.EffectRef("28931c11.0", "28931c11.1", func() any { return settings.Get() }, func(stored Settings) {
+			before := filled.Get()
+			if name.Get() == before.Name {
+				name.Set(stored.Name)
+			}
+			if autoDownload.Get() == before.AutoDownload {
+				autoDownload.Set(stored.AutoDownload)
+			}
+			if notify.Get() == before.Notify {
+				notify.Set(stored.Notify)
+			}
+			filled.Set(stored)
+		}, []any{settings}, []any{filled, name, autoDownload, notify}).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templstackref.EffectRef("28931c11.2", "28931c11.3", func() any { return sheet.Get().Name == "settings" }, func(open bool) {
 			if open {
 				name.Set(settings.Get().Name)
 				autoDownload.Set(settings.Get().AutoDownload)
@@ -76,15 +95,17 @@ func settingsSheet(settings Signal[Settings], browser Signal[Browser], session S
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "form", templstackref.HandlerRef(ctx, "e", "submit", "28931c11.2", templstackref.Options(on.Prevent), func() {
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "form", templstackref.HandlerRef(ctx, "e", "submit", "28931c11.4", templstackref.Options(on.Prevent), func() {
 					changed := settings.Get()
 					changed.Name = strings.TrimSpace(name.Get())
 					changed.AutoDownload = autoDownload.Get()
 					changed.Notify = notify.Get()
 					Dispatch("drop:saveSettings", changed)
-					Dispatch("drop:notice", "settingsSaved")
+					if desktop.Get().Away == "" { // Without the app nothing is stored.
+						Dispatch("drop:notice", "settingsSaved")
+					}
 					sheet.Set(Sheet{})
-				}, settings, name, autoDownload, notify, sheet))
+				}, settings, name, autoDownload, notify, desktop, sheet))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -118,7 +139,7 @@ func settingsSheet(settings Signal[Settings], browser Signal[Browser], session S
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.AttrRef(ctx, "hidden", "28931c11.3", !browser.Get().CanNotify, browser))
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.AttrRef(ctx, "hidden", "28931c11.5", !browser.Get().CanNotify, browser))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -148,7 +169,7 @@ func settingsSheet(settings Signal[Settings], browser Signal[Browser], session S
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "p", templstackref.AttrRef(ctx, "hidden", "28931c11.4", !settings.Get().NotifyBlocked, settings))
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "p", templstackref.AttrRef(ctx, "hidden", "28931c11.6", !settings.Get().NotifyBlocked, settings))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -169,7 +190,7 @@ func settingsSheet(settings Signal[Settings], browser Signal[Browser], session S
 			var templ_7745c5c3_Var3 string
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(text.NotifyBlocked)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 42, Col: 156}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 60, Col: 156}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 			if templ_7745c5c3_Err != nil {
@@ -182,7 +203,7 @@ func settingsSheet(settings Signal[Settings], browser Signal[Browser], session S
 			var templ_7745c5c3_Var4 string
 			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(text.Save)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 44, Col: 88}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 62, Col: 88}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 			if templ_7745c5c3_Err != nil {
@@ -234,7 +255,7 @@ func nameField(id, label string, name Signal[string], browser Signal[Browser]) t
 		var templ_7745c5c3_Var6 string
 		templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 54, Col: 17}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 72, Col: 17}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 		if templ_7745c5c3_Err != nil {
@@ -247,7 +268,7 @@ func nameField(id, label string, name Signal[string], browser Signal[Browser]) t
 		var templ_7745c5c3_Var7 string
 		templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 54, Col: 49}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 72, Col: 49}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 		if templ_7745c5c3_Err != nil {
@@ -268,7 +289,7 @@ func nameField(id, label string, name Signal[string], browser Signal[Browser]) t
 			var templ_7745c5c3_Var8 string
 			templ_7745c5c3_Var8, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 57, Col: 10}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 75, Col: 10}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var8)
 			if templ_7745c5c3_Err != nil {
@@ -278,7 +299,7 @@ func nameField(id, label string, name Signal[string], browser Signal[Browser]) t
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "input", templstackref.AttrRef(ctx, "placeholder", "28931c11.5", browser.Get().DefaultName, browser))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "input", templstackref.AttrRef(ctx, "placeholder", "28931c11.7", browser.Get().DefaultName, browser))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -289,7 +310,7 @@ func nameField(id, label string, name Signal[string], browser Signal[Browser]) t
 			var templ_7745c5c3_Var9 string
 			templ_7745c5c3_Var9, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id + "Hint").Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 62, Col: 33}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 80, Col: 33}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var9)
 			if templ_7745c5c3_Err != nil {
@@ -320,7 +341,7 @@ func nameField(id, label string, name Signal[string], browser Signal[Browser]) t
 		var templ_7745c5c3_Var10 string
 		templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id + "Hint").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 65, Col: 21}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 83, Col: 21}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var10)
 		if templ_7745c5c3_Err != nil {
@@ -333,7 +354,7 @@ func nameField(id, label string, name Signal[string], browser Signal[Browser]) t
 		var templ_7745c5c3_Var11 string
 		templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(text.NameHint)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 65, Col: 66}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 83, Col: 66}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 		if templ_7745c5c3_Err != nil {
@@ -371,7 +392,7 @@ func toggle(id, label, hint string, value Signal[bool]) templ.Component {
 		var templ_7745c5c3_Var13 string
 		templ_7745c5c3_Var13, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id + "Label").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 72, Col: 26}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 90, Col: 26}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var13)
 		if templ_7745c5c3_Err != nil {
@@ -384,7 +405,7 @@ func toggle(id, label, hint string, value Signal[bool]) templ.Component {
 		var templ_7745c5c3_Var14 string
 		templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 72, Col: 64}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 90, Col: 64}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 		if templ_7745c5c3_Err != nil {
@@ -397,7 +418,7 @@ func toggle(id, label, hint string, value Signal[bool]) templ.Component {
 		var templ_7745c5c3_Var15 string
 		templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id + "Hint").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 73, Col: 25}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 91, Col: 25}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var15)
 		if templ_7745c5c3_Err != nil {
@@ -410,7 +431,7 @@ func toggle(id, label, hint string, value Signal[bool]) templ.Component {
 		var templ_7745c5c3_Var16 string
 		templ_7745c5c3_Var16, templ_7745c5c3_Err = templ.JoinStringErrs(hint)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 73, Col: 67}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 91, Col: 67}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var16))
 		if templ_7745c5c3_Err != nil {
@@ -431,7 +452,7 @@ func toggle(id, label, hint string, value Signal[bool]) templ.Component {
 			var templ_7745c5c3_Var17 string
 			templ_7745c5c3_Var17, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 75, Col: 46}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 93, Col: 46}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var17)
 			if templ_7745c5c3_Err != nil {
@@ -444,7 +465,7 @@ func toggle(id, label, hint string, value Signal[bool]) templ.Component {
 			var templ_7745c5c3_Var18 string
 			templ_7745c5c3_Var18, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id + "Label").Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 75, Col: 188}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 93, Col: 188}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var18)
 			if templ_7745c5c3_Err != nil {
@@ -457,7 +478,7 @@ func toggle(id, label, hint string, value Signal[bool]) templ.Component {
 			var templ_7745c5c3_Var19 string
 			templ_7745c5c3_Var19, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id + "Hint").Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 75, Col: 221}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 93, Col: 221}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var19)
 			if templ_7745c5c3_Err != nil {
@@ -490,7 +511,9 @@ func toggle(id, label, hint string, value Signal[bool]) templ.Component {
 }
 
 // setupSheet asks at the first use for the name and the way to download. Closing
-// it in any way ends the first run, without its last button with the defaults.
+// it in any way ends the first run, without its last button with the defaults. It
+// closes when another tab ended the first run. Values that change meanwhile come
+// into its fields as in settingsSheet.
 func setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -511,17 +534,39 @@ func setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal
 		step := templstackref.SeedKeys(State(ctx, 1), "0bc928e5:0")
 		name := templstackref.SeedKeys(State(ctx, ""), "0bc928e5:1")
 		mode := templstackref.SeedKeys(State(ctx, "choose"), "0bc928e5:2")
-		templ_7745c5c3_Err = templstackref.EffectRef("28931c11.6", "28931c11.7", func() any { return sheet.Get().Name == "setup" }, func(open bool) {
+		filled := templstackref.SeedKeys(State(ctx, Settings{}), "0bc928e5:3")
+		templ_7745c5c3_Err = templstackref.EffectRef("28931c11.8", "28931c11.9", func() any { return settings.Get() }, func(stored Settings) {
+			before := filled.Get()
+			if name.Get() == before.Name {
+				name.Set(stored.Name)
+			}
+			if mode.Get() == downloadModeOf(before) {
+				mode.Set(downloadModeOf(stored))
+			}
+			filled.Set(stored)
+		}, []any{settings}, []any{filled, name, mode}).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templstackref.EffectRef("28931c11.10", "28931c11.11", func() any { return settings.Get().SetupDone }, func(done bool) {
+			if done && sheet.Get().Name == "setup" {
+				sheet.Set(Sheet{})
+			}
+		}, []any{settings}, []any{sheet}).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templstackref.EffectRef("28931c11.12", "28931c11.13", func() any { return sheet.Get().Name == "setup" }, func(open bool) {
 			if open {
 				step.Set(1)
 				name.Set(settings.Get().Name)
-				mode.Set(If(settings.Get().AutoDownload, "all", "choose"))
+				mode.Set(downloadModeOf(settings.Get()))
 			}
 		}, []any{sheet}, []any{step, name, settings, mode}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templstackref.EffectRef("28931c11.8", "28931c11.9", func() any { return step.Get() }, func(shown int) {
+		templ_7745c5c3_Err = templstackref.EffectRef("28931c11.14", "28931c11.15", func() any { return step.Get() }, func(shown int) {
 			if sheet.Get().Name != "setup" {
 				return
 			}
@@ -556,7 +601,7 @@ func setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "form", templstackref.HandlerRef(ctx, "e", "submit", "28931c11.10", templstackref.Options(on.Prevent), func() {
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "form", templstackref.HandlerRef(ctx, "e", "submit", "28931c11.16", templstackref.Options(on.Prevent), func() {
 					if step.Get() == 1 {
 						step.Set(2)
 						return
@@ -593,7 +638,7 @@ func setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.AttrRef(ctx, "hidden", "28931c11.11", step.Get() != 1, step))
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.AttrRef(ctx, "hidden", "28931c11.17", step.Get() != 1, step))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -614,7 +659,7 @@ func setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal
 			var templ_7745c5c3_Var22 string
 			templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(text.SetupStep1)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 125, Col: 87}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 161, Col: 87}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var22))
 			if templ_7745c5c3_Err != nil {
@@ -640,7 +685,7 @@ func setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "fieldset", templstackref.AttrRef(ctx, "hidden", "28931c11.12", step.Get() != 2, step))
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "fieldset", templstackref.AttrRef(ctx, "hidden", "28931c11.18", step.Get() != 2, step))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -661,7 +706,7 @@ func setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal
 			var templ_7745c5c3_Var23 string
 			templ_7745c5c3_Var23, templ_7745c5c3_Err = templ.JoinStringErrs(text.SetupStep2)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 130, Col: 91}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 166, Col: 91}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var23))
 			if templ_7745c5c3_Err != nil {
@@ -674,7 +719,7 @@ func setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal
 			var templ_7745c5c3_Var24 string
 			templ_7745c5c3_Var24, templ_7745c5c3_Err = templ.JoinStringErrs(text.SetupMode)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 131, Col: 49}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 167, Col: 49}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var24))
 			if templ_7745c5c3_Err != nil {
@@ -704,11 +749,11 @@ func setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.AttrRef(ctx, "hidden", "28931c11.13", step.Get() != 2, step))
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.AttrRef(ctx, "hidden", "28931c11.19", step.Get() != 2, step))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "28931c11.14", func() { step.Set(1) }, step))
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "28931c11.20", func() { step.Set(1) }, step))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -729,7 +774,7 @@ func setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal
 			var templ_7745c5c3_Var25 string
 			templ_7745c5c3_Var25, templ_7745c5c3_Err = templ.JoinStringErrs(text.SetupBack)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 137, Col: 185}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 173, Col: 185}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var25))
 			if templ_7745c5c3_Err != nil {
@@ -739,7 +784,7 @@ func setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templstackref.TextRef("28931c11.15", If(step.Get() == 1, text.SetupNext, text.SetupStart), step).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = templstackref.TextRef("28931c11.21", If(step.Get() == 1, text.SetupNext, text.SetupStart), step).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -750,7 +795,7 @@ func setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signal
 			return nil
 		})
 		templstackref.VaryIn(ctx)
-		templ_7745c5c3_Err = sheetFrame("setup", text.SetupTitle, sheet, toasts, templstackref.OnRef(ctx, "close", "28931c11.16", func() {
+		templ_7745c5c3_Err = sheetFrame("setup", text.SetupTitle, sheet, toasts, templstackref.OnRef(ctx, "close", "28931c11.22", func() {
 			if !settings.Get().SetupDone {
 				done := settings.Get()
 				done.SetupDone = true
@@ -797,7 +842,7 @@ func downloadMode(value, label, hint string, mode Signal[string]) templ.Componen
 			var templ_7745c5c3_Var27 string
 			templ_7745c5c3_Var27, templ_7745c5c3_Err = templruntime.NewAttributeExpression(value + "Downloads").Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 146, Col: 66}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 182, Col: 66}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var27)
 			if templ_7745c5c3_Err != nil {
@@ -828,7 +873,7 @@ func downloadMode(value, label, hint string, mode Signal[string]) templ.Componen
 		var templ_7745c5c3_Var28 string
 		templ_7745c5c3_Var28, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 148, Col: 44}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 184, Col: 44}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var28))
 		if templ_7745c5c3_Err != nil {
@@ -841,7 +886,7 @@ func downloadMode(value, label, hint string, mode Signal[string]) templ.Componen
 		var templ_7745c5c3_Var29 string
 		templ_7745c5c3_Var29, templ_7745c5c3_Err = templ.JoinStringErrs(hint)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 149, Col: 48}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/settings.templ`, Line: 185, Col: 48}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var29))
 		if templ_7745c5c3_Err != nil {
@@ -859,6 +904,6 @@ var _ = templruntime.GeneratedTemplate
 
 // init registers the JavaScript of the reactive expressions of settings.templ, and the types of their captures.
 func init() {
-	templstackui.RegisterScript("28931c11", "[[(sheet) => (sheet.get().Name === \"settings\"), [\"s{Name:t,PasteThere:b}\"]], [(name, settings, autoDownload, notify) => (open) => { if (open) { name.set(settings.get().Name); autoDownload.set(settings.get().AutoDownload); notify.set(settings.get().Notify); } }, [\"st\", \"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\", \"sb\", \"sb\"]], [(settings, name, autoDownload, notify, sheet) => (e$) => { let changed = settings.get(); changed = $.put($.trimSpace(name.get()), changed, \"Name\"); changed = $.put(autoDownload.get(), changed, \"AutoDownload\"); changed = $.put(notify.get(), changed, \"Notify\"); $.dispatch(e$, \"drop:saveSettings\", changed); $.dispatch(e$, \"drop:notice\", \"settingsSaved\"); sheet.set(({Name: \"\", PasteThere: false})); }, [\"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\", \"st\", \"sb\", \"sb\", \"s{Name:t,PasteThere:b}\"]], [(browser) => (!browser.get().CanNotify), [\"s{Missing:[t],DefaultName:t,InstallWay:t,Installed:b,Phone:b,CanNotify:b}\"]], [(settings) => (!settings.get().NotifyBlocked), [\"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\"]], [(browser) => browser.get().DefaultName, [\"s{Missing:[t],DefaultName:t,InstallWay:t,Installed:b,Phone:b,CanNotify:b}\"]], [(sheet) => (sheet.get().Name === \"setup\"), [\"s{Name:t,PasteThere:b}\"]], [(step, name, settings, mode) => (open) => { if (open) { step.set(1n); name.set(settings.get().Name); mode.set($.cond(settings.get().AutoDownload, \"all\", \"choose\")); } }, [\"si\", \"st\", \"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\", \"st\"]], [(step) => step.get(), [\"si\"]], [(sheet) => (shown) => { if ((sheet.get().Name !== \"setup\")) { return; } if ((shown === 1n)) { $.byID(\"setupStep1\").focus(); } else { $.byID(\"setupStep2\").focus(); } }, [\"s{Name:t,PasteThere:b}\"]], [(step, settings, name, mode) => (e$) => { if ((step.get() === 1n)) { step.set(2n); return; } let chosen = settings.get(); chosen = $.put($.trimSpace(name.get()), chosen, \"Name\"); chosen = $.put((mode.get() === \"all\"), chosen, \"AutoDownload\"); chosen = $.put(true, chosen, \"SetupDone\"); $.dispatch(e$, \"drop:saveSettings\", chosen); $.byID(\"setupSheet\").close(); }, [\"si\", \"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\", \"st\", \"st\"]], [(step) => (step.get() !== 1n), [\"si\"]], [(step) => (step.get() !== 2n), [\"si\"]], [(step) => (step.get() !== 2n), [\"si\"]], [(step) => () => { step.set(1n); }, [\"si\"]], [(step) => $.cond((step.get() === 1n), \"Continuar\", \"Come\\u00e7ar\"), [\"si\"]], [(settings) => (e$) => { if ((!settings.get().SetupDone)) { let done = settings.get(); done = $.put(true, done, \"SetupDone\"); $.dispatch(e$, \"drop:saveSettings\", done); } }, [\"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\"]]]")
-	templstackref.RegisterCaptures("28931c11", [][]string{{"s{Name:t,PasteThere:b}"}, {"st", "s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}", "sb", "sb"}, {"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}", "st", "sb", "sb", "s{Name:t,PasteThere:b}"}, {"s{Missing:[t],DefaultName:t,InstallWay:t,Installed:b,Phone:b,CanNotify:b}"}, {"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}"}, {"s{Missing:[t],DefaultName:t,InstallWay:t,Installed:b,Phone:b,CanNotify:b}"}, {"s{Name:t,PasteThere:b}"}, {"si", "st", "s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}", "st"}, {"si"}, {"s{Name:t,PasteThere:b}"}, {"si", "s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}", "st", "st"}, {"si"}, {"si"}, {"si"}, {"si"}, {"si"}, {"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}"}})
+	templstackui.RegisterScript("28931c11", "[[(settings) => settings.get(), [\"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\"]], [(filled, name, autoDownload, notify) => (stored) => { let before = filled.get(); if ((name.get() === before.Name)) { name.set(stored.Name); } if ((autoDownload.get() === before.AutoDownload)) { autoDownload.set(stored.AutoDownload); } if ((notify.get() === before.Notify)) { notify.set(stored.Notify); } filled.set(stored); }, [\"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\", \"st\", \"sb\", \"sb\"]], [(sheet) => (sheet.get().Name === \"settings\"), [\"s{Name:t,PasteThere:b}\"]], [(name, settings, autoDownload, notify) => (open) => { if (open) { name.set(settings.get().Name); autoDownload.set(settings.get().AutoDownload); notify.set(settings.get().Notify); } }, [\"st\", \"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\", \"sb\", \"sb\"]], [(settings, name, autoDownload, notify, desktop, sheet) => (e$) => { let changed = settings.get(); changed = $.put($.trimSpace(name.get()), changed, \"Name\"); changed = $.put(autoDownload.get(), changed, \"AutoDownload\"); changed = $.put(notify.get(), changed, \"Notify\"); $.dispatch(e$, \"drop:saveSettings\", changed); if ((desktop.get().Away === \"\")) { $.dispatch(e$, \"drop:notice\", \"settingsSaved\"); } sheet.set(({Name: \"\", PasteThere: false})); }, [\"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\", \"st\", \"sb\", \"sb\", \"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\", \"s{Name:t,PasteThere:b}\"]], [(browser) => (!browser.get().CanNotify), [\"s{Missing:[t],DefaultName:t,InstallWay:t,Installed:b,Phone:b,CanNotify:b}\"]], [(settings) => (!settings.get().NotifyBlocked), [\"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\"]], [(browser) => browser.get().DefaultName, [\"s{Missing:[t],DefaultName:t,InstallWay:t,Installed:b,Phone:b,CanNotify:b}\"]], [(settings) => settings.get(), [\"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\"]], [(filled, name, mode) => { const downloadModeOf = (set) => { if (set.AutoDownload) { return \"all\"; } return \"choose\"; }; return (stored) => { let before = filled.get(); if ((name.get() === before.Name)) { name.set(stored.Name); } if ((mode.get() === downloadModeOf(before))) { mode.set(downloadModeOf(stored)); } filled.set(stored); }; }, [\"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\", \"st\", \"st\"]], [(settings) => settings.get().SetupDone, [\"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\"]], [(sheet) => (done) => { if ((done && (sheet.get().Name === \"setup\"))) { sheet.set(({Name: \"\", PasteThere: false})); } }, [\"s{Name:t,PasteThere:b}\"]], [(sheet) => (sheet.get().Name === \"setup\"), [\"s{Name:t,PasteThere:b}\"]], [(step, name, settings, mode) => { const downloadModeOf = (set) => { if (set.AutoDownload) { return \"all\"; } return \"choose\"; }; return (open) => { if (open) { step.set(1n); name.set(settings.get().Name); mode.set(downloadModeOf(settings.get())); } }; }, [\"si\", \"st\", \"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\", \"st\"]], [(step) => step.get(), [\"si\"]], [(sheet) => (shown) => { if ((sheet.get().Name !== \"setup\")) { return; } if ((shown === 1n)) { $.byID(\"setupStep1\").focus(); } else { $.byID(\"setupStep2\").focus(); } }, [\"s{Name:t,PasteThere:b}\"]], [(step, settings, name, mode) => (e$) => { if ((step.get() === 1n)) { step.set(2n); return; } let chosen = settings.get(); chosen = $.put($.trimSpace(name.get()), chosen, \"Name\"); chosen = $.put((mode.get() === \"all\"), chosen, \"AutoDownload\"); chosen = $.put(true, chosen, \"SetupDone\"); $.dispatch(e$, \"drop:saveSettings\", chosen); $.byID(\"setupSheet\").close(); }, [\"si\", \"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\", \"st\", \"st\"]], [(step) => (step.get() !== 1n), [\"si\"]], [(step) => (step.get() !== 2n), [\"si\"]], [(step) => (step.get() !== 2n), [\"si\"]], [(step) => () => { step.set(1n); }, [\"si\"]], [(step) => $.cond((step.get() === 1n), \"Continuar\", \"Come\\u00e7ar\"), [\"si\"]], [(settings) => (e$) => { if ((!settings.get().SetupDone)) { let done = settings.get(); done = $.put(true, done, \"SetupDone\"); $.dispatch(e$, \"drop:saveSettings\", done); } }, [\"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\"]]]")
+	templstackref.RegisterCaptures("28931c11", [][]string{{"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}"}, {"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}", "st", "sb", "sb"}, {"s{Name:t,PasteThere:b}"}, {"st", "s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}", "sb", "sb"}, {"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}", "st", "sb", "sb", "s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}", "s{Name:t,PasteThere:b}"}, {"s{Missing:[t],DefaultName:t,InstallWay:t,Installed:b,Phone:b,CanNotify:b}"}, {"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}"}, {"s{Missing:[t],DefaultName:t,InstallWay:t,Installed:b,Phone:b,CanNotify:b}"}, {"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}"}, {"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}", "st", "st"}, {"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}"}, {"s{Name:t,PasteThere:b}"}, {"s{Name:t,PasteThere:b}"}, {"si", "st", "s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}", "st"}, {"si"}, {"s{Name:t,PasteThere:b}"}, {"si", "s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}", "st", "st"}, {"si"}, {"si"}, {"si"}, {"si"}, {"si"}, {"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}"}})
 }

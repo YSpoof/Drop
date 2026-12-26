@@ -42,6 +42,13 @@ func (p *feedPage) wantChecked(selector string, want bool) {
 	}
 }
 
+func (p *feedPage) wantValue(selector, want string) {
+	p.t.Helper()
+	if got := enginetest.Eval[string](p.t, p.Page, fmt.Sprintf("document.querySelector(%q).value", selector)); got != want {
+		p.t.Errorf("%s holds %q, want %q", selector, got, want)
+	}
+}
+
 // toggle clicks the row of a switch, which is larger than the switch.
 func (p *feedPage) toggle(selector string) {
 	p.t.Helper()
@@ -64,7 +71,7 @@ func TestSettings(t *testing.T) {
 		p.wantAsked()
 		p.click(saveSettings)
 		p.wantVisible(settingsSheet, false)
-		p.wantAsked(asked{Type: "setName"}, asked{Type: "setAutoDownload", On: true})
+		p.wantAsked(asked{Type: "setAutoDownload", On: true})
 		p.wantToasts(settingsSaved)
 		if !p.is(`document.activeElement.getAttribute("popovertarget") === "appMenu"`) {
 			p.t.Error("the focus did not return to the button of the menu")
@@ -90,7 +97,7 @@ func TestSettings(t *testing.T) {
 		p.press("\b")
 		p.insert("  ")
 		p.press("\r")
-		p.wantAsked(asked{Type: "setName"}, asked{Type: "setAutoDownload"})
+		p.wantAsked(asked{Type: "setName"})
 		p.push(storedSettings("", false))
 		p.openMenu(settingsSheet)
 		if got := enginetest.Eval[string](p.t, p.Page, value+` + "|" + document.querySelector("#deviceName").placeholder`); got != "|Celular Android" {
@@ -104,7 +111,32 @@ func TestSettings(t *testing.T) {
 		p.click(nameInput)
 		p.press(strings.Repeat("a", 45))
 		p.click(saveSettings)
-		p.wantAsked(asked{Type: "setName", Name: strings.Repeat("a", 40)}, asked{Type: "setAutoDownload"})
+		p.wantAsked(asked{Type: "setName", Name: strings.Repeat("a", 40)})
+	})
+
+	// The menu works before the feed has told the stored values.
+	page.atEachSize(t, "Opened before the values are known", "/", func(p *feedPage, wide bool) {
+		p.openMenu(settingsSheet)
+		p.attach(storedSettings("Ana", true))
+		p.wantValue(nameInput, "Ana")
+		p.wantChecked(autoToggle, true)
+		p.click(saveSettings)
+		p.wantAsked()
+	})
+
+	page.atEachSize(t, "Values that change below the fingers", "/", func(p *feedPage, wide bool) {
+		p.openMenu(settingsSheet)
+		p.click(nameInput)
+		p.insert("Bia")
+		p.attach(storedSettings("Ana", true))
+		p.wantValue(nameInput, "Bia")
+		p.wantChecked(autoToggle, true)
+		p.toggle(autoToggle)
+		p.push(storedSettings("Caio", true))
+		p.wantValue(nameInput, "Bia")
+		p.wantChecked(autoToggle, false)
+		p.click(saveSettings)
+		p.wantAsked(asked{Type: "setName", Name: "Bia"}, asked{Type: "setAutoDownload"})
 	})
 
 	page.atEachSize(t, "Closed without saving", "/", func(p *feedPage, wide bool) {
@@ -248,6 +280,18 @@ func TestNotificationPermission(t *testing.T) {
 		p.wantVisible("#notifyBlocked", true)
 	})
 
+	// A question that the user closes blocks nothing.
+	page.atEachSize(t, "Not answered", "/", func(p *feedPage, wide bool) {
+		p.do(`feed.store.save({notify: false})`)
+		p.askingBrowser("default")
+		p.attach()
+		p.openMenu(settingsSheet)
+		p.toggle(notifyToggle)
+		p.click(saveSettings)
+		p.wantQuestions(true)
+		p.wantToasts(settingsSaved)
+		p.wantNotify(false)
+	})
 }
 
 func TestStatistics(t *testing.T) {

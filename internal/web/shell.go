@@ -262,6 +262,14 @@ func dueSheet(s Session, c Counts, set Settings, open Sheet, busy bool) string {
 	return ""
 }
 
+// downloadModeOf returns the choice of the first run that a stored value means.
+func downloadModeOf(set Settings) string {
+	if set.AutoDownload {
+		return "all"
+	}
+	return "choose"
+}
+
 func inSession(s Session) bool { return s.Screen == "waiting" || s.Screen == "transfer" }
 
 func reconnecting(s Session) bool { return s.Link == "reconnecting" }

@@ -102,7 +102,7 @@ func TestShellPictures(t *testing.T) {
 	for _, name := range []string{"settings", "stats", "install", "about", "setup", "donation"} {
 		statements["Folha "+name] = fmt.Sprintf(openSheet, name)
 	}
-	statements["Bloqueio"] = `Object.defineProperty(Notification, "permission", {value: "denied", configurable: true}); feed.store.save({});` + statements["Folha settings"]
+	statements["Bloqueio"] = blockNotifications + ";" + statements["Folha settings"]
 	statements["Zerar"] = `feed.store.countFile(true, 1_395_864_371); feed.store.countFile(false, 88_000);` + statements["Folha stats"] +
 		`await feed.drawn(); document.querySelector("#resetStats").click()`
 	statements["Oferta"] = offerInstall + ";" + statements["Folha install"]

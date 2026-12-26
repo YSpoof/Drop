@@ -8,8 +8,9 @@ import (
 )
 
 // waitingItems says above the two ways to connect what is there without a
-// session: items to send, and received files that were never saved.
-templ waitingItems(counts Signal[Counts], heading ElementRef) {
+// session: items to send, and received files that were never saved. Until the
+// session before is over, its items are still in the counts and nothing shows.
+templ waitingItems(session Signal[Session], counts Signal[Counts], heading ElementRef) {
 	{{ filesToSend := text.FilesToSend() }}
 	{{ itemsToSend := text.ItemsToSend() }}
 	{{ unsaved := text.UnsavedFiles() }}
@@ -24,7 +25,7 @@ templ waitingItems(counts Signal[Counts], heading ElementRef) {
 	<div
 		id="waitingItems"
 		class="grid flex-none gap-2 px-4 pt-1 wide:col-span-2 wide:px-0 wide:pb-5"
-		hidden?={ counts.Get().ToSend == 0 && counts.Get().Unsaved == 0 }
+		hidden?={ !session.Get().Ready || counts.Get().ToSend == 0 && counts.Get().Unsaved == 0 }
 		{ on.FocusIn(func() { focused.Set(true) })... }
 		{ on.FocusOut(func() { focused.Set(false) })... }
 	>
@@ -37,7 +38,7 @@ templ waitingItems(counts Signal[Counts], heading ElementRef) {
 			@icon("down", "size-5.5 text-primary-text")
 			<p id="unsavedText" class="min-w-0 flex-1 basis-36 font-semibold">{ countText(unsaved, counts.Get().Unsaved) }</p>
 			<div class="flex flex-wrap gap-2">
-				<button type="button" id="saveUnsaved" class="btn btn-primary text-base" aria-describedby="unsavedText" { on.Click(func() { Dispatch("drop:saveAll") })... }>
+				<button type="button" id="saveUnsaved" class="btn btn-primary text-base" aria-labelledby="saveUnsaved unsavedText" { on.Click(func() { Dispatch("drop:saveAll") })... }>
 					@icon("save", "size-5.5")
 					{ text.Save }
 				</button>

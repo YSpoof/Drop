@@ -21,7 +21,7 @@ import templstackref "github.com/yspoof/templstack/rx/ref"
 
 import templstackui "github.com/yspoof/templstack/ui/gen"
 
-func statsSheet(stats Signal[Stats], sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
+func statsSheet(stats Signal[Stats], desktop Signal[Desktop], sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -147,8 +147,10 @@ func statsSheet(stats Signal[Stats], sheet Signal[Sheet], toasts Signal[[]Toast]
 			templstackref.VaryIn(ctx)
 			templ_7745c5c3_Err = confirmButton("resetStats", text.ResetStats, text.StatsConfirm, "", templstackref.OnRef(ctx, "drop:confirmed", "c0dcfa22.4", func() {
 				Dispatch("drop:resetStats")
-				Dispatch("drop:notice", "statsReset")
-			})).Render(ctx, templ_7745c5c3_Buffer)
+				if desktop.Get().Away == "" { // Without the app nothing is reset.
+					Dispatch("drop:notice", "statsReset")
+				}
+			}, desktop)).Render(ctx, templ_7745c5c3_Buffer)
 			templstackref.VaryOut(ctx)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -203,7 +205,7 @@ func aboutSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 			var templ_7745c5c3_Var8 string
 			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(text.AboutBody)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 43, Col: 21}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 45, Col: 21}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 			if templ_7745c5c3_Err != nil {
@@ -216,7 +218,7 @@ func aboutSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 			var templ_7745c5c3_Var9 string
 			templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(text.DonationTitle)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 45, Col: 45}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 47, Col: 45}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 			if templ_7745c5c3_Err != nil {
@@ -229,7 +231,7 @@ func aboutSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 			var templ_7745c5c3_Var10 string
 			templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(text.DonationBody)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 46, Col: 25}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 48, Col: 25}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
 			if templ_7745c5c3_Err != nil {
@@ -250,7 +252,7 @@ func aboutSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 			var templ_7745c5c3_Var11 string
 			templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(text.AboutContact)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 50, Col: 22}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 52, Col: 22}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 			if templ_7745c5c3_Err != nil {
@@ -263,7 +265,7 @@ func aboutSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 			var templ_7745c5c3_Var12 string
 			templ_7745c5c3_Var12, templ_7745c5c3_Err = templruntime.NewAttributeExpression("mailto:" + text.ContactAddress).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 51, Col: 147}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 53, Col: 147}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var12)
 			if templ_7745c5c3_Err != nil {
@@ -276,7 +278,7 @@ func aboutSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 			var templ_7745c5c3_Var13 string
 			templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(text.ContactAddress)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 51, Col: 187}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 53, Col: 187}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 			if templ_7745c5c3_Err != nil {
@@ -289,7 +291,7 @@ func aboutSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 			var templ_7745c5c3_Var14 string
 			templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(text.VersionLabel)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 54, Col: 22}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 56, Col: 22}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 			if templ_7745c5c3_Err != nil {
@@ -302,7 +304,7 @@ func aboutSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 			var templ_7745c5c3_Var15 string
 			templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(build.Version)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 55, Col: 69}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 57, Col: 69}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 			if templ_7745c5c3_Err != nil {
@@ -324,8 +326,8 @@ func aboutSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 	})
 }
 
-// donationSheet is due until the user closes it, in whatever way.
-func donationSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
+// donationSheet is due until the user closes it, in whatever way and in any tab.
+func donationSheet(settings Signal[Settings], sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -342,6 +344,14 @@ func donationSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component 
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
+		templ_7745c5c3_Err = templstackref.EffectRef("c0dcfa22.5", "c0dcfa22.6", func() any { return settings.Get().DonationDue }, func(due bool) {
+			if !due && sheet.Get().Name == "donation" {
+				sheet.Set(Sheet{})
+			}
+		}, []any{settings}, []any{sheet}).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
 		templ_7745c5c3_Var17 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 			templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 			templstackref.VaryOut(ctx)
@@ -363,7 +373,7 @@ func donationSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component 
 			var templ_7745c5c3_Var18 string
 			templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(text.DonationBody)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 67, Col: 24}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 74, Col: 24}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 			if templ_7745c5c3_Err != nil {
@@ -377,49 +387,10 @@ func donationSheet(sheet Signal[Sheet], toasts Signal[[]Toast]) templ.Component 
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			{
-				templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
-				templ_7745c5c3_Buffer := templ.GetBuffer()
-				var templ_7745c5c3_ElementScripts []templ.ComponentScript
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "<button type=\"button\" id=\"closeDonation\" class=\"btn border-base-300 bg-base-100 text-base\"")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "c0dcfa22.5", func() { ElementByID("donationSheet").Close() }))
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = templ.RenderScriptItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_ElementScripts...)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteTo(templ_7745c5c3_ElementWriter)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ.ReleaseBuffer(templ_7745c5c3_Buffer)
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, ">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			var templ_7745c5c3_Var19 string
-			templ_7745c5c3_Var19, templ_7745c5c3_Err = templ.JoinStringErrs(text.Close)
-			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 69, Col: 170}
-			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var19))
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</button>")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
 			return nil
 		})
 		templstackref.VaryIn(ctx)
-		templ_7745c5c3_Err = sheetFrame("donation", text.DonationTitle, sheet, toasts, templstackref.OnRef(ctx, "close", "c0dcfa22.6", func() {
+		templ_7745c5c3_Err = sheetFrame("donation", text.DonationTitle, sheet, toasts, templstackref.OnRef(ctx, "close", "c0dcfa22.7", func() {
 			if sheet.Get().Name == "donation" {
 				Dispatch("drop:donationClosed")
 			}
@@ -450,33 +421,33 @@ func pixKey(id string) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "<div class=\"grid gap-3 rounded-field border border-control px-3.5 py-3\"><p><span class=\"block text-sm font-semibold text-muted\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "<div class=\"grid gap-3 rounded-field border border-control px-3.5 py-3\"><p><span class=\"block text-sm font-semibold text-muted\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var20 string
+		templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(text.PixKeyLabel)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 83, Col: 74}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var20))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</span> <span class=\"block font-mono wrap-anywhere select-all\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var21 string
-		templ_7745c5c3_Var21, templ_7745c5c3_Err = templ.JoinStringErrs(text.PixKeyLabel)
+		templ_7745c5c3_Var21, templ_7745c5c3_Err = templ.JoinStringErrs(text.PixKey)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 77, Col: 74}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 84, Col: 71}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var21))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "</span> <span class=\"block font-mono wrap-anywhere select-all\">")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		var templ_7745c5c3_Var22 string
-		templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(text.PixKey)
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 78, Col: 71}
-		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var22))
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "</span></p>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</span></p>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -484,24 +455,24 @@ func pixKey(id string) templ.Component {
 			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 			templ_7745c5c3_Buffer := templ.GetBuffer()
 			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "<button type=\"button\" id=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "<button type=\"button\" id=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var23 string
-			templ_7745c5c3_Var23, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id).Resolve(ctx)
+			var templ_7745c5c3_Var22 string
+			templ_7745c5c3_Var22, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 80, Col: 31}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 86, Col: 31}
 			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var23)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "\" class=\"btn border-transparent bg-primary-soft text-base text-primary-text\"")
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var22)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "c0dcfa22.7", func() { Dispatch("drop:notice", If(ui.CopyText(text.PixKey), "pixCopied", "pixNotCopied")) }))
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "\" class=\"btn border-transparent bg-primary-soft text-base text-primary-text\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "c0dcfa22.8", func() { Dispatch("drop:notice", If(ui.CopyText(text.PixKey), "pixCopied", "pixNotCopied")) }))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -515,7 +486,7 @@ func pixKey(id string) templ.Component {
 			}
 			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, ">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, ">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -523,20 +494,20 @@ func pixKey(id string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, " ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, " ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		var templ_7745c5c3_Var24 string
-		templ_7745c5c3_Var24, templ_7745c5c3_Err = templ.JoinStringErrs(text.CopyPixKey)
+		var templ_7745c5c3_Var23 string
+		templ_7745c5c3_Var23, templ_7745c5c3_Err = templ.JoinStringErrs(text.CopyPixKey)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 82, Col: 20}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/about.templ`, Line: 88, Col: 20}
 		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var24))
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var23))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "</button></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "</button></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -548,6 +519,6 @@ var _ = templruntime.GeneratedTemplate
 
 // init registers the JavaScript of the reactive expressions of about.templ, and the types of their captures.
 func init() {
-	templstackui.RegisterScript("c0dcfa22", "[[(stats) => stats.get().SentSize, [\"s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}\"]], [(files, stats) => { const countText = (words, n) => { { let switch$ = n; switch (true) { case (switch$ === 0n): { return text$WordsFor(words, \"none\"); } break; case (switch$ === 1n): { return text$WordsFor(words, \"one\"); } break; default: { return text$FillWords(text$WordsFor(words, \"many\"), \"{n}\", $.itoa(n)); } break; } } }; const text$WordsFor = (words$1, code) => { let unknown = \"\"; for (let range$ = words$1, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const text$FillWords = (words$2, place, value) => { return $.replaceAll(words$2, place, value); }; return countText(files, stats.get().SentFiles); }, [\"[{Code:t,Text:t}]\", \"s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}\"]], [(stats) => stats.get().ReceivedSize, [\"s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}\"]], [(files, stats) => { const countText = (words, n) => { { let switch$ = n; switch (true) { case (switch$ === 0n): { return text$WordsFor(words, \"none\"); } break; case (switch$ === 1n): { return text$WordsFor(words, \"one\"); } break; default: { return text$FillWords(text$WordsFor(words, \"many\"), \"{n}\", $.itoa(n)); } break; } } }; const text$WordsFor = (words$1, code) => { let unknown = \"\"; for (let range$ = words$1, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const text$FillWords = (words$2, place, value) => { return $.replaceAll(words$2, place, value); }; return countText(files, stats.get().ReceivedFiles); }, [\"[{Code:t,Text:t}]\", \"s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}\"]], [() => (e$) => { $.dispatch(e$, \"drop:resetStats\"); $.dispatch(e$, \"drop:notice\", \"statsReset\"); }, []], [() => () => { $.byID(\"donationSheet\").close(); }, []], [(sheet) => (e$) => { if ((sheet.get().Name === \"donation\")) { $.dispatch(e$, \"drop:donationClosed\"); } }, [\"s{Name:t,PasteThere:b}\"]], [() => async (e$, run$) => { $.dispatch(e$, \"drop:notice\", $.cond((await $.copyText(run$, \"cee3846a-a1ab-4e81-83ac-c5edb016fd71\")), \"pixCopied\", \"pixNotCopied\")); }, []]]")
-	templstackref.RegisterCaptures("c0dcfa22", [][]string{{"s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}"}, {"[{Code:t,Text:t}]", "s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}"}, {"s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}"}, {"[{Code:t,Text:t}]", "s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}"}, {}, {}, {"s{Name:t,PasteThere:b}"}, {}})
+	templstackui.RegisterScript("c0dcfa22", "[[(stats) => stats.get().SentSize, [\"s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}\"]], [(files, stats) => { const countText = (words, n) => { { let switch$ = n; switch (true) { case (switch$ === 0n): { return text$WordsFor(words, \"none\"); } break; case (switch$ === 1n): { return text$WordsFor(words, \"one\"); } break; default: { return text$FillWords(text$WordsFor(words, \"many\"), \"{n}\", $.itoa(n)); } break; } } }; const text$WordsFor = (words$1, code) => { let unknown = \"\"; for (let range$ = words$1, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const text$FillWords = (words$2, place, value) => { return $.replaceAll(words$2, place, value); }; return countText(files, stats.get().SentFiles); }, [\"[{Code:t,Text:t}]\", \"s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}\"]], [(stats) => stats.get().ReceivedSize, [\"s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}\"]], [(files, stats) => { const countText = (words, n) => { { let switch$ = n; switch (true) { case (switch$ === 0n): { return text$WordsFor(words, \"none\"); } break; case (switch$ === 1n): { return text$WordsFor(words, \"one\"); } break; default: { return text$FillWords(text$WordsFor(words, \"many\"), \"{n}\", $.itoa(n)); } break; } } }; const text$WordsFor = (words$1, code) => { let unknown = \"\"; for (let range$ = words$1, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const text$FillWords = (words$2, place, value) => { return $.replaceAll(words$2, place, value); }; return countText(files, stats.get().ReceivedFiles); }, [\"[{Code:t,Text:t}]\", \"s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}\"]], [(desktop) => (e$) => { $.dispatch(e$, \"drop:resetStats\"); if ((desktop.get().Away === \"\")) { $.dispatch(e$, \"drop:notice\", \"statsReset\"); } }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(settings) => settings.get().DonationDue, [\"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}\"]], [(sheet) => (due) => { if (((!due) && (sheet.get().Name === \"donation\"))) { sheet.set(({Name: \"\", PasteThere: false})); } }, [\"s{Name:t,PasteThere:b}\"]], [(sheet) => (e$) => { if ((sheet.get().Name === \"donation\")) { $.dispatch(e$, \"drop:donationClosed\"); } }, [\"s{Name:t,PasteThere:b}\"]], [() => async (e$, run$) => { $.dispatch(e$, \"drop:notice\", $.cond((await $.copyText(run$, \"cee3846a-a1ab-4e81-83ac-c5edb016fd71\")), \"pixCopied\", \"pixNotCopied\")); }, []]]")
+	templstackref.RegisterCaptures("c0dcfa22", [][]string{{"s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}"}, {"[{Code:t,Text:t}]", "s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}"}, {"s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}"}, {"[{Code:t,Text:t}]", "s{SentFiles:i,SentSize:t,ReceivedFiles:i,ReceivedSize:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Name:t,AutoDownload:b,Notify:b,NotifyBlocked:b,SetupDone:b,DonationDue:b,Developer:b}"}, {"s{Name:t,PasteThere:b}"}, {"s{Name:t,PasteThere:b}"}, {}})
 }

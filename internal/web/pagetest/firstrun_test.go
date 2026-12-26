@@ -12,7 +12,7 @@ const (
 	setupSheet    = "#setupSheet"
 	setupNext     = "#setupNext"
 	donationSheet = "#donationSheet"
-	closeDonation = "#closeDonation"
+	closeDonation = "#donationSheet [title=Fechar]"
 )
 
 // withValues runs a scenario on a page that finds these stored values, in
@@ -96,7 +96,7 @@ func TestFirstRun(t *testing.T) {
 			p.insert("Ana")
 			closing(p)
 			p.wantNoSheet()
-			p.wantAsked(asked{Type: "setName"}, asked{Type: "setAutoDownload"})
+			p.wantAsked()
 			if !p.is("feed.store.values().setupDone") {
 				p.t.Error("the steps would come again")
 			}

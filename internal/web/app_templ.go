@@ -429,7 +429,7 @@ func app() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = statsSheet(stats, sheet, toasts).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = statsSheet(stats, desktop, sheet, toasts).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -447,7 +447,7 @@ func app() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = donationSheet(sheet, toasts).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = donationSheet(settings, sheet, toasts).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

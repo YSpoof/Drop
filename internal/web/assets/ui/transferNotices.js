@@ -17,13 +17,14 @@ export function createTransferNotices({store, host, toasts, texts, onPermission}
   const {notices, keepOpen, notifyOffer, finished} = texts;
   let hasStarted = false;
 
-  // Asks the browser within the click. A refusal turns the setting off.
+  // Asks the browser within the click. Without a permission the setting is off,
+  // also when the user closed the question, which blocks nothing.
   async function turnOn() {
     let answer = permission();
     if (answer === "default") answer = await Notification.requestPermission();
     const isAllowed = answer === "granted";
     store.save({notify: isAllowed});
-    if (!isAllowed) toasts.add(notices.notifyBlocked);
+    if (answer === "denied") toasts.add(notices.notifyBlocked);
     return isAllowed;
   }
 

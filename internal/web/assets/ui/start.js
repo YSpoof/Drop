@@ -3,10 +3,10 @@
 
 import {createAdd} from "./add.js";
 import {createDeveloperMode} from "./developer.js";
+import {createFirstSession, takeAddress} from "./firstSession.js";
 import {fill, plural} from "./format.js";
 import {createPublisher} from "./publisher.js";
 import {createSessionState} from "./sessionState.js";
-import {addShared} from "./shared.js";
 import {createShell} from "./shell.js";
 import {createTextSender} from "./textSender.js";
 import {createToasts} from "./toasts.js";
@@ -20,7 +20,8 @@ import {createWayHome} from "./wayHome.js";
  * @typedef {object} Host
  * @property {() => void} pickFiles called within the click, as is pickFolder
  * @property {() => void} pickFolder
- * @property {(address: string) => void} openLink
+ * @property {(address: string) => void} openLink only the desktop app needs it, whose window must not
+ *   leave the page. In a browser each link opens by itself
  * @property {(code: string) => string} shareLink empty when there is none
  * @property {() => string} defaultName of this device
  * @property {(title: string, options?: NotificationOptions) => Promise<boolean>} notify
@@ -31,8 +32,6 @@ import {createWayHome} from "./wayHome.js";
  */
 
 const sides = ["own", "received"];
-// How long the start waits for the feed to list the shared files.
-const listMillis = 5000;
 let isStarted = false;
 
 /**
@@ -44,14 +43,6 @@ export async function shellReady() {
   const {promise, resolve} = Promise.withResolvers();
   document.addEventListener("templstack:ready", resolve, {once: true});
   await promise;
-}
-
-// Reads what the address asks for, and removes it.
-function takeAddress() {
-  const query = new URLSearchParams(location.search);
-  if (location.search) history.replaceState(history.state, "", location.pathname);
-  const code = query.get("c") ?? "";
-  return {code: /^[0-9]{4}$/.test(code) ? code : "", shared: query.get("shared")};
 }
 
 /**
@@ -79,11 +70,7 @@ export async function start({feed, store, host, clock}) {
   const {now, timers} = clock ?? {now: Date.now, timers: globalThis};
 
   let begun = false;
-  // How many added files the feed has listed or named as a problem.
-  let listed = 0;
-  let onListed = () => {};
   let replaying = false;
-  let saved;
   // The code that a waiting host showed last.
   let hostCode = "";
   // Whether the server has another build than the page.
@@ -124,6 +111,7 @@ export async function start({feed, store, host, clock}) {
   const session = createSessionState({now, timers, onChange: publisher.session});
   const wayHome = createWayHome({session, send, onArrive});
   const toasts = createToasts({timers, onChange: shell.toasts});
+  const firstSession = createFirstSession({address, feed, toasts, texts, timers});
   const notices = createTransferNotices({store, host, toasts, texts, onPermission: publisher.store});
   const view = createTrayView({
     trays: document.getElementById("trays"),
@@ -210,8 +198,9 @@ export async function start({feed, store, host, clock}) {
     store.save({setupDone});
     if (notify) notices.turnOn();
     else store.save({notify});
-    send({type: "setName", name});
-    send({type: "setAutoDownload", on: autoDownload});
+    // Another tab can have changed the other value, which this one does not know.
+    if (name !== known.name) send({type: "setName", name});
+    if (autoDownload !== known.autoDownload) send({type: "setAutoDownload", on: autoDownload});
   }
 
   // From the feed
@@ -234,7 +223,7 @@ export async function start({feed, store, host, clock}) {
         publisher.store();
         break;
       case "sessionSaved":
-        saved = event;
+        firstSession.save(event);
         break;
       case "server":
         if (event.version) isOutdated = event.version !== document.documentElement.dataset.build;
@@ -258,7 +247,11 @@ export async function start({feed, store, host, clock}) {
       case "transfersEnded":
         notices.transfersEnded(event);
         break;
+      case "addedProblem":
+        if (!replaying) firstSession.noteAdded();
+        break;
       case "ownItem":
+        if (!replaying) firstSession.noteAdded();
         // The user sees what was added. A changed file only takes its old place.
         if (!replaying && !event.replaces) view.show("own");
         break;
@@ -280,7 +273,6 @@ export async function start({feed, store, host, clock}) {
     developer.log("event", event);
     applyToTrays(event); // Before the end of a replay is noted, so that no old failure is told.
     note(event);
-    noteAdded(event);
     if (!replaying && sides.some((side) => totalsOf(side).running > 0)) notices.transferRuns();
     adder.apply(event);
     textSender.apply(event);
@@ -293,38 +285,14 @@ export async function start({feed, store, host, clock}) {
     startFirst();
   }
 
-  function noteAdded({type}) {
-    if (replaying || !["ownItem", "addedProblem"].includes(type)) return;
-    listed++;
-    onListed();
-  }
-
-  // The engine reads each file before it lists it. Until then the home screen
-  // would look empty, and open a sheet that is due.
-  async function untilListed(count) {
-    if (listed >= count) return;
-    const {promise, resolve} = Promise.withResolvers();
-    onListed = () => {
-      if (listed >= count) resolve();
-    };
-    timers.setTimeout(resolve, listMillis);
-    await promise;
-  }
-
-  // The first session, from the address or from before a reload.
   async function startFirst() {
     if (known.missing.length > 0) return; // Nobody can connect, so the page stays as it is.
-    const count = await addShared(feed.addFiles).catch(() => 0);
-    await untilListed(count);
-    if (address.shared === "failed" || (address.shared === "1" && count === 0)) notice("shareFailed");
-    // As an error, it stays longer.
-    if (saved?.ownItems > 0) toasts.add({kind: "error", text: plural(saved.ownItems, texts.chooseAgain)});
-    const code = address.code || saved?.code;
-    if (saved?.role === "host" && saved.code === code) {
-      hostCode = code;
+    const command = await firstSession.find();
+    if (command?.type === "host") {
+      hostCode = command.code;
       begin({type: "host"});
-    } else if (code) {
-      begin({type: "join", code});
+    } else if (command) {
+      begin(command);
     }
     known.starting = false;
     publisher.session();

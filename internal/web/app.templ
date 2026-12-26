@@ -105,11 +105,11 @@ templ app() {
 	@leaveSheet(session, counts, sheet, toasts)
 	@updateSheet(session, desktop, sheet, toasts)
 	@settingsSheet(settings, browser, session, desktop, sheet, toasts)
-	@statsSheet(stats, sheet, toasts)
+	@statsSheet(stats, desktop, sheet, toasts)
 	@installSheet(clientsOf(siteOf(ctx).Downloads), browser, sheet, toasts)
 	@aboutSheet(sheet, toasts)
 	@setupSheet(settings, browser, sheet, toasts)
-	@donationSheet(sheet, toasts)
+	@donationSheet(settings, sheet, toasts)
 	@pageToasts(session, sheet, toasts)
 	@desktopGone(desktop, sheet)
 	// The words that the scripts fill in, outside the elements that are kept.
