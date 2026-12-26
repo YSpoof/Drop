@@ -293,6 +293,13 @@ A batch SHALL end when none of its files is waiting, running or interrupted, and
 - **WHEN** the user saved each finished file of a batch before the batch ended
 - **THEN** nothing is saved at its end
 
+### Requirement: Pace of automatic saves
+The engine SHALL start the saves of ended batches one at a time, each at least 200 ms after the last save it started, also one by `save`, because a browser can drop downloads that start too fast without reporting it. Until its save starts, a file SHALL stay `ready`. `save` SHALL NOT be delayed and SHALL take its files out of the waiting saves. Dismissing a file or `clear` SHALL drop them without a download.
+
+#### Scenario: Thirteen files finish together
+- **WHEN** thirteen separately pulled files finish within one second
+- **THEN** the browser receives thirteen downloads, and each file is reported `saved` only when its own download started
+
 ### Requirement: Saving one file
 A batch or `save` command with one file SHALL save that file as itself, under the last segment of its cleaned name. The page SHALL hand it to the browser as a download without reading its content.
 
