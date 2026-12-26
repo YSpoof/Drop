@@ -11,22 +11,25 @@ import "drop/internal/text"
 // Names run from left to right, whatever they hold, so that a foreign name
 // cannot move its extension away from the end.
 //
+// With enlarged text on a phone, which makes the list narrow in rem, the buttons
+// stand below the text.
+//
 // A row has data-status (running, waiting, failed, offered, declined, finished),
 // data-speed while its speed is known, and data-expanded for a text that is
 // shown completely.
 templ FileRow() {
 	<template id="fileRow">
-		<li class="group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4">
+		<li class="group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4 @max-[16rem]:flex-wrap">
 			<span class="text-primary-text" data-part="icon"></span>
 			<div class="grid min-w-0 flex-1 gap-0.75">
 				<span class="truncate font-semibold" dir="ltr" data-part="name"></span>
 				@rowState()
 			</div>
-			<div class="flex" data-part="actions"></div>
+			<div class="flex @max-[16rem]:w-full @max-[16rem]:justify-end" data-part="actions"></div>
 		</li>
 	</template>
 	<template id="folderRow">
-		<li class="group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4 has-[[data-action=open]:hover]:bg-base-200">
+		<li class="group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4 @max-[16rem]:flex-wrap has-[[data-action=open]:hover]:bg-base-200">
 			@icon("folder", "size-5.5 text-primary-text")
 			<div class="grid min-w-0 flex-1 gap-0.75">
 				<div class="flex min-w-0 items-center gap-1">
@@ -36,21 +39,23 @@ templ FileRow() {
 				</div>
 				@rowState()
 			</div>
-			<div class="flex" data-part="actions"></div>
+			<div class="flex @max-[16rem]:w-full @max-[16rem]:justify-end" data-part="actions"></div>
 		</li>
 	</template>
 	<template id="textRow">
-		<li class="group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4">
+		<li class="group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4 @max-[16rem]:flex-wrap">
 			@icon("text", "size-5.5 text-primary-text")
 			<div class="grid min-w-0 flex-1 justify-items-start gap-0.75">
-				<p class="line-clamp-12 w-full font-medium wrap-anywhere whitespace-pre-wrap group-data-expanded:line-clamp-none" dir="auto" data-part="text"></p>
+				// The links in a text reach beyond their line, and the text must not cut
+				// that off. Below a shortened text the next line would show there.
+				<p class="-mt-2.5 line-clamp-12 w-full pt-2.5 group-has-[[data-part=expand][hidden]]:-mb-2.5 group-has-[[data-part=expand][hidden]]:pb-2.5 font-medium wrap-anywhere whitespace-pre-wrap group-data-expanded:line-clamp-none" dir="auto" data-part="text"></p>
 				<button type="button" class="btn -ml-3 btn-ghost px-3 text-primary-text" aria-expanded="false" data-action="expand" data-part="expand" hidden>
 					<span class="group-data-expanded:hidden">{ text.ActionShowAll }</span>
 					<span class="not-group-data-expanded:hidden">{ text.ActionShowLess }</span>
 				</button>
 				<p class="text-sm text-muted group-data-[status=failed]:text-error-text">{ text.TextKind }<span data-part="word"></span></p>
 			</div>
-			<div class="flex group-data-expanded:self-start" data-part="actions"></div>
+			<div class="flex group-data-expanded:self-start @max-[16rem]:w-full @max-[16rem]:justify-end" data-part="actions"></div>
 		</li>
 	</template>
 	// A row gets only the icon of its file and the actions it has: each icon is
@@ -76,7 +81,7 @@ templ FileRow() {
 	// The direction keeps a control before the address from showing another host
 	// than the link opens.
 	<template id="textLink">
-		<a class="text-primary-text underline underline-offset-3" dir="ltr" target="_blank" rel="noopener noreferrer"></a>
+		<a class="py-3 text-primary-text underline underline-offset-3" dir="ltr" target="_blank" rel="noopener noreferrer"></a>
 	</template>
 }
 

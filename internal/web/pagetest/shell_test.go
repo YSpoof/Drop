@@ -456,4 +456,14 @@ func TestEnlargedText(t *testing.T) {
 	p.picture("transferEnlarged-light-380")
 	p.wantNoSidewaysScroll("transfer")
 	p.wantReachable("transfer", leaveButton, "#trays [role=tab]")
+	// The list shows at least a whole row, on a small phone too.
+	for _, size := range [][2]int64{{380, 800}, {320, 568}} {
+		run(t, p.Page, chromedp.EmulateViewport(size[0], size[1]))
+		p.do("")
+		list := enginetest.Eval[[]int](t, p.Page, `[document.querySelector("`+receivedTray+` [data-part=scroller]").clientHeight, document.querySelector("`+receivedTray+` li").offsetHeight]`)
+		if list[0] < list[1] {
+			t.Errorf("%d by %d: a list of %d pixels has no room for a row of %d", size[0], size[1], list[0], list[1])
+		}
+		p.wantReachable("transfer", receivedTray+" li [data-action=download]", receivedTray+" [data-part=downloadAll]", leaveButton)
+	}
 }

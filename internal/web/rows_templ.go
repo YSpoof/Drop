@@ -22,6 +22,9 @@ import templstackref "github.com/yspoof/templstack/rx/ref"
 // Names run from left to right, whatever they hold, so that a foreign name
 // cannot move its extension away from the end.
 //
+// With enlarged text on a phone, which makes the list narrow in rem, the buttons
+// stand below the text.
+//
 // A row has data-status (running, waiting, failed, offered, declined, finished),
 // data-speed while its speed is known, and data-expanded for a text that is
 // shown completely.
@@ -42,7 +45,7 @@ func FileRow() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<template id=\"fileRow\"><li class=\"group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4\"><span class=\"text-primary-text\" data-part=\"icon\"></span><div class=\"grid min-w-0 flex-1 gap-0.75\"><span class=\"truncate font-semibold\" dir=\"ltr\" data-part=\"name\"></span>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<template id=\"fileRow\"><li class=\"group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4 @max-[16rem]:flex-wrap\"><span class=\"text-primary-text\" data-part=\"icon\"></span><div class=\"grid min-w-0 flex-1 gap-0.75\"><span class=\"truncate font-semibold\" dir=\"ltr\" data-part=\"name\"></span>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -50,7 +53,7 @@ func FileRow() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</div><div class=\"flex\" data-part=\"actions\"></div></li></template><template id=\"folderRow\"><li class=\"group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4 has-[[data-action=open]:hover]:bg-base-200\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</div><div class=\"flex @max-[16rem]:w-full @max-[16rem]:justify-end\" data-part=\"actions\"></div></li></template><template id=\"folderRow\"><li class=\"group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4 @max-[16rem]:flex-wrap has-[[data-action=open]:hover]:bg-base-200\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -74,7 +77,7 @@ func FileRow() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "</div><div class=\"flex\" data-part=\"actions\"></div></li></template><template id=\"textRow\"><li class=\"group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "</div><div class=\"flex @max-[16rem]:w-full @max-[16rem]:justify-end\" data-part=\"actions\"></div></li></template><template id=\"textRow\"><li class=\"group relative flex min-h-18 items-center gap-3 border-b border-base-300 py-2 pr-1.5 pl-4 @max-[16rem]:flex-wrap\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -82,14 +85,14 @@ func FileRow() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "<div class=\"grid min-w-0 flex-1 justify-items-start gap-0.75\"><p class=\"line-clamp-12 w-full font-medium wrap-anywhere whitespace-pre-wrap group-data-expanded:line-clamp-none\" dir=\"auto\" data-part=\"text\"></p><button type=\"button\" class=\"btn -ml-3 btn-ghost px-3 text-primary-text\" aria-expanded=\"false\" data-action=\"expand\" data-part=\"expand\" hidden><span class=\"group-data-expanded:hidden\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "<div class=\"grid min-w-0 flex-1 justify-items-start gap-0.75\"><p class=\"-mt-2.5 line-clamp-12 w-full pt-2.5 group-has-[[data-part=expand][hidden]]:-mb-2.5 group-has-[[data-part=expand][hidden]]:pb-2.5 font-medium wrap-anywhere whitespace-pre-wrap group-data-expanded:line-clamp-none\" dir=\"auto\" data-part=\"text\"></p><button type=\"button\" class=\"btn -ml-3 btn-ghost px-3 text-primary-text\" aria-expanded=\"false\" data-action=\"expand\" data-part=\"expand\" hidden><span class=\"group-data-expanded:hidden\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinStringErrs(text.ActionShowAll)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/rows.templ`, Line: 48, Col: 66}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/rows.templ`, Line: 53, Col: 66}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
 		if templ_7745c5c3_Err != nil {
@@ -102,7 +105,7 @@ func FileRow() templ.Component {
 		var templ_7745c5c3_Var3 string
 		templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(text.ActionShowLess)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/rows.templ`, Line: 49, Col: 71}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/rows.templ`, Line: 54, Col: 71}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 		if templ_7745c5c3_Err != nil {
@@ -115,13 +118,13 @@ func FileRow() templ.Component {
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(text.TextKind)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/rows.templ`, Line: 51, Col: 92}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/rows.templ`, Line: 56, Col: 92}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<span data-part=\"word\"></span></p></div><div class=\"flex group-data-expanded:self-start\" data-part=\"actions\"></div></li></template><template id=\"fileIcons\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<span data-part=\"word\"></span></p></div><div class=\"flex group-data-expanded:self-start @max-[16rem]:w-full @max-[16rem]:justify-end\" data-part=\"actions\"></div></li></template><template id=\"fileIcons\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -181,7 +184,7 @@ func FileRow() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "</template><template id=\"textLink\"><a class=\"text-primary-text underline underline-offset-3\" dir=\"ltr\" target=\"_blank\" rel=\"noopener noreferrer\"></a></template>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "</template><template id=\"textLink\"><a class=\"py-3 text-primary-text underline underline-offset-3\" dir=\"ltr\" target=\"_blank\" rel=\"noopener noreferrer\"></a></template>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -289,7 +292,7 @@ func rowAction(action, iconName, label, class string) templ.Component {
 			var templ_7745c5c3_Var10 string
 			templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(label).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/rows.templ`, Line: 95, Col: 83}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/rows.templ`, Line: 100, Col: 83}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var10)
 			if templ_7745c5c3_Err != nil {
@@ -302,7 +305,7 @@ func rowAction(action, iconName, label, class string) templ.Component {
 			var templ_7745c5c3_Var11 string
 			templ_7745c5c3_Var11, templ_7745c5c3_Err = templruntime.NewAttributeExpression(action).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/rows.templ`, Line: 95, Col: 106}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/rows.templ`, Line: 100, Col: 106}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var11)
 			if templ_7745c5c3_Err != nil {
@@ -339,7 +342,7 @@ func rowAction(action, iconName, label, class string) templ.Component {
 		var templ_7745c5c3_Var12 string
 		templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(label + ": ")
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/rows.templ`, Line: 97, Col: 38}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/rows.templ`, Line: 102, Col: 38}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
 		if templ_7745c5c3_Err != nil {

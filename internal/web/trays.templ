@@ -10,12 +10,13 @@ import (
 // binds nor changes what is inside, so no handler or signal works there.
 //
 // On a narrow window both trays lie in one cell below the tabs and the closed
-// one is invisible, so each keeps its scroll position. ui/trayView.js fills the
+// one is invisible, so each keeps its scroll position. A list is at least two rows
+// high, and the page scrolls when that does not fit. ui/trayView.js fills the
 // elements that data-part names, and hears the buttons with data-action (an
 // action of the row or of the whole tray), data-show and
 // data-add. The trays are named own and received, as the sides of trayModel.js.
 templ Trays() {
-	<div id="trays" class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] wide:grid-cols-2 wide:grid-rows-1 wide:gap-5" { Keep()... }>
+	<div id="trays" class="grid flex-[1_0_auto] grid-cols-1 grid-rows-[auto_minmax(min-content,1fr)] wide:grid-cols-2 wide:grid-rows-[minmax(min-content,1fr)] wide:gap-5" { Keep()... }>
 		<p class="sr-only" role="status" data-part="announcement"></p>
 		<div class="grid grid-cols-2 gap-2 px-3 wide:hidden" role="tablist" aria-label={ text.TraysLabel }>
 			@trayTab("own", "up", text.TraySent)
@@ -27,7 +28,7 @@ templ Trays() {
 				<p class="text-muted max-wide:hidden">{ text.EmptyTrayDrag }</p>
 			}
 			@trayRows()
-			@trayFooter("flex in-data-desktop:flex-wrap") {
+			@trayFooter("flex") {
 				@addMenuButton("btn-primary")
 				@addButton("files", "file", text.ActionAddFiles, "btn btn-primary flex-auto px-2 text-base max-wide:hidden")
 				@addButton("folder", "folder", text.ActionAddFolder, "btn flex-auto border-base-300 bg-base-100 px-2 text-base max-wide:hidden")
@@ -59,7 +60,7 @@ templ Trays() {
 				@addMenuButton("border-base-300 bg-base-100")
 			}
 		}
-		<div id="addMenu" class="inset-auto right-3 bottom-20 m-0 w-60 rounded-box border border-base-300 bg-base-100 p-1.5 text-base-content shadow-xl open:grid" popover>
+		<div id="addMenu" class="inset-auto right-3 bottom-20 m-0 w-60 max-w-[calc(100vw-1.5rem)] rounded-box border border-base-300 bg-base-100 p-1.5 text-base-content shadow-xl open:grid" popover>
 			@addMenuItem("files", "file", text.ActionAddFiles)
 			@addMenuItem("folder", "folder", text.ActionAddFolder)
 			@addMenuItem("text", "text", text.ActionAddText)
@@ -75,7 +76,7 @@ templ trayTab(name, iconName, title string) {
 			{ title }
 		</span>
 		<span class="truncate text-sm" data-part="tabState"></span>
-		<progress class="progress h-1.25 text-primary-text" max="1" value="0" aria-label={ text.TrayProgress } data-part="tabProgress" hidden></progress>
+		<progress class="progress h-1.25 text-primary-text" max="1" value="0" aria-label={ text.TrayProgress + ": " + title } data-part="tabProgress" hidden></progress>
 	</button>
 }
 
@@ -87,7 +88,7 @@ templ tray(name, title string) {
 				<span data-part="summary"></span>
 				<b data-part="speed"></b>
 			</p>
-			<progress class="progress invisible h-1.25 text-primary-text group-data-active/tray:visible" max="1" value="0" aria-label={ text.TrayProgress } data-part="progress"></progress>
+			<progress class="progress invisible h-1.25 text-primary-text group-data-active/tray:visible" max="1" value="0" aria-label={ text.TrayProgress + ": " + title } data-part="progress"></progress>
 		</header>
 		<div class="flex items-center gap-1 border-b border-base-300 py-1 pr-3 pl-1" data-part="crumbs" hidden>
 			<button type="button" class="btn btn-square btn-ghost" title={ text.ActionFolderBack } aria-label={ text.ActionFolderBack } data-action="back" data-part="back">
@@ -103,9 +104,10 @@ templ tray(name, title string) {
 }
 
 templ emptyTray(iconName, title string) {
-	<div class="m-4 grid flex-1 place-content-center justify-items-center gap-3.5 overflow-auto rounded-box border-2 border-dashed border-control p-5 text-center" data-part="empty">
+	<div class="m-4 grid flex-[1_0_auto] grid-cols-1 content-center justify-items-center gap-3.5 wrap-anywhere rounded-box border-2 border-dashed border-control p-5 text-center" data-part="empty">
 		@icon(iconName, "size-7.5 text-primary-text")
-		<h3 class="text-lg leading-tight font-bold">{ title }</h3>
+		// No heading: on a narrow window that of the tray is missing above it.
+		<p class="text-lg leading-tight font-bold">{ title }</p>
 		{ children... }
 	</div>
 }
@@ -113,15 +115,15 @@ templ emptyTray(iconName, title string) {
 // trayRows is the list of a tray. The elements around it are as high as the
 // rows that are not in the document.
 templ trayRows() {
-	<div class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" data-part="scroller" hidden>
+	<div class="min-h-0 flex-[1_0_9rem] overflow-x-hidden overflow-y-auto" data-part="scroller" hidden>
 		<div data-part="before"></div>
-		<ul role="list" data-part="rows"></ul>
+		<ul role="list" class="@container" data-part="rows"></ul>
 		<div data-part="after"></div>
 	</div>
 }
 
 templ trayFooter(class string) {
-	<footer class={ class, "gap-2 border-t border-base-300 px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] wide:px-5 wide:py-3.5" }>
+	<footer class={ class, "flex-wrap gap-2 border-t border-base-300 px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] wide:px-5 wide:py-3.5" }>
 		{ children... }
 	</footer>
 }
@@ -141,7 +143,7 @@ templ addButton(kind, iconName, label, class string) {
 }
 
 templ addMenuItem(kind, iconName, label string) {
-	<button type="button" class="flex min-h-12 items-center gap-3 rounded-field px-3 text-start font-medium hover:bg-base-200" data-add={ kind } popovertarget="addMenu" popovertargetaction="hide">
+	<button type="button" class="flex min-h-12 items-center gap-3 rounded-field px-3 text-start font-medium wrap-anywhere hover:bg-base-200" data-add={ kind } popovertarget="addMenu" popovertargetaction="hide">
 		@icon(iconName, "size-5.5 text-primary-text")
 		@addLabel(kind, label)
 	</button>

@@ -53,7 +53,7 @@ func waiting(session Signal[Session]) templ.Component {
 			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 			templ_7745c5c3_Buffer := templ.GetBuffer()
 			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"waiting\" class=\"min-h-0 flex-1 overflow-auto bg-base-100 wide:order-last wide:rounded-box wide:border wide:border-base-300\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"waiting\" class=\"flex-[1_0_12rem] overflow-auto bg-base-100 wide:order-last wide:rounded-box wide:border wide:border-base-300\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

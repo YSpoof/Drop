@@ -77,20 +77,23 @@ templ app() {
 	@desktopBridge(desktop)
 	<div class="mx-auto flex h-dvh max-w-370 flex-col wide:px-6 wide:pb-6" inert?={ isGone(desktop.Get()) } { ConfirmLeave(losesTransfers(session.Get(), counts.Get()) && !isGone(desktop.Get()), text.ConfirmExitTitle)... }>
 		@pageHeader(session, counts, settings, sheet)
-		<main class="flex min-h-0 flex-1 flex-col">
+		@pageToasts(session, sheet, toasts)
+		// The screens fill it, and it scrolls when one needs more, as with enlarged text.
+		// While messages lie over the trays, the last rows can be scrolled above them.
+		<main class="-mt-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto pt-1.5 peer-has-data-kind:[&_[data-part=scroller]]:pb-[45dvh] wide:-mx-1.5 wide:px-1.5">
 			@trouble(browser)
 			@desktopNotices(session, desktop)
 			@home(session, counts, settings, sheet)
 			@strip(session, settings, browser)
 			@ending(session, desktop)
 			@connecting(session)
-			// Enlarged text wraps on the tabs and between the buttons below.
+			// Enlarged text wraps on the tabs.
 			//
 			// While a host waits, only the tray of the items to send is there, and on a
 			// narrow window only what is in it and the button for more.
 			<section
 				id="transfer"
-				class="flex min-h-0 flex-1 flex-col [&_[role=tab]]:wrap-anywhere [&_[role=tab]>span]:flex-wrap max-wide:[&_footer]:flex-wrap wide:data-[screen=waiting]:grid wide:data-[screen=waiting]:grid-cols-2 wide:data-[screen=waiting]:gap-5 data-[screen=waiting]:[&_#trays]:grid-cols-1 max-wide:data-[screen=waiting]:[&_#trays]:flex-none data-[screen=waiting]:[&_#trays>[role=tablist]]:hidden data-[screen=waiting]:[&_#trays>section:first-of-type]:visible data-[screen=waiting]:[&_#trays>section:last-of-type]:hidden max-wide:data-[screen=waiting]:[&_[data-part=empty]]:hidden max-wide:data-[screen=waiting]:[&_[data-part=scroller]]:max-h-[30dvh] max-wide:data-[screen=waiting]:[&_[data-part=scroller]]:border-t max-wide:data-[screen=waiting]:[&_[data-part=scroller]]:border-base-300"
+				class="flex flex-[1_0_auto] flex-col [&_[role=tab]]:wrap-anywhere [&_[role=tab]>span]:flex-wrap wide:data-[screen=waiting]:grid wide:data-[screen=waiting]:grid-cols-2 wide:data-[screen=waiting]:gap-5 data-[screen=waiting]:[&_#trays]:grid-cols-1 max-wide:data-[screen=waiting]:[&_#trays]:flex-none data-[screen=waiting]:[&_#trays>[role=tablist]]:hidden data-[screen=waiting]:[&_#trays>section:first-of-type]:visible data-[screen=waiting]:[&_#trays>section:last-of-type]:hidden max-wide:data-[screen=waiting]:[&_[data-part=empty]]:hidden max-wide:data-[screen=waiting]:[&_[data-part=scroller]]:max-h-[30dvh] max-wide:data-[screen=waiting]:[&_[data-part=scroller]]:basis-auto max-wide:data-[screen=waiting]:[&_[data-part=scroller]]:border-t max-wide:data-[screen=waiting]:[&_[data-part=scroller]]:border-base-300"
 				data-screen={ session.Get().Screen }
 				hidden?={ !inSession(session.Get()) }
 			>
@@ -110,7 +113,6 @@ templ app() {
 	@aboutSheet(sheet, toasts)
 	@setupSheet(settings, browser, sheet, toasts)
 	@donationSheet(settings, sheet, toasts)
-	@pageToasts(session, sheet, toasts)
 	@desktopGone(desktop, sheet)
 	// The words that the scripts fill in, outside the elements that are kept.
 	<div id="texts" hidden data-trays={ text.TrayTextsJSON() } data-add={ text.AddTextsJSON() } data-shell={ text.ShellTextsJSON() } data-desktop-failures={ text.DesktopFailuresJSON() }></div>

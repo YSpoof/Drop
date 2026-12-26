@@ -18,7 +18,7 @@ templ waiting(session Signal[Session]) {
 			heading.Focus()
 		}
 	})
-	<div id="waiting" class="min-h-0 flex-1 overflow-auto bg-base-100 wide:order-last wide:rounded-box wide:border wide:border-base-300" hidden?={ session.Get().Screen != "waiting" }>
+	<div id="waiting" class="flex-[1_0_12rem] overflow-auto bg-base-100 wide:order-last wide:rounded-box wide:border wide:border-base-300" hidden?={ session.Get().Screen != "waiting" }>
 		<div class="grid min-h-full grid-cols-1 content-center justify-items-center gap-4 p-5 text-center">
 			<h1 class="text-xl leading-tight font-bold text-balance outline-none!" tabindex="-1" { heading.Attr()... }>{ text.WaitingTitle }</h1>
 			<div class="grid max-w-[44ch] gap-2 empty:hidden" role="status">

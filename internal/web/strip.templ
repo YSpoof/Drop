@@ -18,10 +18,10 @@ templ strip(session Signal[Session], settings Signal[Settings], browser Signal[B
 	})
 	<div id="strip" class="@container flex flex-none items-center gap-2.5 px-4 pt-1 pb-3 wide:gap-4.5 wide:px-1 wide:pb-4.5" hidden?={ session.Get().Screen == "home" }>
 		<div class="flex min-w-0 items-center gap-2 font-bold wide:text-xl">
-			<span hidden?={ !browser.Get().Phone }>
+			<span class="@max-[16rem]:hidden" hidden?={ !browser.Get().Phone }>
 				@icon("phone", "size-6.5 text-primary-text")
 			</span>
-			<span hidden?={ browser.Get().Phone }>
+			<span class="@max-[16rem]:hidden" hidden?={ browser.Get().Phone }>
 				@icon("monitor", "size-6.5 text-primary-text")
 			</span>
 			<span class="truncate max-wide:sr-only" dir="auto" data-part="ownName">{ If(settings.Get().Name == "", browser.Get().DefaultName, settings.Get().Name) }</span>
@@ -39,11 +39,11 @@ templ strip(session Signal[Session], settings Signal[Settings], browser Signal[B
 			</span>
 			@line(session)
 		</div>
-		<div class="flex min-w-0 max-w-[60%] items-center gap-2 text-end">
+		<div class="flex min-w-0 max-w-[60%] items-center gap-2 text-end @max-[16rem]:max-w-none">
 			<div class="grid min-w-0">
 				<p class="truncate font-bold wide:text-xl" data-part="joinedCode" hidden?={ session.Get().Screen != "joining" }>{ If(session.Get().Screen == "joining", text.CodeLabel(session.Get().Code), "") }</p>
 				<h1 id="peer" class="truncate font-bold outline-none! wide:text-xl" dir="auto" tabindex="-1" data-part="peerName" hidden?={ session.Get().Screen != "transfer" } { heading.Attr()... }>{ peerName(session.Get()) }</h1>
-				<p class="text-sm leading-tight text-balance text-muted" role="status" aria-live={ If(linkIsSaid(session.Get()), "off", "polite") } data-part="linkState">{ linkState(session.Get()) }</p>
+				<p class="text-sm leading-tight text-balance text-muted @max-[16rem]:wrap-anywhere" role="status" aria-live={ If(linkIsSaid(session.Get()), "off", "polite") } data-part="linkState">{ linkState(session.Get()) }</p>
 			</div>
 			<span class="@max-[16rem]:hidden" hidden?={ session.Get().Screen != "transfer" }>
 				@icon("drop", "size-6.5 text-primary-text")

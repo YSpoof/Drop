@@ -113,7 +113,7 @@ templ pageHeader(session Signal[Session], counts Signal[Counts], settings Signal
 		<button type="button" { Class("btn btn-square btn-ghost @max-[16rem]:ml-auto", "ml-auto", !inSession(session.Get()))... } aria-label={ text.MenuLabel } title={ text.MenuLabel } popovertarget="appMenu">
 			@icon("more", "size-5.5")
 		</button>
-		<div id="appMenu" class="inset-auto top-14 right-2 m-0 w-60 rounded-box border border-base-300 bg-base-100 p-1.5 text-base-content shadow-xl open:grid wide:right-[max(1.5rem,calc((100vw-92.5rem)/2+1.5rem))]" popover>
+		<div id="appMenu" class="inset-auto top-14 right-2 m-0 w-60 max-w-[calc(100vw-1rem)] rounded-box border border-base-300 bg-base-100 p-1.5 text-base-content shadow-xl open:grid wide:right-[max(1.5rem,calc((100vw-92.5rem)/2+1.5rem))]" popover>
 			@menuItem("settings", text.MenuSettings, on.Click(func() { sheet.Set(Sheet{Name: "settings"}) }))
 			@menuItem("stats", text.MenuStats, on.Click(func() { sheet.Set(Sheet{Name: "stats"}) }))
 			@menuItem("install", text.MenuInstall, on.Click(func() { sheet.Set(Sheet{Name: "install"}) }))
@@ -124,7 +124,7 @@ templ pageHeader(session Signal[Session], counts Signal[Counts], settings Signal
 
 // menuItem is an entry of the menu. The desktop app has nothing to install.
 templ menuItem(iconName, label string, open templ.Attributer) {
-	<button type="button" class={ "flex min-h-12 items-center gap-3 rounded-field px-3 text-start font-medium hover:bg-base-200", templ.KV("in-data-desktop:hidden", iconName == "install") } popovertarget="appMenu" popovertargetaction="hide" { open... }>
+	<button type="button" class={ "flex min-h-12 items-center gap-3 rounded-field px-3 text-start font-medium wrap-anywhere hover:bg-base-200", templ.KV("in-data-desktop:hidden", iconName == "install") } popovertarget="appMenu" popovertargetaction="hide" { open... }>
 		@icon(iconName, "size-5.5 text-primary-text")
 		{ label }
 	</button>
@@ -156,15 +156,20 @@ templ toastList(id string, toasts Signal[[]Toast]) {
 	</div>
 }
 
-// pageToasts shows the messages above the buttons at the bottom, and at the top of
-// the screens of a narrow window that have none or a number pad there. Under an
-// open sheet, which shows them itself, they stay in the page, or they would be
-// announced again when it closes.
+// pageToasts stands above the screens. On a narrow window its messages move the
+// screen down, so that none of its buttons is below them. Over the trays, where the
+// rows would move below the fingers, and on a wide window they lie above the buttons
+// at the bottom. Under an open sheet, which shows them itself, they stay in the page,
+// or they would be announced again when it closes.
+//
+// More than fit scroll, from the newest one at the bottom on.
 templ pageToasts(session Signal[Session], sheet Signal[Sheet], toasts Signal[[]Toast]) {
 	<div
-		{ Class("pointer-events-none fixed inset-x-3 z-40 mx-auto max-w-110 wide:inset-x-auto wide:top-auto wide:right-6 wide:bottom-26 wide:w-105",
-			"top-18", !inSession(session.Get()),
-			"bottom-[calc(5.5rem+env(safe-area-inset-bottom))]", inSession(session.Get()),
+		{ Class("peer pointer-events-none z-40 mx-auto flex max-h-[30dvh] w-full max-w-116 flex-none flex-col-reverse overflow-y-auto px-3 wide:fixed wide:right-6 wide:bottom-[min(6.5rem,17dvh)] wide:w-[min(26.25rem,33vw)] wide:px-0",
+			"max-wide:has-data-kind:pb-2", session.Get().Screen != "transfer",
+			"max-wide:fixed", session.Get().Screen == "transfer",
+			"max-wide:inset-x-0", session.Get().Screen == "transfer",
+			"max-wide:bottom-[calc(min(5.5rem,15dvh)+env(safe-area-inset-bottom))]", session.Get().Screen == "transfer",
 			"opacity-0", sheet.Get().Name != "")... }
 	>
 		@toastList("toasts", toasts)

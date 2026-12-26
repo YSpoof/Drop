@@ -55,7 +55,7 @@ func waitingItems(session Signal[Session], counts Signal[Counts], heading Elemen
 			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 			templ_7745c5c3_Buffer := templ.GetBuffer()
 			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"waitingItems\" class=\"grid flex-none gap-2 px-4 pt-1 wide:col-span-2 wide:px-0 wide:pb-5\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"waitingItems\" class=\"grid flex-none grid-cols-1 gap-2 px-4 pt-1 wide:col-span-2 wide:px-0 wide:pb-5\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

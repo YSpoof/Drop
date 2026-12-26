@@ -57,9 +57,9 @@ templ home(session Signal[Session], counts Signal[Counts], settings Signal[Setti
 			sheet.Set(Sheet{Name: name})
 		}
 	})
-	<section id="home" class="flex min-h-0 flex-1 flex-col overflow-auto wide:grid wide:grid-cols-2 wide:grid-rows-[auto_minmax(0,1fr)] wide:gap-x-5" hidden?={ session.Get().Screen != "home" }>
+	<section id="home" class="flex flex-[1_0_auto] flex-col wide:grid wide:grid-cols-2 wide:grid-rows-[auto_minmax(min-content,1fr)] wide:gap-x-5" hidden?={ session.Get().Screen != "home" }>
 		@waitingItems(session, counts, heading)
-		<div class="grid flex-1 content-center justify-items-center gap-3.5 px-4 py-5 text-center wide:row-start-2 wide:gap-5.5 wide:rounded-box wide:bg-primary-soft">
+		<div class="grid flex-1 grid-cols-1 content-center justify-items-center gap-3.5 px-4 py-5 text-center wide:row-start-2 wide:gap-5.5 wide:rounded-box wide:bg-primary-soft">
 			<h1 class="text-[1.625rem] leading-tight font-bold tracking-tight outline-none! wide:text-3xl" tabindex="-1" { heading.Attr()... }>{ text.HomeShow }</h1>
 			<p class="text-muted">{ text.HomeShowHint }</p>
 			<button type="button" id="host" class="btn btn-primary btn-lg text-[1.0625rem]" disabled?={ !session.Get().Ready } { on.Click(func() { Dispatch("drop:host") })... }>{ text.MenuHost }</button>

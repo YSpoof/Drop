@@ -15,8 +15,8 @@ templ connecting(session Signal[Session]) {
 			heading.Focus()
 		}
 	})
-	<section id="joining" class="grid min-h-0 flex-1 content-center justify-items-center gap-4 overflow-auto bg-base-100 p-5 text-center wide:rounded-box wide:border wide:border-base-300" hidden?={ session.Get().Screen != "joining" }>
-		<h1 class="text-[1.625rem] leading-tight font-bold tracking-tight text-balance outline-none!" tabindex="-1" { heading.Attr()... }>{ If(session.Get().HostAway, text.HostAwayTitle, text.LinkState("connecting")) }</h1>
+	<section id="joining" class="grid flex-[1_0_auto] grid-cols-1 content-center justify-items-center gap-4 bg-base-100 p-5 text-center wide:rounded-box wide:border wide:border-base-300" hidden?={ session.Get().Screen != "joining" }>
+		<h1 class="text-[1.625rem] leading-tight font-bold tracking-tight text-balance wrap-anywhere outline-none!" tabindex="-1" { heading.Attr()... }>{ If(session.Get().HostAway, text.HostAwayTitle, text.LinkState("connecting")) }</h1>
 		// The heading takes the focus, so only this line is announced.
 		<p class="max-w-[44ch] text-balance text-muted" role="status">{ If(session.Get().HostAway, text.HostAway+" "+text.KeepOpen, text.ConnectingHint) }</p>
 		<button type="button" id="cancel" class="btn btn-lg border-base-300 bg-base-100 text-[1.0625rem]" { on.Click(func() { Dispatch("drop:leave") })... }>{ text.ActionCancel }</button>

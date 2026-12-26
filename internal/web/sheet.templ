@@ -13,7 +13,8 @@ import (
 // a field for it.
 //
 // Below a modal dialog nothing can be clicked, and a screen reader hears nothing of
-// it, so each sheet shows the short messages itself.
+// it, so each sheet shows the short messages itself. It grows for them, so that
+// they cover none of its controls.
 //
 // closed is a handler for the close event of the dialog, which runs before sheet
 // changes, or Join() without one.
@@ -48,7 +49,7 @@ templ sheetFrame(name, title string, sheet Signal[Sheet], toasts Signal[[]Toast]
 			</button>
 		</div>
 		{ children... }
-		<div class="pointer-events-none fixed inset-x-3 top-3 z-40 mx-auto max-w-110 wide:inset-x-auto wide:top-auto wide:right-6 wide:bottom-26 wide:w-105">
+		<div class="pointer-events-none z-40 flex max-h-[40dvh] flex-col-reverse overflow-y-auto not-has-data-kind:absolute has-data-kind:sticky has-data-kind:top-0 has-data-kind:order-first">
 			@toastList(name+"Toasts", toasts)
 		</div>
 	</dialog>

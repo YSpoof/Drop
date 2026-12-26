@@ -145,7 +145,7 @@ func TestMessages(t *testing.T) {
 	})
 
 	for _, size := range [][2]int64{{320, 568}, {380, 800}, {900, 600}, {1280, 800}} {
-		t.Run(fmt.Sprint("Buttons at the bottom/", size[0]), func(t *testing.T) {
+		t.Run(fmt.Sprint("Buttons stay free/", size[0]), func(t *testing.T) {
 			p := &feedPage{page.Page, t}
 			run(t, p.Page, chromedp.EmulateViewport(size[0], size[1]))
 			p.visit("/")
@@ -154,12 +154,17 @@ func TestMessages(t *testing.T) {
 				t.Helper()
 				p.notices("linkNotCopied", "codeNotCopied", "shareFailed")
 				got := enginetest.Eval[[]string](t, p.Page, `(() => {
+					// As far down as the user can scroll.
+					document.querySelector("#copyCode").scrollIntoView({block: "end"});
 					const boxes = Array.from(document.querySelectorAll("#toasts [data-kind]"), (toast) => toast.getBoundingClientRect());
-					return Array.from(document.querySelectorAll("#trays footer button, #ended button, [data-key], header button"))
+					// Of more messages than fit, the oldest are cut off.
+					const place = document.querySelector("#toasts").parentElement.getBoundingClientRect();
+					return Array.from(document.querySelectorAll(
+						"#trays footer button, #ended button, #waitingItems button, #home button, #cancel, #waiting button, header button"))
 						.filter((button) => button.checkVisibility({visibilityProperty: true}))
 						.filter((button) => {
 							const {left, right, top, bottom} = button.getBoundingClientRect();
-							return boxes.some((box) => box.left < right && left < box.right && box.top < bottom && top < box.bottom);
+							return boxes.some((box) => box.left < right && left < box.right && Math.max(box.top, place.top) < bottom && top < box.bottom);
 						})
 						.map((button) => button.textContent.trim());
 				})()`)
@@ -167,9 +172,13 @@ func TestMessages(t *testing.T) {
 					t.Errorf("%s: messages cover %q", screen, got)
 				}
 			}
-			p.attach()
+			p.attach(ownFile("o1", "a.txt", 10), offer("r1", "b.txt", 10), received("r1", "done"), copies("ready", "r1"))
 			covered("home")
 			p.pass(6000)
+			p.push(guest4821)
+			covered("connecting")
+			p.pass(6000)
+			p.push(ended("unreachable", nil))
 			p.connectedGuest(offer("r1", "a.txt", 10))
 			covered("transfer")
 			p.push(ended("lost", nil))

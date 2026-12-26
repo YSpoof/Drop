@@ -24,7 +24,7 @@ templ waitingItems(session Signal[Session], counts Signal[Counts], heading Eleme
 	})
 	<div
 		id="waitingItems"
-		class="grid flex-none gap-2 px-4 pt-1 wide:col-span-2 wide:px-0 wide:pb-5"
+		class="grid flex-none grid-cols-1 gap-2 px-4 pt-1 wide:col-span-2 wide:px-0 wide:pb-5"
 		hidden?={ !session.Get().Ready || counts.Get().ToSend == 0 && counts.Get().Unsaved == 0 }
 		{ on.FocusIn(func() { focused.Set(true) })... }
 		{ on.FocusOut(func() { focused.Set(false) })... }

@@ -179,7 +179,7 @@ templ setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signa
 
 templ downloadMode(value, label, hint string, mode Signal[string]) {
 	<label class="flex min-h-14 cursor-pointer items-center gap-3 rounded-field border border-control px-3.5 py-2.5 has-checked:border-primary-text has-checked:bg-primary-soft">
-		<input type="radio" name="downloadMode" id={ value + "Downloads" } class="radio text-primary-text" { BindGroup(mode, value)... }/>
+		<input type="radio" name="downloadMode" id={ value + "Downloads" } class="radio border-control text-primary-text checked:border-primary-text" { BindGroup(mode, value)... }/>
 		<span class="min-w-0 flex-1 wrap-anywhere">
 			<span class="block font-semibold">{ label }</span>
 			<span class="block text-sm text-muted">{ hint }</span>

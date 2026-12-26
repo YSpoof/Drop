@@ -108,6 +108,23 @@
   --root-bg: var(--color-base-200);
 }
 
+/* A label that is wider than its place, as with enlarged text, takes more lines. */
+.btn:not(.btn-square) {
+  height: auto;
+  min-height: var(--size);
+  max-width: 100%;
+  padding-block: 0.25rem;
+  overflow-wrap: break-word;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
+  }
+}
+
 :focus-visible {
   outline: 3px solid var(--primary-text);
   outline-offset: 2px;

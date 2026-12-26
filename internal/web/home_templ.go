@@ -95,7 +95,7 @@ func home(session Signal[Session], counts Signal[Counts], settings Signal[Settin
 			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 			templ_7745c5c3_Buffer := templ.GetBuffer()
 			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section id=\"home\" class=\"flex min-h-0 flex-1 flex-col overflow-auto wide:grid wide:grid-cols-2 wide:grid-rows-[auto_minmax(0,1fr)] wide:gap-x-5\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section id=\"home\" class=\"flex flex-[1_0_auto] flex-col wide:grid wide:grid-cols-2 wide:grid-rows-[auto_minmax(min-content,1fr)] wide:gap-x-5\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -123,7 +123,7 @@ func home(session Signal[Session], counts Signal[Counts], settings Signal[Settin
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<div class=\"grid flex-1 content-center justify-items-center gap-3.5 px-4 py-5 text-center wide:row-start-2 wide:gap-5.5 wide:rounded-box wide:bg-primary-soft\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<div class=\"grid flex-1 grid-cols-1 content-center justify-items-center gap-3.5 px-4 py-5 text-center wide:row-start-2 wide:gap-5.5 wide:rounded-box wide:bg-primary-soft\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

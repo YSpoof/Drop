@@ -50,7 +50,7 @@ func connecting(session Signal[Session]) templ.Component {
 			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 			templ_7745c5c3_Buffer := templ.GetBuffer()
 			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section id=\"joining\" class=\"grid min-h-0 flex-1 content-center justify-items-center gap-4 overflow-auto bg-base-100 p-5 text-center wide:rounded-box wide:border wide:border-base-300\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section id=\"joining\" class=\"grid flex-[1_0_auto] grid-cols-1 content-center justify-items-center gap-4 bg-base-100 p-5 text-center wide:rounded-box wide:border wide:border-base-300\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -76,7 +76,7 @@ func connecting(session Signal[Session]) templ.Component {
 			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 			templ_7745c5c3_Buffer := templ.GetBuffer()
 			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<h1 class=\"text-[1.625rem] leading-tight font-bold tracking-tight text-balance outline-none!\" tabindex=\"-1\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<h1 class=\"text-[1.625rem] leading-tight font-bold tracking-tight text-balance wrap-anywhere outline-none!\" tabindex=\"-1\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
