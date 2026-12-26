@@ -165,17 +165,21 @@ func TestEndToEndLeaveRightAfterATransfer(t *testing.T) {
 	// the question that no transfer is running.
 	t.Skip("defect: the page asks before it leaves although every transfer has ended")
 	atBothSizes(t, func(p *livePage) {
+		p.site.slow(mib)
 		other := p.connect()
-		dir := writeLive(p.t, map[string]int64{"deles.txt": 40})
-		p.rowOf("received", other.add(filepath.Join(dir, "deles.txt")).Name)
+		dir := writeLive(p.t, map[string]int64{"deles.bin": 2 * mib})
+		p.rowOf("received", other.add(filepath.Join(dir, "deles.bin")).Name)
 		enginetest.Eval[any](p.t, p.Page, fmt.Sprintf(`new MutationObserver((_, observer) => {
 			if (!document.getElementById("receivedTray").textContent.includes(%q)) return;
 			observer.disconnect();
 			document.getElementById("leave").click();
+			window.hasLeft = true;
 		}).observe(document.getElementById("receivedTray"), {subtree: true, childList: true, characterData: true})`,
 			text.DownloadState("done")))
-		p.act("received", "deles.txt", "download")
-		other.waitEnded(rtc.OutcomeEnded)
+		p.act("received", "deles.bin", "download")
+		p.Wait(p.t, "window.hasLeft")
+		p.do("")
+		p.wantVisible(leaveSheet, false)
 		p.wantScreen("home")
 	})
 }
