@@ -5,7 +5,7 @@ BUILD_SHA ?= dev
 GENERATE := $(RUN) -m 3G -t 1024 -s 600 go tool templstack generate internal/web internal/web/pagetest/testdata/kept
 GENERATED_SUMS = find internal/web -name '*_templ.go' -o -name '*_templstack.go' -o -name '*_templstack.css' | sort | xargs sha256sum
 
-.PHONY: build build-cli build-desktop clients dev generate test test-desktop test-web vet winres
+.PHONY: bench bench-web build build-cli build-desktop clients dev generate test test-desktop test-web vet winres
 
 build:
 	$(RUN) go build -trimpath -ldflags "-s -w -X drop/internal/build.Version=$(BUILD_SHA)" -o bin/server ./cmd/server
@@ -48,6 +48,17 @@ test-desktop:
 test-web:
 # One package at a time: two browsers at once disturb each other's network.
 	DROP_WEB_TESTS=1 CGO_ENABLED=1 $(RUN) -m 3G -t 512 -s 5400 go test -race -count=1 -p 1 -timeout 85m ./internal/web/...
+
+# The speed of the engine between two clients of this computer, with other buffer
+# sizes: 24 transfers of 1 GiB. Only when the computer is free. DROP_BENCH_LABEL
+# names the run in its lines, for example idle or load.
+bench:
+	DROP_BENCH=1 CGO_ENABLED=0 $(RUN) -m 2G -s 7200 go test -count=1 -v -timeout 115m -run '^TestSpeed$$' ./internal/rtc/
+
+# The speed of the store and of a transfer in the browser engine. Only when the
+# computer is free.
+bench-web:
+	DROP_WEB_BENCH=1 DROP_WEB_TESTS=1 CGO_ENABLED=0 $(RUN) -m 2G -t 512 -s 3600 go test -count=1 -v -timeout 55m -run '^TestBench' ./internal/web/enginetest/
 
 # Generates again and fails when a generated file was not up to date.
 vet:

@@ -1,10 +1,10 @@
 //go:build linux
 
 // TestSpeed is the measurement of task 7.4 of the native transfer engine. Run it
-// from the root of the repository on an otherwise idle computer, and then again
-// beside a load generator with DROP_BENCH_LABEL=load:
+// on an otherwise idle computer, and then again beside a load generator with
+// DROP_BENCH_LABEL=load:
 //
-//	DROP_BENCH=1 DROP_BENCH_LABEL=idle CGO_ENABLED=0 scripts/run.sh -m 2G -s 3600 go test -count=1 -v -timeout 55m -run '^TestSpeed$' ./internal/rtc/
+//	DROP_BENCH_LABEL=idle make bench
 //
 // Each run logs a line that begins with "speed ", and a table of medians follows.
 // DROP_BENCH_SIZE (MiB of each file, 1024) and DROP_BENCH_RUNS (3) shorten it.
