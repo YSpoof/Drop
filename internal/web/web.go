@@ -63,6 +63,7 @@ func New(cfg Config) http.Handler {
 		mux.Handle("POST /web-share-catcher/", noStore(lostShare(lostShareTime)))
 	}
 	mux.Handle("GET /service-worker.js", fixedFile("text/javascript; charset=utf-8", []byte(leaveV1)))
+	mux.Handle("GET /_app/version.json", noStore(versionForV1()))
 	// A code of v1 names no session, so its query is dropped.
 	home := noStore(http.RedirectHandler("/", http.StatusFound))
 	mux.Handle("GET /share", home)
@@ -123,6 +124,16 @@ func fixedFile(contentType string, body []byte) http.Handler {
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Write(body)
+	})
+}
+
+// versionForV1 answers the question that an open page of v1 asks every 30 seconds:
+// which version the site has. No build of v1 has this one, so the page offers to
+// load the site again.
+func versionForV1() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"version":"v2"}`)
 	})
 }
 

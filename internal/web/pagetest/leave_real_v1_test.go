@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
 	"drop/internal/web/enginetest"
@@ -170,12 +172,9 @@ func realProblems(t *testing.T, d *deployment) {
 	}
 }
 
-// Covers "Returning visitor", "Stores of v1" and "Data of v1" with the real build
-// of v1 that DROP_V1_BUILD names, which TestMoveFromV1 only imitates. The
-// imitation stores the page /, so there a new visit shows v1 first and loads
-// twice. The real worker does not store it: a new visit gets v2 from the network,
-// answers the worker, and is not loaded again.
-func TestMoveFromRealV1(t *testing.T) {
+// realBuild returns the build of v1 that DROP_V1_BUILD names.
+func realBuild(t *testing.T) string {
+	t.Helper()
 	build := os.Getenv("DROP_V1_BUILD")
 	if build == "" {
 		t.Skip("set DROP_V1_BUILD to the directory of a build of the frontend of v1")
@@ -185,6 +184,16 @@ func TestMoveFromRealV1(t *testing.T) {
 	}
 	// The first page of a process takes seconds with the race detector.
 	app().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	return build
+}
+
+// Covers "Returning visitor", "Stores of v1" and "Data of v1" with the real build
+// of v1 that DROP_V1_BUILD names, which TestMoveFromV1 only imitates. The
+// imitation stores the page /, so there a new visit shows v1 first and loads
+// twice. The real worker does not store it: a new visit gets v2 from the network,
+// answers the worker, and is not loaded again.
+func TestMoveFromRealV1(t *testing.T) {
+	build := realBuild(t)
 
 	t.Run("returning visitor", func(t *testing.T) {
 		d := deploy(t, realV1(build))
@@ -250,4 +259,59 @@ func TestMoveFromRealV1(t *testing.T) {
 			third:  {"/"},
 		})
 	})
+}
+
+// offersReload is true while the dialog is open with which a page of v1 offers to
+// load the new version. It gives the button of that dialog the id of reloadButton:
+// other dialogs of v1, such as its first setup, can be open below.
+const (
+	offersReload = `(() => {
+		const dialog = [...document.querySelectorAll("dialog[open]")].find((open) => open.querySelector("h1")?.textContent.trim() === "Nova versão disponível");
+		const button = dialog?.querySelector(".modal-action button");
+		if (button) button.id = "reloadV1";
+		return button?.textContent.trim() === "Recarregar";
+	})()`
+	reloadButton = "#reloadV1"
+)
+
+// Covers an open page of v1 of the requirement "Addresses of v1" with the real
+// build: it asks for its version every 30 seconds, learns that v2 has another one,
+// and its own button loads v2. That works beside the own worker of v2, which the
+// browser may register before it has asked for the worker for v1.
+func TestOpenTabOfRealV1OffersItsReload(t *testing.T) {
+	d := deploy(t, realV1(realBuild(t)))
+	old := d.tab(t)
+	openRealV1(t, old, "/")
+	defer realProblems(t, d)
+
+	d.replace(app())
+	p, asked := d.tab(t), d.asked("GET "+v1Worker)
+	start := time.Now()
+	p.visit(t, "/")
+	p.until(t, showsV2)
+	p.until(t, controlledBy(ownWorker))
+	t.Logf("own worker after %v", since(start, time.Now()))
+
+	took, offered := old.within(45*time.Second, start, offersReload)
+	t.Logf("worker for v1 asked for %d times", d.asked("GET "+v1Worker)-asked)
+	if !offered {
+		t.Fatalf("the tab of v1 offered no reload within %v: %s", took, state(t, old))
+	}
+	t.Logf("the tab of v1 offers its reload after %v: %s", took, state(t, old))
+	if got := old.loaded(); !slices.Equal(got, []string{"/"}) {
+		t.Errorf("documents before the click %q", got)
+	}
+
+	call(t, old, page.BringToFront, cdp.Empty{})
+	time.Sleep(time.Second) // the dialog moves into place
+	x, y := (&feedPage{Page: old.Page, t: t}).middle(reloadButton)
+	start = time.Now()
+	run(t, old.Page, chromedp.MouseClickXY(x, y))
+	took, moved := old.within(10*time.Second, start, showsV2)
+	if !moved {
+		t.Fatalf("v2 did not appear within %v of the click: %s", took, state(t, old))
+	}
+	t.Logf("v2 after the click: %v", took)
+	settle(t, map[*tab][]string{old: {"/", "/"}, p: {"/"}})
+	t.Logf("first tab at the end: %s", state(t, old))
 }

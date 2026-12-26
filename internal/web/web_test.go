@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -97,6 +98,23 @@ func TestAddressesOfV1(t *testing.T) {
 	}
 	if answer := client.Get("/share/x"); answer.Status != http.StatusNotFound {
 		t.Errorf("/share/x: status %d", answer.Status)
+	}
+}
+
+// Covers an open page of v1 of the requirement "Addresses of v1", which asks for
+// the version of the site in every configuration.
+func TestVersionForV1(t *testing.T) {
+	for _, cfg := range []Config{{}, {Manifest: true, ServiceWorker: true}} {
+		answer := uitest.New(t, New(cfg)).Get("/_app/version.json")
+		if answer.Status != http.StatusOK || answer.Header.Get("Cache-Control") != "no-store" || answer.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("%d, %q, %q", answer.Status, answer.Header.Get("Cache-Control"), answer.Header.Get("Content-Type"))
+		}
+		var body struct {
+			Version string `json:"version"`
+		}
+		if err := json.Unmarshal([]byte(answer.Body), &body); err != nil || body.Version != "v2" {
+			t.Errorf("body %q: %v", answer.Body, err)
+		}
 	}
 }
 
