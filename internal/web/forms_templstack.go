@@ -12,7 +12,7 @@ func init() {
 	templstackui.RegisterForms(map[string]string{
 		"drop/internal/web.AddTools":          "c0900710",
 		"drop/internal/web.Bridge":            "4b5a2249",
-		"drop/internal/web.FileRow":           "97eed721",
+		"drop/internal/web.FileRow":           "9a31d07b",
 		"drop/internal/web.Trays":             "417b05b8",
 		"drop/internal/web.addButton":         "b65069d0",
 		"drop/internal/web.addLabel":          "767c0874",

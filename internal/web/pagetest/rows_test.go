@@ -261,6 +261,79 @@ func TestTextItems(t *testing.T) {
 		p.wantNoCommand()
 	})
 
+	page.atEachWidth(t, "Address at the end", func(p *feedPage, wide bool) {
+		item := row("received", 1)
+		wantLink := func(when string) {
+			p.t.Helper()
+			if got := p.text(item + " a"); got != "https://fotos.example/viagem" {
+				p.t.Errorf("%s the link shows %q", when, got)
+			}
+			p.wantVisible(item+" [data-action=expand]", false)
+		}
+		p.push(offerText("t1", "Álbum:\nhttps://fotos.example/viagem")...)
+		wantLink("at first")
+		// Each new row measures the others again.
+		for n := range 3 {
+			p.push(offer(fmt.Sprint("r", n), fmt.Sprint(n, ".txt"), 1))
+			wantLink("after another offer")
+		}
+	})
+
+	// The width of the tray stays, so nothing but the text says that the link fits again.
+	page.atEachWidth(t, "Address that was cut for a while", func(p *feedPage, wide bool) {
+		p.push(offerText("t1", strings.Repeat("palavra ", 20)+strings.Repeat("\n", 3)+"https://fotos.example/viagem")...)
+		const limit = `document.querySelector("#receivedTray li [data-part=text]").style.webkitLineClamp`
+		p.do(limit + ` = "2"`)
+		p.push(offer("r1", "a.txt", 1))
+		p.wantVisible(row("received", 1)+" a", false)
+		p.wantVisible(row("received", 1)+" [data-action=expand]", true)
+		p.do(limit + ` = ""`)
+		p.push(offer("r2", "b.txt", 1))
+		p.wantVisible(row("received", 1)+" a", true)
+		p.wantVisible(row("received", 1)+" [data-action=expand]", false)
+	})
+
+	page.atEachWidth(t, "Addresses on two lines", func(p *feedPage, wide bool) {
+		p.push(offerText("t1", "https://a.example/1\nhttps://b.example/2")...)
+		hits := enginetest.Eval[[]string](p.t, p.Page, `(() => {
+			const [first, second] = document.querySelectorAll("#receivedTray li a");
+			const {left, top, height} = first.getBoundingClientRect();
+			// From the middle of the first line to that of the second one.
+			const lineHeight = second.getBoundingClientRect().top - top;
+			const middle = top + height / 2;
+			return Array.from({length: 49}, (_, i) => {
+				const line = i / 24 - 0.5;
+				return document.elementFromPoint(left + 20, middle + line * lineHeight).closest("a")?.href ?? "";
+			});
+		})()`)
+		for i, hit := range hits {
+			want := "https://a.example/1"
+			if i > 24 {
+				want = "https://b.example/2"
+			}
+			isEdge := i%24 <= 2 || i%24 >= 22 // Between the lines, a tap may also open nothing.
+			if hit != want && !(isEdge && (hit == "" || i%24 == 0)) {
+				p.t.Errorf("%d/24 below the top of the first line opens %q, want %q", i, hit, want)
+			}
+		}
+	})
+
+	// The text cuts off what lies outside it, such as a line around the focus.
+	page.atEachWidth(t, "Focus on an address", func(p *feedPage, wide bool) {
+		p.push(offerText("t1", "https://a.example/1")...)
+		p.do(`document.querySelector("#receivedTray li a").focus({focusVisible: true})`)
+		if !p.is(`(() => {
+			const link = document.activeElement;
+			const {outlineStyle, outlineWidth, outlineOffset} = getComputedStyle(link);
+			const reach = parseFloat(outlineWidth) + parseFloat(outlineOffset);
+			const inner = link.getBoundingClientRect();
+			const outer = link.closest("[data-part=text]").getBoundingClientRect();
+			return outlineStyle === "solid" && inner.top - reach >= outer.top && inner.bottom + reach <= outer.bottom;
+		})()`) {
+			p.t.Error("the line around the link is cut off")
+		}
+	})
+
 	// Without its own direction, the address would be shown as elpmaxe.sotof.
 	page.atEachWidth(t, "Address behind a direction control", func(p *feedPage, wide bool) {
 		p.push(offerText("t1", "\u202ehttps://fotos.example/a")...)

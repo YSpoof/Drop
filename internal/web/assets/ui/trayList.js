@@ -314,7 +314,8 @@ export function createTrayList({tray, side, model, describe, texts}) {
         if (!parts.text) continue;
         const open = element.hasAttribute("data-expanded");
         entry.long = open || parts.text.scrollHeight > parts.text.clientHeight;
-        if (!open) entry.limit = cutLink(parts.text) ?? entry.limit;
+        if (!entry.long) entry.limit = maxShown;
+        else if (!open) entry.limit = cutLink(parts.text) ?? entry.limit;
       }
       const [first] = entries.values();
       if (first) rowHeight = parseFloat(getComputedStyle(first.element).minHeight) || rowHeight;

@@ -64,7 +64,7 @@
     let cover;
     for (const block of ["nearest", "center", "start", "end"]) {
       area.scrollIntoView({block});
-      const {x, y, width, height} = area.getBoundingClientRect();
+      const {x, y, width, height} = area.getClientRects()[0]; // the first line of an address
       for (const part of height >= 2 * least ? [1 / 2, 1 / 4, 3 / 4] : [1 / 2]) {
         const hit = document.elementFromPoint(x + width / 2, y + height * part);
         if (hit && area.contains(hit)) return undefined;
@@ -78,7 +78,9 @@
     for (const control of all("button, a[href], input, textarea")) {
       const area = areaOf(control);
       const {width, height} = area.getBoundingClientRect();
-      if (width < least - 0.1 || height < least - 0.1) say(`touch area ${width.toFixed(1)} by ${height.toFixed(1)}`, control);
+      // An address in a text is as high as its line.
+      const isExempt = control.matches("[data-part=text] a");
+      if (!isExempt && (width < least - 0.1 || height < least - 0.1)) say(`touch area ${width.toFixed(1)} by ${height.toFixed(1)}`, control);
       const cover = control.disabled ? undefined : coverOf(area);
       if (cover) say(`covered by ${cover}`, control);
     }
