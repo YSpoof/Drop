@@ -18,6 +18,8 @@ func (p *feedPage) picture(name string) {
 	p.t.Helper()
 	enginetest.Eval[any](p.t, p.Page, "document.fonts.ready.then(() => null)")
 	p.do("")
+	// The colours change over a moment after the scheme.
+	p.do("await Promise.all(document.getAnimations().filter((each) => each instanceof CSSTransition).map(({finished}) => finished))")
 	p.capture(name)
 }
 
