@@ -78,7 +78,7 @@ Every command that builds, generates or tests goes through `scripts/run.sh`, dir
 - [ ] 9.4 Test the move with the real v1 build of `main` on one local HTTPS address, in Chrome, Firefox and, on a device of the user, Safari; note the result in this file
 - [ ] 9.5 Check by hand on an Android phone and an iPhone: number pad, code from the keyboard, QR code with the camera app, share target, installation, notification, save in the home-screen app; note the result in this file
 - [x] 9.6 Rewrite `README.md` for v2 in pt-BR (functions, install, downloads, development) with the deployment notes: tunnel only, one instance, environment variables, analytics setting, way back to v1; verify every command shown
-- [ ] 9.7 Verify the whole change: `make vet`, `make test` and `make test-web` exit 0, and `openspec validate v2-web-app --strict` passes
+- [x] 9.7 Verify the whole change: `make vet`, `make test` and `make test-web` exit 0, and `openspec validate v2-web-app --strict` passes
 
 ## Workflow follow-up
 
