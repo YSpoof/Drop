@@ -294,15 +294,22 @@ A batch SHALL end when none of its files is waiting, running or interrupted, and
 - **THEN** nothing is saved at its end
 
 ### Requirement: Pace of automatic saves
-The engine SHALL start the saves of ended batches one at a time, each at least 200 ms after the last save it started, also one by `save`, because a browser can drop downloads that start too fast without reporting it. Until its save starts, a file SHALL stay `ready`. `save` SHALL NOT be delayed and SHALL take its files out of the waiting saves. Dismissing a file SHALL drop it from the waiting saves without a download. When the session ends, the engine SHALL at once save all files that still wait as one save (one file as itself, several as one zip), before it carries out a `clear`. A reload or close of the page SHALL drop the waiting saves, and their files are listed as unsaved finished files at the next visit.
+The engine SHALL start the saves of ended batches one at a time, each at least 200 ms after the last save it started, also one by `save`, because a browser can drop downloads that start too fast without reporting it. Until its save starts, a file SHALL stay `ready`. `save` SHALL NOT be delayed and SHALL take its files out of the waiting saves. Dismissing a file SHALL drop it from the waiting saves without a download.
 
 #### Scenario: Thirteen files finish together
 - **WHEN** thirteen separately pulled files finish within one second
 - **THEN** the browser receives thirteen downloads, and each file is reported `saved` only when its own download started
 
+### Requirement: Waiting saves at the end of a session
+When the session ends, the engine SHALL at once save all files that still wait for their automatic save as one save (one file as itself, several as one zip), before it carries out a `clear`. A reload or close of the page SHALL drop the waiting saves, and their files are listed as unsaved finished files at the next visit.
+
 #### Scenario: Session ends while files wait
 - **WHEN** five separately pulled files finish together and the session ends 100 ms later
 - **THEN** the first file was saved by itself at once, the other four arrive as one zip at the end of the session, and all five are reported `saved`
+
+#### Scenario: Page closed while files wait
+- **WHEN** thirteen files finish together and the page is closed one second later
+- **THEN** the files whose save had not started are listed as unsaved finished files at the next visit
 
 ### Requirement: Saving one file
 A batch or `save` command with one file SHALL save that file as itself, under the last segment of its cleaned name. The page SHALL hand it to the browser as a download without reading its content.
