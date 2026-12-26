@@ -64,7 +64,6 @@ const install = {...createInstall({onChange: () => install.onChange()}), onChang
 const host = {
   pickFiles: () => call(inClick ? "pickFiles" : "pickFilesLate")(),
   pickFolder: call("pickFolder"),
-  openLink: call("openLink"),
   shareLink: (code) => root.dataset.shareLink + code,
   defaultName: () => (knowsName.now ? "Celular Android" : ""),
   notify: (title, {body, ...others}) => call("notify")([title, body, ...Object.keys(others)].join("|")),

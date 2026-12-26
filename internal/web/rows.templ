@@ -50,6 +50,7 @@ templ FileRow() {
 				<button type="button" class="btn -ml-3 btn-ghost px-3 text-primary-text" aria-expanded="false" data-action="expand" data-part="expand" hidden>
 					<span class="group-data-expanded:hidden">{ text.ActionShowAll }</span>
 					<span class="not-group-data-expanded:hidden">{ text.ActionShowLess }</span>
+					<span class="sr-only">: <span data-subject></span></span>
 				</button>
 				<p class="text-sm text-muted group-data-[status=failed]:text-error-text">{ text.TextKind }<span data-part="word"></span></p>
 			</div>

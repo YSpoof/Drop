@@ -69,13 +69,15 @@ templ Trays() {
 	</div>
 }
 
+// trayTab takes more lines where its state does not fit, because a number that is
+// cut is another number.
 templ trayTab(name, iconName, title string) {
 	<button type="button" id={ name + "Tab" } class="grid min-h-19 content-start gap-0.75 rounded-t-box bg-base-300 px-3.5 pt-2.5 pb-3 text-start text-muted aria-selected:bg-base-100 aria-selected:text-base-content" role="tab" aria-controls={ name + "Tray" } data-show={ name }>
-		<span class="flex items-center gap-1.5 font-bold">
+		<span class="flex items-center gap-1.5 font-bold hyphens-auto">
 			@icon(iconName, "size-5.5")
 			{ title }
 		</span>
-		<span class="truncate text-sm" data-part="tabState"></span>
+		<span class="text-sm" data-part="tabState"></span>
 		<progress class="progress h-1.25 text-primary-text" max="1" value="0" aria-label={ text.TrayProgress + ": " + title } data-part="tabProgress" hidden></progress>
 	</button>
 }

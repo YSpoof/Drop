@@ -51,12 +51,17 @@ func TestEveryScreen(t *testing.T) {
 			p.emulate()
 			p.resize(380)
 			p.show(screen)
+			isGone := false
 			for _, size := range sizes {
 				if size.width == 320 && size.percent == 200 {
 					p.pass(7000) // A message leaves no room beside it, for as long as it stays.
+					isGone = screen.isMessage()
 				}
 				run(t, p.Page, chromedp.EmulateViewport(size.width, size.height))
 				p.do(fmt.Sprintf(`document.documentElement.style.fontSize = "%d%%"`, size.percent))
+				if !isGone {
+					p.wantShown(screen)
+				}
 				for _, scheme := range []string{"light", "dark"} {
 					if size.percent != 100 && scheme == "dark" {
 						continue
@@ -82,6 +87,7 @@ type part struct {
 	role, name string
 	level      float64
 	modal      bool
+	inRow      bool // it stands in a list
 }
 
 // parts returns what the accessibility tree holds, in the order of the page.
@@ -106,13 +112,14 @@ func (p *feedPage) parts() []part {
 		return fmt.Sprint(decoded)
 	}
 	var found []part
-	var walk func(node *accessibility.Node)
-	walk = func(node *accessibility.Node) {
+	var walk func(node *accessibility.Node, inRow bool)
+	walk = func(node *accessibility.Node, inRow bool) {
 		if node == nil {
 			return
 		}
 		if !node.Ignored {
-			this := part{role: textOf(node.Role), name: textOf(node.Name)}
+			this := part{role: textOf(node.Role), name: textOf(node.Name), inRow: inRow}
+			inRow = inRow || this.role == "listitem"
 			for _, property := range node.Properties {
 				switch property.Name {
 				case accessibility.PropertyNameLevel:
@@ -124,14 +131,24 @@ func (p *feedPage) parts() []part {
 			found = append(found, this)
 		}
 		for _, id := range node.ChildIDs {
-			walk(byID[id])
+			walk(byID[id], inRow)
 		}
 	}
-	walk(tree.Nodes[0])
+	walk(tree.Nodes[0], false)
 	return found
 }
 
-// catalogWords returns every text of the catalog that can begin a name.
+// rowItems returns the item of each visible button in the rows of the trays: the
+// name of a file or folder, and the beginning of a text.
+func (p *feedPage) rowItems() []string {
+	p.t.Helper()
+	return enginetest.Eval[[]string](p.t, p.Page, `Array.from(document.querySelectorAll("#trays li button"))
+		.filter((button) => button.checkVisibility({visibilityProperty: true}))
+		.map((button) => button.closest("li").querySelector("[data-part=name], [data-part=text]").textContent.trim().split("\n")[0].slice(0, 40))`)
+}
+
+// catalogWords returns every text of the catalog that can begin a name: no name
+// of a package, no tag of a field and no key.
 func catalogWords(t *testing.T) []string {
 	t.Helper()
 	files, err := filepath.Glob("../../text/*.go")
@@ -140,18 +157,30 @@ func catalogWords(t *testing.T) []string {
 	}
 	var words []string
 	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
 		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ast.Inspect(file, func(node ast.Node) bool {
+		var look func(node ast.Node) bool
+		look = func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.ImportSpec, *ast.StructType:
+				return false
+			case *ast.KeyValueExpr:
+				ast.Inspect(node.Value, look)
+				return false
+			}
 			if literal, ok := node.(*ast.BasicLit); ok && literal.Kind == token.STRING {
 				if word, err := strconv.Unquote(literal.Value); err == nil && len(word) > 2 && !strings.HasPrefix(word, "{") {
 					words = append(words, word)
 				}
 			}
 			return true
-		})
+		}
+		ast.Inspect(file, look)
 	}
 	return words
 }
@@ -165,6 +194,9 @@ func TestNamesForScreenReaders(t *testing.T) {
 	words := catalogWords(t)
 	for _, screen := range allScreens() {
 		for _, width := range widths {
+			if !screen.exists(width) {
+				continue
+			}
 			t.Run(fmt.Sprint(screen.name, "/", width), func(t *testing.T) {
 				p := &feedPage{page.Page, t}
 				p.resize(width)
@@ -173,10 +205,14 @@ func TestNamesForScreenReaders(t *testing.T) {
 				names := map[string]int{}
 				landmarks := map[string]int{}
 				level, dialogs := 0.0, 0
+				var inRows []string
 				for _, each := range p.parts() {
 					switch {
 					case slices.Contains(controlRoles, each.role):
 						names[each.role+" "+each.name]++
+						if each.inRow && each.role == "button" {
+							inRows = append(inRows, each.name)
+						}
 						isOther := each.role == "link" && strings.HasPrefix(each.name, "http") ||
 							len(each.name) == 1 && each.name >= "0" && each.name <= "9" ||
 							slices.Contains([]string{"Fotos Viagem", "Recibos", "Praia", "Trilha"}, each.name)
@@ -198,6 +234,17 @@ func TestNamesForScreenReaders(t *testing.T) {
 						}
 					case each.role == "main" || each.role == "banner":
 						landmarks[each.role]++
+					}
+				}
+				if !isModal { // Nothing can reach the rows behind a sheet.
+					items := p.rowItems()
+					if len(items) != len(inRows) {
+						t.Errorf("a screen reader finds %d buttons in the rows, and %d are visible", len(inRows), len(items))
+					}
+					for i, item := range items[:min(len(items), len(inRows))] {
+						if !strings.Contains(inRows[i], item) {
+							t.Errorf("the button %q does not name its item %q", inRows[i], item)
+						}
 					}
 				}
 				for name, count := range names {

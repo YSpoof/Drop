@@ -56,20 +56,28 @@ func TestTwoTabs(t *testing.T) {
 			document.querySelector("#saveSettings").click()`)
 		first.Wait(t, "!"+isOpen(settingsSheet))
 
-		do(second, openSettings)
-		second.Wait(t, isOpen(settingsSheet))
-		do(second, `document.querySelector("#notifyEnd").click(); document.querySelector("#saveSettings").click()`)
+		const form = `[document.querySelector("#deviceName").value,
+			document.querySelector("#autoDownload").checked, document.querySelector("#notifyEnd").checked].join()`
+		// wantForm waits, because the browser tells another tab of a change a moment later.
+		wantForm := func(p *enginetest.Page, want string) {
+			t.Helper()
+			do(p, openSettings)
+			p.Wait(t, isOpen(settingsSheet))
+			p.Wait(t, fmt.Sprintf("%s === %q", form, want))
+		}
+		// The second tab shows what the first one saved, and can take it back.
+		wantForm(second, "Ana,true,false")
+		do(second, `document.querySelector("#autoDownload").click();
+			document.querySelector("#notifyEnd").click(); document.querySelector("#saveSettings").click()`)
 		second.Wait(t, `JSON.parse(localStorage.getItem("interface")).notify`)
+		second.Wait(t, "!"+isOpen(settingsSheet))
+		wantForm(first, "Ana,false,true")
 
-		first.Reload(t)
-		first.Wait(t, started)
-		first.Wait(t, `document.querySelector("#host:enabled")`)
-		do(first, openSettings)
-		first.Wait(t, isOpen(settingsSheet))
-		got := enginetest.Eval[string](t, first, `[document.querySelector("#deviceName").value,
-			document.querySelector("#autoDownload").checked, document.querySelector("#notifyEnd").checked].join()`)
-		if got != "Ana,true,true" {
-			t.Errorf("name, automatic download and notification are %s", got)
+		for _, p := range []*enginetest.Page{first, second} {
+			p.Reload(t)
+			p.Wait(t, started)
+			p.Wait(t, `document.querySelector("#host:enabled")`)
+			wantForm(p, "Ana,false,true")
 		}
 	})
 

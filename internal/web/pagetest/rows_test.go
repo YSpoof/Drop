@@ -357,19 +357,19 @@ func TestTextItems(t *testing.T) {
 		if got := height(); got != 12 {
 			p.t.Errorf("%d lines are shown, want 12", got)
 		}
-		p.wantText(row("received", 1)+" [data-action=expand]", "Mostrar tudo")
+		p.wantText(row("received", 1)+" [data-action=expand]", "Mostrar tudo : linha")
 		p.wantVisible(row("received", 2)+" [data-action=expand]", false)
 		p.click(row("received", 1) + " [data-action=expand]")
 		if got := height(); got != 41 {
 			p.t.Errorf("%d lines are shown, want 41", got)
 		}
-		p.wantText(row("received", 1)+" [data-action=expand]", "Mostrar menos")
+		p.wantText(row("received", 1)+" [data-action=expand]", "Mostrar menos : linha")
 
 		p.press(kb.Enter)
 		if got := height(); got != 12 {
 			p.t.Errorf("%d lines are shown after the way back, want 12", got)
 		}
-		p.wantText(row("received", 1)+" [data-action=expand]", "Mostrar tudo")
+		p.wantText(row("received", 1)+" [data-action=expand]", "Mostrar tudo : linha")
 		if !p.is(`document.activeElement === document.querySelector("#receivedTray li [data-action=expand]")`) {
 			p.t.Error("the focus has left the button")
 		}

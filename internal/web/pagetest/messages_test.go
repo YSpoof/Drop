@@ -153,23 +153,38 @@ func TestMessages(t *testing.T) {
 			covered := func(screen string) {
 				t.Helper()
 				p.notices("linkNotCopied", "codeNotCopied", "shareFailed")
-				got := enginetest.Eval[[]string](t, p.Page, `(() => {
+				got := enginetest.Eval[struct {
+					Messages, Buttons int
+					Covered           []string
+				}](t, p.Page, `(() => {
 					// As far down as the user can scroll.
-					document.querySelector("#copyCode").scrollIntoView({block: "end"});
+					for (const area of document.querySelectorAll("main, #waiting")) area.scrollTop = area.scrollHeight;
 					const boxes = Array.from(document.querySelectorAll("#toasts [data-kind]"), (toast) => toast.getBoundingClientRect());
 					// Of more messages than fit, the oldest are cut off.
 					const place = document.querySelector("#toasts").parentElement.getBoundingClientRect();
-					return Array.from(document.querySelectorAll(
+					// The part of a button that is not scrolled out of the screen.
+					const partOf = (button) => {
+						const {left, right, top, bottom} = button.getBoundingClientRect();
+						const view = button.closest("main")?.getBoundingClientRect() ?? {top: 0, bottom: innerHeight};
+						return {left, right, top: Math.max(top, view.top), bottom: Math.min(bottom, view.bottom)};
+					};
+					const buttons = Array.from(document.querySelectorAll(
 						"#trays footer button, #ended button, #waitingItems button, #home button, #cancel, #waiting button, header button"))
 						.filter((button) => button.checkVisibility({visibilityProperty: true}))
+						.filter((button) => partOf(button).bottom > partOf(button).top);
+					const covered = buttons
 						.filter((button) => {
-							const {left, right, top, bottom} = button.getBoundingClientRect();
+							const {left, right, top, bottom} = partOf(button);
 							return boxes.some((box) => box.left < right && left < box.right && Math.max(box.top, place.top) < bottom && top < box.bottom);
 						})
 						.map((button) => button.textContent.trim());
+					return {Messages: boxes.length, Buttons: buttons.length, Covered: covered};
 				})()`)
-				if len(got) > 0 {
-					t.Errorf("%s: messages cover %q", screen, got)
+				if got.Messages != 3 || got.Buttons == 0 {
+					t.Errorf("%s: %d messages and %d buttons, want 3 and some", screen, got.Messages, got.Buttons)
+				}
+				if len(got.Covered) > 0 {
+					t.Errorf("%s: messages cover %q", screen, got.Covered)
 				}
 			}
 			p.attach(ownFile("o1", "a.txt", 10), offer("r1", "b.txt", 10), received("r1", "done"), copies("ready", "r1"))

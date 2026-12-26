@@ -20,8 +20,6 @@ import {createWayHome} from "./wayHome.js";
  * @typedef {object} Host
  * @property {() => void} pickFiles called within the click, as is pickFolder
  * @property {() => void} pickFolder
- * @property {(address: string) => void} openLink only the desktop app needs it, whose window must not
- *   leave the page. In a browser each link opens by itself
  * @property {(code: string) => string} shareLink empty when there is none
  * @property {() => string} defaultName of this device
  * @property {(title: string, options?: NotificationOptions) => Promise<boolean>} notify
@@ -198,7 +196,7 @@ export async function start({feed, store, host, clock}) {
     store.save({setupDone});
     if (notify) notices.turnOn();
     else store.save({notify});
-    // Another tab can have changed the other value, which this one does not know.
+    // Only what the user changed, because another tab can change the other value meanwhile.
     if (name !== known.name) send({type: "setName", name});
     if (autoDownload !== known.autoDownload) send({type: "setAutoDownload", on: autoDownload});
   }

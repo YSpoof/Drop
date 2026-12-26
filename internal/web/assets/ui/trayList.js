@@ -170,6 +170,7 @@ export function createTrayList({tray, side, model, describe, texts}) {
     parts.expand.ariaExpanded = String(open);
     if (entry.text === row.text && entry.linked === linked) return false;
     Object.assign(entry, {text: row.text, linked});
+    setText(parts.expand.querySelector("[data-subject]"), subjectOf(row));
     setLinkedText(parts.text, row.text, linked);
     return true;
   }
@@ -186,6 +187,7 @@ export function createTrayList({tray, side, model, describe, texts}) {
     crumbs.hidden = !folder.parent;
     setText(folderName, folder.name);
     setText(path, names.length > 0 ? fill(texts.inside, {path: names.join(texts.pathSeparator)}) : "");
+    for (const name of [folderName, path]) name.title = name.textContent;
   }
 
   // The entries whose rows have left, for the rows that come into view. They

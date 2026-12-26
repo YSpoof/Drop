@@ -534,16 +534,45 @@ const settings = {
     equal(await nameSent(), "Celular Android");
   },
 
-  // Each tab has the settings of its start, and keeps what another one changes.
+  // Both tabs are in one window here, which has to be told of a change as the
+  // browser tells it to the other tabs. The tab that made the change hears it too.
   async settingsChangedInTwoTabs() {
+    const stored = async (key) => {
+      dispatchEvent(new StorageEvent("storage", {key}));
+      await settle();
+    };
     const page = await FeedPage.load();
     const other = await FeedPage.load({keepsStorage: true});
+    await other.linkedGuest();
+    await other.peer.offer(peerFile("1", "a"));
+    await other.ui.take();
+
     await page.send({type: "setName", name: "Ana"});
-    await other.send({type: "setAutoDownload", on: true});
-    await other.ui.expect({...noName, autoDownload: true});
-    await page.ui.expect({...noName, name: "Ana"});
+    await stored("deviceName");
+    await other.ui.expect({...noName, name: "Ana"});
+    await page.send({type: "setAutoDownload", on: true});
+    await stored("autoDownload");
+    const both = {type: "settings", autoDownload: true, name: "Ana"};
+    await other.ui.expect(both, received("1", "pulled"));
+    await page.ui.expect({...noName, name: "Ana"}, both);
+
+    await page.send({type: "setAutoDownload", on: false});
+    await stored("autoDownload");
+    await other.ui.expect({...both, autoDownload: false});
+    await other.peer.offer(peerFile("2", "b"));
+    equal(typesOf(await other.ui.take()), ["offerReceived"]);
+    equal(other.peer.take("pull").flatMap(({items}) => items).length, 1);
+
+    // What is not a setting, or is already known, changes nothing.
+    await page.ui.take();
+    await stored("interface");
+    await stored("deviceName");
+    await page.ui.expect();
     const next = await FeedPage.load({keepsStorage: true});
-    equal(await next.attach(), [{type: "settings", autoDownload: true, name: "Ana"}]);
+    equal((await next.attach())[0], {type: "settings", autoDownload: false, name: "Ana"});
+    localStorage.clear();
+    await stored(null);
+    await other.ui.expect(noName);
   },
 
   async storageThatThrows() {

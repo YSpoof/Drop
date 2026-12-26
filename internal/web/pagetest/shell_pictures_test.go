@@ -43,6 +43,9 @@ func TestShellPictures(t *testing.T) {
 	page := openScreens(t)
 	for _, screen := range allScreens() {
 		for _, width := range widths {
+			if !screen.exists(width) {
+				continue
+			}
 			t.Run(fmt.Sprint(screen.name, "/", width), func(t *testing.T) {
 				p := &feedPage{page.Page, t}
 				p.resize(width)

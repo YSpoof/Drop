@@ -11,28 +11,31 @@ import (
 
 // settingsSheet changes nothing until the user saves. It starts from the stored
 // values each time it opens. A value that changes later, because the feed tells it
-// late or another tab stored it, comes into its field unless the user changed that
-// field: one that still holds the value it was filled with.
+// late or another tab stored it, comes into its field unless the user has touched
+// that field since the sheet opened.
 templ settingsSheet(settings Signal[Settings], browser Signal[Browser], session Signal[Session], desktop Signal[Desktop], sheet Signal[Sheet], toasts Signal[[]Toast]) {
 	{{ name := State(ctx, "") }}
 	{{ autoDownload := State(ctx, false) }}
 	{{ notify := State(ctx, false) }}
-	{{ filled := State(ctx, Settings{}) }}
+	{{ nameTouched := State(ctx, false) }}
+	{{ autoTouched := State(ctx, false) }}
+	{{ notifyTouched := State(ctx, false) }}
 	@Effect(settings.Get(), func(stored Settings) {
-		before := filled.Get()
-		if name.Get() == before.Name {
+		if !nameTouched.Get() {
 			name.Set(stored.Name)
 		}
-		if autoDownload.Get() == before.AutoDownload {
+		if !autoTouched.Get() {
 			autoDownload.Set(stored.AutoDownload)
 		}
-		if notify.Get() == before.Notify {
+		if !notifyTouched.Get() {
 			notify.Set(stored.Notify)
 		}
-		filled.Set(stored)
 	})
 	@Effect(sheet.Get().Name == "settings", func(open bool) {
 		if open {
+			nameTouched.Set(false)
+			autoTouched.Set(false)
+			notifyTouched.Set(false)
 			name.Set(settings.Get().Name)
 			autoDownload.Set(settings.Get().AutoDownload)
 			notify.Set(settings.Get().Notify)
@@ -52,6 +55,17 @@ templ settingsSheet(settings Signal[Settings], browser Signal[Browser], session 
 				}
 				sheet.Set(Sheet{})
 			}, on.Prevent)... }
+			{ on.Input(func(e Event) {
+				if e.TargetMatches("#deviceName") {
+					nameTouched.Set(true)
+				}
+				if e.TargetMatches("#autoDownload") {
+					autoTouched.Set(true)
+				}
+				if e.TargetMatches("#notifyEnd") {
+					notifyTouched.Set(true)
+				}
+			})... }
 		>
 			@nameField("deviceName", text.DisplayName, name, browser)
 			@toggle("autoDownload", text.AutoDownload, text.AutoDownloadHint, autoDownload)
@@ -102,16 +116,15 @@ templ setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signa
 	{{ step := State(ctx, 1) }}
 	{{ name := State(ctx, "") }}
 	{{ mode := State(ctx, "choose") }}
-	{{ filled := State(ctx, Settings{}) }}
+	{{ nameTouched := State(ctx, false) }}
+	{{ modeTouched := State(ctx, false) }}
 	@Effect(settings.Get(), func(stored Settings) {
-		before := filled.Get()
-		if name.Get() == before.Name {
+		if !nameTouched.Get() {
 			name.Set(stored.Name)
 		}
-		if mode.Get() == downloadModeOf(before) {
+		if !modeTouched.Get() {
 			mode.Set(downloadModeOf(stored))
 		}
-		filled.Set(stored)
 	})
 	@Effect(settings.Get().SetupDone, func(done bool) {
 		if done && sheet.Get().Name == "setup" {
@@ -121,6 +134,8 @@ templ setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signa
 	@Effect(sheet.Get().Name == "setup", func(open bool) {
 		if open {
 			step.Set(1)
+			nameTouched.Set(false)
+			modeTouched.Set(false)
 			name.Set(settings.Get().Name)
 			mode.Set(downloadModeOf(settings.Get()))
 		}
@@ -156,6 +171,13 @@ templ setupSheet(settings Signal[Settings], browser Signal[Browser], sheet Signa
 				Dispatch("drop:saveSettings", chosen)
 				ElementByID("setupSheet").Close()
 			}, on.Prevent)... }
+			{ on.Input(func(e Event) {
+				if e.TargetMatches("#setupName") {
+					nameTouched.Set(true)
+				} else {
+					modeTouched.Set(true)
+				}
+			})... }
 		>
 			<div class="grid grid-cols-1 gap-3" hidden?={ step.Get() != 1 }>
 				<p id="setupStep1" class="text-muted outline-none!" tabindex="-1">{ text.SetupStep1 }</p>

@@ -139,6 +139,35 @@ func TestSettings(t *testing.T) {
 		p.wantAsked(asked{Type: "setName", Name: "Bia"}, asked{Type: "setAutoDownload"})
 	})
 
+	// The first event brings the value of the user, and the second one the old value.
+	page.atEachSize(t, "Touched fields keep their values", "/", func(p *feedPage, wide bool) {
+		p.attach()
+		p.openMenu(settingsSheet)
+		p.click(nameInput)
+		p.insert("Bia")
+		p.toggle(autoToggle)
+		p.push(storedSettings("Bia", true))
+		p.push(storedSettings("", false))
+		p.wantValue(nameInput, "Bia")
+		p.wantChecked(autoToggle, true)
+		p.click(saveSettings)
+		p.wantAsked(asked{Type: "setName", Name: "Bia"}, asked{Type: "setAutoDownload", On: true})
+
+		// Also a switch that the user turned on and off again.
+		p.openMenu(settingsSheet)
+		p.toggle(autoToggle)
+		p.toggle(autoToggle)
+		p.push(storedSettings("", true))
+		p.wantChecked(autoToggle, false)
+		// The next time the sheet follows the stored values again.
+		p.press("\x1b")
+		p.openMenu(settingsSheet)
+		p.wantChecked(autoToggle, true)
+		p.push(storedSettings("Caio", false))
+		p.wantValue(nameInput, "Caio")
+		p.wantChecked(autoToggle, false)
+	})
+
 	page.atEachSize(t, "Closed without saving", "/", func(p *feedPage, wide bool) {
 		p.attach()
 		for _, closing := range []func(){func() { p.press("\x1b") }, func() { p.click(settingsSheet + " [title=Fechar]") }} {

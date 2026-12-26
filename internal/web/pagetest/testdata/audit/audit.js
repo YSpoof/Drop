@@ -74,8 +74,11 @@
     return cover;
   }
 
+  // Every screen has at least a way out.
   function lookAtControls(say) {
-    for (const control of all("button, a[href], input, textarea")) {
+    const controls = all("button, a[href], input, textarea");
+    if (controls.length === 0) say("no controls", root());
+    for (const control of controls) {
       const area = areaOf(control);
       const {width, height} = area.getBoundingClientRect();
       // An address in a text is as high as its line.
@@ -86,18 +89,21 @@
     }
   }
 
+  const endsWithDots = (element) => getComputedStyle(element).textOverflow === "ellipsis";
+
   // Text that an element cuts off, but for names that end with an ellipsis and
-  // texts that can be opened.
+  // tell the rest as their title, and texts that can be opened.
   function isCut(text, element) {
     const range = document.createRange();
     range.selectNodeContents(text);
     const {left, right, top, bottom, width} = range.getBoundingClientRect();
     if (width === 0) return false;
-    if (left < -0.5 || right > innerWidth + 0.5) return !element.closest(".truncate");
+    if (left < -0.5 || right > innerWidth + 0.5) return !endsWithDots(element);
     let scrolls = false;
     for (let each = element; each && each !== document.body; each = each.parentElement) {
       const {overflowX, overflowY, webkitLineClamp} = getComputedStyle(each);
-      if (each.matches(".truncate") || webkitLineClamp !== "none") return false;
+      if (endsWithDots(each)) return each.scrollWidth > each.clientWidth && !each.title;
+      if (webkitLineClamp !== "none") return false;
       const isButton = each.matches("button, a.btn");
       const box = each.getBoundingClientRect();
       if ((isButton || overflowX === "hidden") && (left < box.left - 1 || right > box.right + 1)) return true;

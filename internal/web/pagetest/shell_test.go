@@ -9,6 +9,7 @@ import (
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
 
+	"drop/internal/text"
 	"drop/internal/web/enginetest"
 )
 
@@ -441,7 +442,67 @@ func TestSmallPhone(t *testing.T) {
 	fits("update", "#updateNow", updateSheet+" [title=Fechar]")
 }
 
-// Covers "Window sizes and enlarged text" for text at 200 percent.
+// wantWhole wants the text of an element to be on the screen, with nothing cut off.
+func (p *feedPage) wantWhole(screen, selector string) {
+	p.t.Helper()
+	problem := enginetest.Eval[string](p.t, p.Page, fmt.Sprintf(`(() => {
+		const element = document.querySelector(%q);
+		if (!element?.checkVisibility({visibilityProperty: true}) || !element.textContent.trim()) return "shows nothing";
+		const text = document.createRange();
+		text.selectNodeContents(element);
+		const {left, right, top, bottom} = text.getBoundingClientRect();
+		for (let each = element; each !== document.body; each = each.parentElement) {
+			const {overflowX, overflowY} = getComputedStyle(each);
+			const box = each.getBoundingClientRect();
+			if (overflowX !== "visible" && (left < box.left - 1 || right > box.right + 1)) return "is cut";
+			if (overflowY === "hidden" && (top < box.top - 1 || bottom > box.bottom + 1)) return "is cut";
+		}
+		return left < 0 || right > innerWidth ? "leaves the window" : "";
+	})()`, selector))
+	if problem != "" {
+		p.t.Errorf("%s: %s %s", screen, selector, problem)
+	}
+}
+
+// Covers "Window sizes and enlarged text" for text at 200 percent, and that no
+// information is left out for it.
+func TestNothingIsLostWithEnlargedText(t *testing.T) {
+	const name = "Notebook da Ana Beatriz da contabilidade"
+	p := openShell(t, "/")
+	p.do(`document.documentElement.style.fontSize = "200%"`)
+	p.attach()
+	p.push(guest4821, connectedTo(name, true))
+	var events []event
+	for i := range 248 {
+		id := fmt.Sprint("r", i)
+		events = append(events, offer(id, fmt.Sprintf("Fotos/%d.jpg", i), 10))
+		if i < 97 {
+			events = append(events, received(id, "done"))
+		}
+	}
+	p.push(events...)
+	for _, size := range [][2]int64{{380, 800}, {320, 568}} {
+		run(t, p.Page, chromedp.EmulateViewport(size[0], size[1]))
+		p.do("")
+		at := fmt.Sprintf("%d by %d", size[0], size[1])
+		p.wantText(peer, name)
+		p.wantWhole(at, peer)
+		p.wantText("[data-part=lan]", text.LabelLAN)
+		p.wantWhole(at, "[data-part=lan] > span")
+		p.wantText("#receivedTab [data-part=tabState]", "97 de 248 prontos")
+		p.wantWhole(at, "#receivedTab [data-part=tabState]")
+		for _, tab := range []string{"#ownTab", "#receivedTab"} {
+			p.wantWhole(at, tab+" span")
+			// Where the browser knows the language, it breaks the name between syllables.
+			if !p.is(fmt.Sprintf(`getComputedStyle(document.querySelector("%s span")).hyphens === "auto" && document.documentElement.lang === "pt-BR"`, tab)) {
+				t.Errorf("%s: the name of %s is not hyphenated", at, tab)
+			}
+		}
+		p.wantNoSidewaysScroll(at)
+	}
+}
+
+// Covers "Window sizes and enlarged text" for the controls at 200 percent.
 func TestEnlargedText(t *testing.T) {
 	p := openShell(t, "/")
 	p.resize(380)

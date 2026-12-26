@@ -81,6 +81,8 @@ function keep(key, value) {
   }
 }
 
+const readSettings = () => ({autoDownload: readKept("autoDownload") === "true", name: readKept("deviceName") ?? ""});
+
 function keptDeviceId() {
   const kept = readKept("deviceId");
   if (/^[0-9a-f]{32}$/.test(kept)) return kept;
@@ -119,7 +121,7 @@ export function createFeed({
   const {openStore, connectSignaling, createLink, createAlive, timers, now} = {...browserParts, ...parts};
   const missing = missingParts();
   const deviceId = keptDeviceId();
-  const settings = {autoDownload: readKept("autoDownload") === "true", name: readKept("deviceName") ?? ""};
+  const settings = readSettings();
 
   const listeners = new Set();
   const jobs = []; // what was asked for and has to wait
@@ -359,6 +361,16 @@ export function createFeed({
     publish({type: "settings", ...settings});
   }
 
+  // Another tab has stored a setting, which counts for the whole device.
+  function takeSettings() {
+    const {autoDownload, name} = settings;
+    Object.assign(settings, readSettings());
+    const isSwitched = settings.autoDownload !== autoDownload;
+    if (!isSwitched && settings.name === name) return;
+    publish({type: "settings", ...settings});
+    if (isSwitched) engine?.setAutoDownload(settings.autoDownload);
+  }
+
   // The checks of the fields, and what the command does. It returns the reason
   // when it is refused.
   const commands = {
@@ -422,6 +434,10 @@ export function createFeed({
     }
   }
 
+  // No key means that everything was deleted.
+  addEventListener("storage", ({key}) => {
+    if ([null, "autoDownload", "deviceName"].includes(key)) perform(takeSettings);
+  });
   void begin();
 
   return {
