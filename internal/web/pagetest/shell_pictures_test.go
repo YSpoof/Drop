@@ -30,6 +30,9 @@ func (p *feedPage) capture(name string) {
 	if err != nil {
 		p.t.Fatal(err)
 	}
+	if err := os.MkdirAll(pictures, 0o755); err != nil {
+		p.t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(pictures, name+".png"), image, 0o644); err != nil {
 		p.t.Fatal(err)
 	}
@@ -37,9 +40,6 @@ func (p *feedPage) capture(name string) {
 
 // TestShellPictures writes a picture of each screen in both sizes and schemes.
 func TestShellPictures(t *testing.T) {
-	if err := os.MkdirAll(pictures, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	page := openScreens(t)
 	for _, screen := range allScreens() {
 		for _, width := range widths {
