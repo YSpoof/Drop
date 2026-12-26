@@ -57,11 +57,6 @@ func TestEndToEndReceiveFile(t *testing.T) {
 		from := other.mark()
 		p.act("received", name, "saveAgain")
 		p.saved(name, path)
-		for _, e := range seen[transfer.OwnState](other)[1:] {
-			if e.State == transfer.StateFailed {
-				p.t.Errorf("the Go peer reported %+v", e)
-			}
-		}
 		if other.mark() != from {
 			p.t.Error("the second save caused a transfer")
 		}

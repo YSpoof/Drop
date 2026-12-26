@@ -105,8 +105,8 @@ func TestEndToEndTooManyWrongCodes(t *testing.T) {
 	})
 }
 
-// The page leaves while files are on their way. The browser of the next device
-// gets nothing of this session.
+// The page leaves while files are on their way. The next device is offered nothing
+// of this session.
 func TestEndToEndLeaveDuringTransfers(t *testing.T) {
 	atBothSizes(t, func(p *livePage) {
 		p.site.slow(mib)
