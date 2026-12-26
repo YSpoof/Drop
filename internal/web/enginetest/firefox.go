@@ -20,7 +20,8 @@ import (
 
 // Firefox is a running headless Firefox with one tab, driven through Marionette,
 // its own automation protocol: Firefox does not speak the one of Chrome. It
-// does not collect the problems of its pages, as Browser does.
+// does not fail a test for the problems of its pages by itself, as Browser does:
+// Problems returns them.
 type Firefox struct {
 	// Timeout limits each load and evaluation.
 	Timeout time.Duration
@@ -34,9 +35,10 @@ type Firefox struct {
 	close   func()
 }
 
-// StartFirefox starts the Firefox binary with a fresh profile. At the end of the
-// test the browser is closed and the profile removed.
-func StartFirefox(t testing.TB, binary string) *Firefox {
+// StartFirefox starts the Firefox binary with a fresh profile, to whose
+// preferences the lines of prefs are added. At the end of the test the browser is
+// closed and the profile removed.
+func StartFirefox(t testing.TB, binary string, prefs ...string) *Firefox {
 	t.Helper()
 	skipWithoutWeb(t)
 	// Below $GOTMPDIR when it is set. Removed after the cleanup below has ended
@@ -56,11 +58,11 @@ func StartFirefox(t testing.TB, binary string) *Firefox {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prefs := fmt.Sprintf(`user_pref("marionette.port", %d);
+	user := fmt.Sprintf(`user_pref("marionette.port", %d);
 user_pref("browser.download.folderList", 2);
 user_pref("browser.download.dir", %q);
-`, port, downloads)
-	if err := os.WriteFile(filepath.Join(profile, "user.js"), []byte(prefs), 0o600); err != nil {
+`, port, downloads) + strings.Join(prefs, "\n")
+	if err := os.WriteFile(filepath.Join(profile, "user.js"), []byte(user), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	log, err := os.Create(filepath.Join(dir, "firefox.log"))
@@ -71,7 +73,9 @@ user_pref("browser.download.dir", %q);
 
 	cmd := exec.Command(binary, "--headless", "--marionette", "--no-remote", "--profile", profile)
 	cmd.Env = append(os.Environ(), "HOME="+home, "TMPDIR="+tmp,
-		"DBUS_SESSION_BUS_ADDRESS=disabled:", "MOZ_CRASHREPORTER_DISABLE=1")
+		"DBUS_SESSION_BUS_ADDRESS=disabled:", "MOZ_CRASHREPORTER_DISABLE=1",
+		// For the scripts of privileged.
+		"MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1")
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start firefox: %v", err)
@@ -135,6 +139,102 @@ func (f *Firefox) Wait(t testing.TB, condition string) {
 			await pause.promise;
 		}
 	})()`)
+}
+
+// Click clicks the middle of the first element for the CSS selector. Unlike a
+// click that a script makes, the page takes it as one of the user. It fails when
+// another element lies there.
+func (f *Firefox) Click(t testing.TB, selector string) {
+	t.Helper()
+	element := f.find(t, selector)
+	if _, err := f.call("WebDriver:ElementClick", map[string]string{"id": element}, f.Timeout); err != nil {
+		t.Fatalf("click %s: %v", selector, err)
+	}
+}
+
+// SendKeys types text into the first element for the CSS selector. For a file
+// input, text is the path of the file to choose, without a dialog.
+func (f *Firefox) SendKeys(t testing.TB, selector, text string) {
+	t.Helper()
+	params := map[string]string{"id": f.find(t, selector), "text": text}
+	if _, err := f.call("WebDriver:ElementSendKeys", params, f.Timeout); err != nil {
+		t.Fatalf("type into %s: %v", selector, err)
+	}
+}
+
+// find returns the reference of the first element for the CSS selector.
+func (f *Firefox) find(t testing.TB, selector string) string {
+	t.Helper()
+	result, err := f.call("WebDriver:FindElement",
+		map[string]string{"using": "css selector", "value": selector}, f.Timeout)
+	var answer struct {
+		Value map[string]string `json:"value"`
+	}
+	if err == nil {
+		err = json.Unmarshal(result, &answer)
+	}
+	if err != nil {
+		t.Fatalf("find %s: %v", selector, err)
+	}
+	// The name that WebDriver gives to a reference of an element.
+	return answer.Value["element-6066-11e4-a52e-4f735466cecf"]
+}
+
+// SetWindowSize sets the outer size of the window, also below the least width
+// that Firefox gives its windows.
+func (f *Firefox) SetWindowSize(t testing.TB, width, height int) {
+	t.Helper()
+	f.privileged(t, `document.documentElement.style.minWidth = "0";`)
+	size := map[string]int{"width": width, "height": height}
+	if _, err := f.call("WebDriver:SetWindowRect", size, f.Timeout); err != nil {
+		t.Fatalf("set the window to %dx%d: %v", width, height, err)
+	}
+}
+
+// The script of Problems.
+const problemsScript = `const [origin] = arguments;
+return Services.console.getMessageArray()
+	.filter((message) => message instanceof Ci.nsIScriptError && message.sourceName.startsWith(origin))
+	.map((message) => (message.flags & Ci.nsIScriptError.warningFlag ? "warning: " : "error: ") +
+		message.errorMessage + " (" + message.sourceName + ":" + message.lineNumber + ")");`
+
+// Problems returns the errors and warnings that the console of the browser holds
+// since the start for sources whose address begins with origin: uncaught errors,
+// rejections and violations of a policy among them. What a page writes with
+// console methods is not there.
+func (f *Firefox) Problems(t testing.TB, origin string) []string {
+	t.Helper()
+	var problems []string
+	if err := json.Unmarshal(f.privileged(t, problemsScript, origin), &problems); err != nil {
+		t.Fatalf("read the console: %v", err)
+	}
+	return problems
+}
+
+// privileged runs the body of a function with the rights of the browser itself,
+// and returns what it returns as JSON.
+func (f *Firefox) privileged(t testing.TB, script string, args ...string) jsontext.Value {
+	t.Helper()
+	setContext := func(context string) {
+		t.Helper()
+		if _, err := f.call("Marionette:SetContext", map[string]string{"value": context}, f.Timeout); err != nil {
+			t.Fatalf("set the context %s: %v", context, err)
+		}
+	}
+	setContext("chrome")
+	defer setContext("content")
+	result, err := f.call("WebDriver:ExecuteScript",
+		map[string]any{"script": script, "args": args}, f.Timeout)
+	var answer struct {
+		Value jsontext.Value `json:"value"`
+	}
+	if err == nil {
+		err = json.Unmarshal(result, &answer)
+	}
+	if err != nil {
+		t.Fatalf("run a script of the browser: %v", err)
+	}
+	return answer.Value
 }
 
 // The value travels as JSON text, which keeps Marionette's own conversion of

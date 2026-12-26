@@ -48,8 +48,10 @@ func newLiveSite(t *testing.T) *liveSite {
 	ctx, stop := context.WithCancel(context.Background())
 	s := &liveSite{t: t, ctx: ctx, server: signaling.NewServer(signaling.NewHub(signaling.HubConfig{
 		Version: build.Version, ClientVersion: build.ClientVersion,
-		// It answers nobody, so the test needs no internet.
-		ICEServers: []signaling.ICEServer{{URLs: []string{"stun:127.0.0.1:9"}}},
+		// It answers nobody, so the test needs no internet: only a privileged
+		// process can listen on the port, and none does. Firefox refuses many low
+		// ports, such as that of discard.
+		ICEServers: []signaling.ICEServer{{URLs: []string{"stun:127.0.0.1:2"}}},
 	}), signaling.ServerOptions{})}
 	done := make(chan struct{})
 	go func() {
