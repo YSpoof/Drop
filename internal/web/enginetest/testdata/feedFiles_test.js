@@ -314,6 +314,7 @@ const batches = {
     await page.peer.send(files.slice(0, 1));
     await page.send({type: "save", ids: [files[0].id]});
     await page.peer.send(files.slice(1));
+    await page.pass(200);
     equal((await page.ui.take("copyState")).filter(({state}) => state === "saved"), [
       copy("saved", "1", "1.txt"), copy("saved", "23", "photos.zip"),
     ]);
@@ -327,7 +328,7 @@ const batches = {
     await page.peer.send(files.slice(0, 2));
     page.feed.send({type: "save", ids: [files[0].id]});
     page.feed.send({type: "stop", ids: [files[2].id]});
-    await settle();
+    await page.pass(200);
     equal(downloads, ["1.txt", "2.txt"]);
   },
 
@@ -339,7 +340,7 @@ const batches = {
     await page.peer.offer(...files, peerFile("3", "3.txt"));
     await page.peer.tell({type: "offersEnd"});
     await page.peer.send([...files, peerFile("3", "3.txt")]);
-    await page.pass(1000);
+    await page.pass(1200);
     equal(downloads, ["photos.zip", "3.txt"]);
   },
 
@@ -352,6 +353,90 @@ const batches = {
     await page.send({type: "save", ids: idsOf(filesOf("1"))}, {type: "save", ids: idsOf(filesOf("2"))});
     await page.pass(5000);
     equal(downloads, ["1.txt", "2.txt"]);
+  },
+};
+
+/** A guest whose files finish at once, each in a batch of its own. */
+async function finishedTogether(digits) {
+  const files = filesOf(digits);
+  const page = await offered(files);
+  await page.send(...files.map((file) => pull([file])));
+  await page.peer.send(files);
+  return page;
+}
+
+const savedCopies = async (page) => (await page.ui.take("copyState")).filter(({state}) => state === "saved");
+
+const automaticSaves = {
+  async manyBatchesEndAtOnce() {
+    const digits = "123456789abcd";
+    const page = await finishedTogether(digits);
+    equal(downloads, ["1.txt"]);
+    const copies = await page.ui.take("copyState");
+    equal(copies.filter(({state}) => state === "ready").length, 13);
+    equal(copies.filter(({state}) => state === "saved"), [copy("saved", "1", "1.txt")]);
+    for (const digit of digits.slice(1)) {
+      const {length} = downloads;
+      await page.pass(199);
+      equal([downloads.length, await page.ui.take("copyState")], [length, []]);
+      await page.pass(1);
+      equal(downloads.slice(length), [`${digit}.txt`]);
+      equal(await page.ui.take("copyState"), [copy("saved", digit, `${digit}.txt`)]);
+    }
+    await page.pass(5000);
+    equal(downloads.length, 13);
+  },
+
+  async savedByTheUserWhileOthersWait() {
+    const page = await finishedTogether("1234");
+    await page.pass(100);
+    await page.ui.take();
+    page.feed.send({type: "save", ids: [repeatId("3")]});
+    equal(downloads, ["1.txt", "3.txt"]);
+    // The next one keeps its distance to this save too.
+    await page.pass(199);
+    equal(await savedCopies(page), [copy("saved", "3", "3.txt")]);
+    await page.pass(1);
+    equal(await savedCopies(page), [copy("saved", "2", "2.txt")]);
+    await page.pass(5000);
+    equal(await savedCopies(page), [copy("saved", "4", "4.txt")]);
+    equal(downloads, ["1.txt", "3.txt", "2.txt", "4.txt"]);
+  },
+
+  async partOfAWaitingBatchSavedByTheUser() {
+    const files = filesOf("1234", "photos/");
+    const page = await offered(files);
+    await page.send(pull(files.slice(0, 1)), pull(files.slice(1)));
+    await page.peer.send(files);
+    await page.send({type: "save", ids: [files[1].id]});
+    await page.pass(5000);
+    equal(await savedCopies(page), [
+      copy("saved", "1", "1.txt"), copy("saved", "2", "2.txt"), copy("saved", "34", "photos.zip"),
+    ]);
+  },
+
+  async dismissedWhileWaiting() {
+    const page = await finishedTogether("123");
+    await page.send({type: "dismiss", ids: [repeatId("2")]});
+    await page.pass(200);
+    equal(downloads, ["1.txt", "3.txt"]);
+    await page.pass(5000);
+    equal(downloads.length, 2);
+  },
+
+  async clearedWhileFilesWait() {
+    const page = await finishedTogether("123456");
+    await page.send({type: "end"});
+    await page.ui.take();
+    await page.send({type: "clear"});
+    const events = await page.ui.take();
+    await page.pass(5000);
+    equal(downloads, ["1.txt"]);
+    equal(events.filter(({type}) => type === "offerReceived").map(({name}) => name), [
+      "2.txt", "3.txt", "4.txt", "5.txt", "6.txt",
+    ]);
+    equal(events.filter(({type}) => type === "copyState").map(({state}) => state), Array(5).fill("ready"));
+    await page.ui.expect();
   },
 };
 
@@ -513,4 +598,4 @@ const saving = {
   },
 };
 
-export const tests = {...endOfTransfers, ...batches, ...saving};
+export const tests = {...endOfTransfers, ...batches, ...automaticSaves, ...saving};

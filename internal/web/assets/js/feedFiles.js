@@ -6,6 +6,9 @@ import {createBatches} from "./batch.js";
 import {release, save as saveCopies, saveByTap} from "./save.js";
 
 const quietMillis = 1000;
+// Chrome drops the downloads of a tab after the tenth within a second, and
+// reports nothing. Half of that leaves room for those that the user starts.
+const saveMillis = 200;
 
 /**
  * Follows the files of one engine.
@@ -31,13 +34,35 @@ export function createFeedFiles({store, timers, inSession, emit, onCopies, onRun
   let hasLink = false;
   let lastDevice;
   let quiet;
+  let queue = []; // the ended batches that wait to be saved, each a Set of ids
+  let pause; // runs after each save, and no batch is saved before its end
 
   const batches = createBatches({
     timers,
     onEnd: (ids) => {
-      if (!saveByTap()) void save(ids);
+      if (saveByTap()) return;
+      queue.push(new Set(ids));
+      if (pause === undefined) saveNext();
     },
   });
+
+  function saveNext() {
+    pause = undefined;
+    const ids = queue.shift();
+    if (ids) void save([...ids]);
+  }
+
+  function startPause() {
+    timers.clearTimeout(pause);
+    pause = timers.setTimeout(saveNext, saveMillis);
+  }
+
+  // The file is not to be saved with its batch, which may have ended already.
+  function leaveBatch(id) {
+    batches.leave(id);
+    for (const ids of queue) ids.delete(id);
+    queue = queue.filter(({size}) => size > 0);
+  }
 
   function start(id) {
     ended.delete(id);
@@ -76,7 +101,7 @@ export function createFeedFiles({store, timers, inSession, emit, onCopies, onRun
   function forget(id) {
     waiting.delete(id);
     finish(id);
-    batches.leave(id);
+    leaveBatch(id);
   }
 
   function changeOwn(id, state) {
@@ -144,7 +169,10 @@ export function createFeedFiles({store, timers, inSession, emit, onCopies, onRun
   // batches must not save the files again, and can end before the answer.
   async function save(ids) {
     const saving = saveCopies(store, ids);
-    if (!saveByTap()) ids.filter((id) => store.file(id)).forEach(batches.leave);
+    if (!saveByTap()) {
+      startPause(); // First, because leaving can end a batch.
+      ids.filter((id) => store.file(id)).forEach(leaveBatch);
+    }
     const {saved, name, gone, refused} = await saving;
     if (gone.length > 0) onCopies(gone, "gone");
     if (saved.length > 0) onCopies(saved, "saved", name);
@@ -223,6 +251,7 @@ export function createFeedFiles({store, timers, inSession, emit, onCopies, onRun
     /** The lists are cleared, and the engine is not used any more. */
     close() {
       timers.clearTimeout(quiet);
+      timers.clearTimeout(pause);
       onRunning(false);
     },
   };

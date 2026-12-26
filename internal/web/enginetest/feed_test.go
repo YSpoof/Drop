@@ -194,6 +194,43 @@ func TestFeedTransfer(t *testing.T) {
 	}
 }
 
+// Chrome drops the downloads of a tab after the tenth within a second.
+func TestFeedManyFilesFinishTogether(t *testing.T) {
+	b, host, guest, _ := feedPair(t)
+	dir := t.TempDir()
+	files := map[string][]byte{}
+	var paths, names []string
+	for i := range 13 {
+		name := fmt.Sprintf("%d.bin", i)
+		files[name] = randomBytes(1000 + i)
+		names = append(names, name)
+		paths = append(paths, writeFile(t, dir, name, files[name]))
+	}
+	host.drop(paths...)
+	offers := `tab.offers("` + strings.Join(names, `", "`) + `")`
+	guest.Wait(t, offers+`.every(Boolean)`)
+	guest.run(`for (const id of ` + offers + `) tab.send("pull", {ids: [id]})`)
+
+	downloaded := map[string][]byte{}
+	for range files {
+		download := b.Download(t)
+		data, err := os.ReadFile(download.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		downloaded[download.Name] = data
+	}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			if data, ok := downloaded[name]; !ok || !bytes.Equal(data, files[name]) {
+				t.Errorf("downloaded: %t, with %d bytes, want %d", ok, len(data), len(files[name]))
+			}
+		})
+	}
+	guest.Wait(t, offers+`.every((id) => tab.seen.some(({type, state, ids}) => (
+		type === "copyState" && state === "saved" && ids.includes(id))))`)
+}
+
 func checkFolder(t *testing.T, path string, want map[string][]byte) {
 	t.Helper()
 	archive, err := zip.OpenReader(path)
