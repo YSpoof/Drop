@@ -48,9 +48,8 @@ type contentCount struct {
 // wantStored checks that all content of one received file was stored, and
 // that at no time more than the window was in memory: scenario "Large file" of
 // "Received files on disk".
-func wantStored(t *testing.T, page feedTab, size int64) {
+func wantStored(t *testing.T, got contentCount, size int64) {
 	t.Helper()
-	got := enginetest.Eval[contentCount](t, page.Page, `tab.content`)
 	t.Logf("not stored yet, at most: %d bytes in the page, %d in the worker, %d together, window %d",
 		got.MostInPage, got.MostInWorker, got.MostHeld, transfer.Window)
 	if got.Arrived != size || got.HandedOver != size || got.Stored != size {
@@ -103,7 +102,7 @@ func TestEndToEndTransfer(t *testing.T) {
 			t.Errorf("the browser saved %q", download.Name)
 		}
 		wantContent(t, download.Path, bigFile, goSeed)
-		wantStored(t, p.page, bigFile)
+		wantStored(t, enginetest.Eval[contentCount](t, p.page.Page, `tab.content`), bigFile)
 
 		items := p.wantAgreement()
 		if got := states(items); len(items) != 4 || !slices.Equal(got, []string{"delivered", "done"}) {
@@ -225,6 +224,6 @@ func TestEndToEndServiceWorkerStopped(t *testing.T) {
 	}
 	p.peer.waitOwn(own.ID, transfer.StateDelivered)
 	wantContent(t, b.Download(t).Path, bigFile, goSeed)
-	wantStored(t, p.page, bigFile)
+	wantStored(t, enginetest.Eval[contentCount](t, p.page.Page, `tab.content`), bigFile)
 	p.wantAgreement()
 }

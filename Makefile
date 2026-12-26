@@ -43,6 +43,8 @@ test-desktop:
 	DROP_DESKTOP_TESTS=1 CGO_ENABLED=1 $(RUN) -m 2G -t 512 -s 2400 go test -race -count=1 -p 1 -timeout 35m ./internal/desktop/... ./cmd/desktop/...
 
 # The browser tests: headless Chrome needs more memory, tasks and time.
+# With DROP_FIREFOX=<binary> the engine's unit pages and one transfer with the Go
+# engine run in Firefox too.
 test-web:
 # One package at a time: two browsers at once disturb each other's network.
 	DROP_WEB_TESTS=1 CGO_ENABLED=1 $(RUN) -m 3G -t 512 -s 5400 go test -race -count=1 -p 1 -timeout 85m ./internal/web/...

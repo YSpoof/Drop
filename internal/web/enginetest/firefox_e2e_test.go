@@ -128,20 +128,6 @@ func (p foxPair) wantAgreement() map[string]clientItem {
 	}
 }
 
-// wantStoredInFirefox is wantStored for Firefox.
-func wantStoredInFirefox(t *testing.T, page foxTab, size int64) {
-	t.Helper()
-	got := enginetest.EvalFirefox[contentCount](t, page.Firefox, `tab.content`)
-	t.Logf("not stored yet, at most: %d bytes in the page, %d in the worker, %d together, window %d",
-		got.MostInPage, got.MostInWorker, got.MostHeld, transfer.Window)
-	if got.Arrived != size || got.HandedOver != size || got.Stored != size {
-		t.Errorf("content %+v, want %d bytes", got, size)
-	}
-	if got.MostHeld == 0 || got.MostHeld > transfer.Window {
-		t.Errorf("%d bytes were not stored, want at most %d", got.MostHeld, transfer.Window)
-	}
-}
-
 // waitSaved waits until Firefox has finished the files in its download folder,
 // each of the given size, and returns their names. Until a download has ended,
 // its content is in a .part file and the file itself is empty.
@@ -226,7 +212,7 @@ func TestEndToEndTransferInFirefox(t *testing.T) {
 				t.Logf("Firefox saved %q with the content of the Go peer", saved)
 			}
 		}
-		wantStoredInFirefox(t, p.page, bigFile)
+		wantStored(t, enginetest.EvalFirefox[contentCount](t, p.page.Firefox, `tab.content`), bigFile)
 
 		items := p.wantAgreement()
 		if got := states(items); len(items) != 4 || !slices.Equal(got, []string{"delivered", "done"}) {

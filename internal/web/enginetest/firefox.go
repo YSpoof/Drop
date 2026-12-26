@@ -143,7 +143,7 @@ func (f *Firefox) Wait(t testing.TB, condition string) {
 // evaluation has a new sandbox, so globalThis names the window of the page: what
 // an expression puts there is kept for the next ones.
 const evalScript = `const [expression, done] = arguments;
-new Promise((resolve) => resolve(((globalThis) => eval(expression))(window))).then(
+Promise.resolve().then(() => ((globalThis) => eval(expression))(window)).then(
 	(value) => done({value: JSON.stringify(value) ?? "null"}),
 	(error) => done({error: String(error) + "\n" + (error?.stack ?? "")}),
 );`
