@@ -45,7 +45,6 @@ Prerequisite: `v2-signaling-server` is implemented, with host takeover, guest re
 - [x] 7.1 Add `internal/rtc/signal.go` and `internal/rtc/link.go`: channels created by the guest, negotiation messages with `link`, description before candidates, early candidates, buffer marks of 4 MiB and 1 MiB, frame size from pion's `MaxMessageSize`; verify with two links on loopback for the scenarios of "Link channels", "Refused channels", "Negotiation messages", "Negotiation order", "Early candidates", "Limit of candidates" and "Link identifier"
 - [x] 7.2 Add `internal/rtc/testdata/signals.json` with one example of each negotiation message; verify a test decodes and re-encodes each entry to the same JSON
 - [x] 7.3 Add the loss rules (`failed`, `disconnected` for 5 seconds as a parameter for tests, closed channel); verify the scenarios of "Lost link" on pion's virtual network: a transfer survives a short cut, and a long one is reported as lost on both sides; and that `ctrl` messages that arrived before the peer closed the link can still be read, which "Messages before the end of a link" needs
-- [ ] 7.4 Measure one direction and both directions of a 1 GiB transfer between two engines on loopback with a pion receive buffer of 1 MiB and of 8 MiB, three runs each, idle and under CPU load; verify that design.md D7 holds the numbers, that the constant is set to the faster value, and that the open question is removed
 
 ## 8. Session
 
@@ -65,3 +64,9 @@ Prerequisite: `v2-signaling-server` is implemented, with host takeover, guest re
 - Before the first Windows release, run the tests of `internal/transfer` on a Windows computer: lock, move of a locked file, names. Also check there by hand: renaming a subfolder of a watched folder, a file that a program keeps open for writing, and an item whose name begins with the short name of `.drop-partial`.
 - Archive the change after review, after `v2-signaling-server`.
 - For task 7.4: between two real computers (Tailscale, direct) the command-line client moved 12.7 to 18.4 MiB/s where SSH moved 35 MiB/s on the same path, at about 0.65 of one core; under load pion's UDP sockets dropped packets, and they appear to use the system's default receive buffer (208 KiB): measure a larger socket buffer beside the pion receive buffer the task names.
+
+## Left out of 2.0
+
+Decided by the owner on 2026-12-26: checks by hand stay at the bare minimum (the app runs mainly in Chrome on Android and on desktop computers; some users have iOS), and the speed is not measured for 2.0.
+
+- 7.4 Measure one direction and both directions of a 1 GiB transfer between two engines on loopback with a pion receive buffer of 1 MiB and of 8 MiB, three runs each, idle and under CPU load; verify that design.md D7 holds the numbers, that the constant is set to the faster value, and that the open question is removed Left out: not measured for 2.0; the receive buffer stays at pion's default of 1 MiB. `make bench` runs the measurement (written, only its short check was run).

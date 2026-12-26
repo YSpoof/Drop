@@ -319,4 +319,4 @@ Nothing is deployed by this change. The v1 service keeps running from `main`.
 
 ## Open Questions
 
-- The size of pion's receive buffer. It changes one constant and is settled by the measurement in task 7.4.
+- The size of pion's receive buffer. It changes one constant and is settled by a measurement. Not measured for 2.0 (owner's decision, 2026-12-26): it stays at pion's default of 1 MiB; `make bench` holds the measurement.

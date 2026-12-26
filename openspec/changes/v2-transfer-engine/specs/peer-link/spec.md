@@ -236,10 +236,14 @@ A guest that stopped joining after `invalid` while its link worked SHALL send on
 - **THEN** the session ends with outcome `lost`
 
 ### Requirement: Host replaced by a stranger
-After its first open link, a guest that receives `paired` with a `peer.deviceId` other than that of its last open link SHALL send `leave`, SHALL open no link, and SHALL go on as after `joinFailed` with reason `invalid`.
+From its first `paired` on, a guest that receives `paired` with a `peer.deviceId` other than that of the first `paired` of its session, or than the kept one in a session restored with a peer, SHALL send `leave`, SHALL open no link, and SHALL go on as after `joinFailed` with reason `invalid`. After an open link this is the device of that link.
 
 #### Scenario: Code given to another host
 - **WHEN** the server restarted, another host got the same code, and a guest without a link joins again
+- **THEN** the guest sends `leave`, offers nothing to that host, and its session ends with outcome `lost`
+
+#### Scenario: Code given to another host before the first link
+- **WHEN** a guest is paired and no link has opened, the server restarts, another host gets the same code, and the guest joins again
 - **THEN** the guest sends `leave`, offers nothing to that host, and its session ends with outcome `lost`
 
 ### Requirement: Reconnect time limit

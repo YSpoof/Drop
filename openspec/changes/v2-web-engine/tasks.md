@@ -27,7 +27,6 @@ The branch `orch/v2/opfs-spike` holds working code to start from: `spike/opfs/si
 - [x] 3.3 Add reservation, `persist()`, removal of saved copies and the reason `space`; verify the scenarios of "Space for a received file", "Question for persistent storage" and "Making room" with a quota set through `Storage.overrideQuotaForOrigin` and an injected clock, and that a short write counts as lack of space
 - [x] 3.4 Add the page lock, the take-over of finished files, the clean-up and the list of files that were never saved; verify the scenarios of "Owner of a finished file", "Removal of stored files" and "Finished files that were never saved" with changed record times, two and three tabs, a crashed tab, and a page whose lock is released 500 ms after the new page started
 - [x] 3.5 Add the memory fallback; verify the scenarios of "Browser without private storage" and "Limit of files in memory" on the level of the store, with a private folder that is made to fail before the page starts, and run the tests of 3.1 against it except those about reloads
-- [ ] 3.6 Add `make bench-web` (`DROP_WEB_BENCH=1`, `scripts/run.sh -m 2G -t 512 -s 3600`, `go test -timeout 55m`) and in it measure 1,000 files of 1 KiB and one file of 1 GiB written through `store.js`; run it only when the owner says that the PC is free; verify that `make test-web` skips it, that design.md D4 holds the numbers and that the 1,000 files take less than 30 seconds
 
 ## 4. Transfer rules on an in-memory link
 
@@ -62,7 +61,6 @@ The branch `orch/v2/opfs-spike` holds working code to start from: `spike/opfs/si
 - [x] 8.2 Verify a folder of the Go peer that arrives as one zip, a folder of the browser that arrives in the download directory, automatic download of 100 small files as one zip, a file refused for lack of space followed by one that fits, a declined file, a changed file, and the scenarios of "Confirmation before saving" (with downloads denied) and "Differences from native clients"
 - [x] 8.3 Verify link loss in both directions in the middle of a file, a restart of the signaling server during a transfer, a restarted Go peer, and the scenario "Phone unlocked" of "Session identifier of a page" with a frozen page (`Page.setWebLifecycleState`); every file ends complete, exists once, and its second pull has an `offset` above 0
 - [x] 8.4 Verify reload and tab crash in the middle of a 300 MiB download, for the browser as guest and as host: the session continues, "Durable bytes in a browser" holds, finished files are confirmed without data frames, and the file equals its source; verify "Own items after a reload" with a sending page
-- [ ] 8.5 Add to `make bench-web` a 1 GiB transfer between browser and Go engine, three runs each: receiving, sending with one frame for each read, and sending with four; run it only when the owner says that the PC is free; verify that design.md D8 holds the numbers and the choice, and that the open question is removed
 - [x] 8.6 Verify the whole change: `make vet`, `make test` and `make test-web` exit 0, and `openspec validate v2-web-engine --strict` passes
 
 ## Workflow follow-up
@@ -71,3 +69,10 @@ The branch `orch/v2/opfs-spike` holds working code to start from: `spike/opfs/si
 - Change 4b provides the service worker registration, the texts and the serving of the module folder.
 - Change 5 checks its messages against `internal/web/enginetest/testdata/feed.json`.
 - Archive the change after review, after `v2-transfer-engine`.
+
+## Left out of 2.0
+
+Decided by the owner on 2026-12-26: checks by hand stay at the bare minimum (the app runs mainly in Chrome on Android and on desktop computers; some users have iOS), and the speed is not measured for 2.0.
+
+- 3.6 Add `make bench-web` (`DROP_WEB_BENCH=1`, `scripts/run.sh -m 2G -t 512 -s 3600`, `go test -timeout 55m`) and in it measure 1,000 files of 1 KiB and one file of 1 GiB written through `store.js`; run it only when the owner says that the PC is free; verify that `make test-web` skips it, that design.md D4 holds the numbers and that the 1,000 files take less than 30 seconds Left out: not measured for 2.0. `make bench-web` exists with this measurement (written, only its short check was run).
+- 8.5 Add to `make bench-web` a 1 GiB transfer between browser and Go engine, three runs each: receiving, sending with one frame for each read, and sending with four; run it only when the owner says that the PC is free; verify that design.md D8 holds the numbers and the choice, and that the open question is removed Left out: not measured for 2.0; the sender reads one frame for each read. `make bench-web` holds the three variants.

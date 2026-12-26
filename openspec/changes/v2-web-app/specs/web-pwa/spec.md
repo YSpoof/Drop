@@ -202,11 +202,15 @@ The server SHALL serve this worker at `/service-worker.js` in every version of D
 - **THEN** it finds the worker at `/service-worker.js` and moves to the current version
 
 ### Requirement: Open v1 pages beside a page of v2
-When a page of v2 registers its worker before the worker at the address of v1 was installed, open pages of v1 MAY stay as they are until they are loaded again. They SHALL then show v2.
+When a page of v2 registers its worker before the worker at the address of v1 was installed, open pages of v1 MAY stay as they are until they are loaded again. They SHALL then show v2. The worker of v2 SHALL NOT load a page again by itself. The site SHALL give such a page the means to notice the move, see "Addresses of v1": v1 then shows its own notice of a new version, whose button loads the site again.
 
 #### Scenario: Two tabs
 - **WHEN** a tab with v1 is open, a second tab opens `/?c=4821` and registers the worker of v2 first, and the user later reloads the first tab
 - **THEN** the first tab shows v2 after the reload
+
+#### Scenario: Open tab offers its reload
+- **WHEN** a tab with v1 stays open, a second tab opens `/`, gets v2 from the network and registers the worker of v2 first
+- **THEN** the second tab is not loaded again, the first tab shows the notice of v1 about a new version at its next check, and after a tap on its button it shows v2
 
 ### Requirement: Move without disturbing v2
 The worker at the address of v1 SHALL ask each open page whether it is v2, and SHALL NOT load a page again that answers. A page of v2 SHALL be able to answer before any of its other scripts has loaded.

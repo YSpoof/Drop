@@ -72,15 +72,20 @@ Code of SoundSync may be copied under the MIT license only from files that the o
 
 Each check needs a real desktop and the hands of the user. Note the result, the system and the browser version in this file, and correct `design.md` where a risk is settled.
 
-- [ ] 9.1 Linux on Wayland: drop two files and a folder from the file manager with the mouse, paste two copied files, create a file in the watched folder; open the dialog from a maximized window; minimize during a download and wait for the notification; start again from the file manager with a file; close during a download with "stay" and with "leave" (for "Question before closing"); resize, close and start again
-- [ ] 9.2 Linux on X11: the same steps as 9.1
-- [ ] 9.3 Windows PC with Chrome: the steps of 9.1, and also the icon and properties of the file, a path above 260 characters, a user name with accents, `Mostrar na pasta`, ending `Drop-win_x64.exe` in the Task Manager (the window must close), `--version` and a wrong `DROP_WS_URL` in the command prompt, in PowerShell and redirected to a file, a second user of the PC who requests the address and port of the running app with `curl` (403), a look into the log for refused connections of the own browser with the usual security software on, and the tests of `internal/desktop` that need no Chrome and of `internal/transfer`
-- [ ] 9.4 Windows PC with only Edge usable and startup boost on: start, close, start again at once, and look for processes with the profile of Drop
-- [ ] 9.5 Fallback: a computer or virtual machine with Firefox only, and Ubuntu with only the Chromium snap; pair, send a chosen file, close the tab, use `Sair do Drop`; the same start with Chrome under a policy that turns remote debugging off (`RemoteDebuggingAllowed` false), and with a browser that is installed only as a Flatpak
-- [ ] 9.6 Linux with a second user: while the app of the first one runs, the second requests its port with `curl` and with the cookie of the first; every answer is 403
-- [ ] 9.7 Download folder on a network drive, on Linux and on Windows: cut the drive during a download, watch the item fail or wait, close the window and measure the time until the process is gone; connect the drive again and continue the file
+- [ ] 9.1 Linux, on the desktop of the owner: drop two files and a folder from the file manager with the mouse, paste two copied files; open the dialog; minimize during a download and wait for the notification; close during a download with "stay" and with "leave" (for "Question before closing"); close and start again
 
 ## Workflow follow-up
 
 - v2 goes live only when all five changes are done. Nothing is pushed to `main` before that, and the first image of v2 contains the page, the CLI and the desktop app.
 - Archive the change after review, after the five changes before it.
+
+## Left out of 2.0
+
+Decided by the owner on 2026-12-26: checks by hand stay at the bare minimum (the app runs mainly in Chrome on Android and on desktop computers; some users have iOS), and the speed is not measured for 2.0.
+
+- 9.2 Linux on X11: the same steps as 9.1 Left out: one desktop session is checked (9.1).
+- 9.3 Windows PC with Chrome: the steps of 9.1, and also the icon and properties of the file, a path above 260 characters, a user name with accents, `Mostrar na pasta`, ending `Drop-win_x64.exe` in the Task Manager (the window must close), `--version` and a wrong `DROP_WS_URL` in the command prompt, in PowerShell and redirected to a file, a second user of the PC who requests the address and port of the running app with `curl` (403), a look into the log for refused connections of the own browser with the usual security software on, and the tests of `internal/desktop` that need no Chrome and of `internal/transfer` Left out: no Windows computer at hand.
+- 9.4 Windows PC with only Edge usable and startup boost on: start, close, start again at once, and look for processes with the profile of Drop Left out: no Windows computer at hand.
+- 9.5 Fallback: a computer or virtual machine with Firefox only, and Ubuntu with only the Chromium snap; pair, send a chosen file, close the tab, use `Sair do Drop`; the same start with Chrome under a policy that turns remote debugging off (`RemoteDebuggingAllowed` false), and with a browser that is installed only as a Flatpak Left out: the fallback page is tested in Firefox by `TestFallbackInFirefox` (ticket, pairing, download, chosen file, text, page gone, `Sair do Drop`); the other setups are not checked.
+- 9.6 Linux with a second user: while the app of the first one runs, the second requests its port with `curl` and with the cookie of the first; every answer is 403 Left out: the refusal of other users' requests is covered by the tests of the address and the cookie.
+- 9.7 Download folder on a network drive, on Linux and on Windows: cut the drive during a download, watch the item fail or wait, close the window and measure the time until the process is gone; connect the drive again and continue the file Left out: not checked.

@@ -318,4 +318,4 @@ Nothing is deployed by this change. The v1 service keeps running from `main` unt
 
 ## Open Questions
 
-- Whether one read for each frame is fast enough, or four frames should be read at once. It changes one function in `sender.js` and is settled by the measurement in tasks.md.
+- Whether one read for each frame is fast enough, or four frames should be read at once. It changes one function in `sender.js` and is settled by the measurement in tasks.md. Not measured for 2.0 (owner's decision, 2026-12-26): the sender reads one frame for each read; `make bench-web` holds the measurement.

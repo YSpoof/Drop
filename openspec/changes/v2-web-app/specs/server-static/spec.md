@@ -106,11 +106,15 @@ The server SHALL build the origin of a share link from the host of the request, 
 - **THEN** both links begin with `http://localhost:4321/`
 
 ### Requirement: Addresses of v1
-The server SHALL answer `GET /share` and `GET /share/`, with any query, with a redirect to `/` that browsers do not store. The query SHALL be dropped, because a code of v1 names no session.
+The server SHALL answer `GET /share` and `GET /share/`, with any query, with a redirect to `/` that browsers do not store. The query SHALL be dropped, because a code of v1 names no session. The server SHALL answer `GET /_app/version.json`, in every configuration, with a JSON object whose `version` no build of v1 had, and browsers SHALL NOT store the answer: an open page of v1 asks this address for the version of the site and offers to load the site again when it differs.
 
 #### Scenario: Old link
 - **WHEN** a user opens the bookmark `/share/?hostid=abc&code=0312`
 - **THEN** the browser shows the home page at `/`
+
+#### Scenario: Open page of v1 asks for the version
+- **WHEN** a page of v1 that is still open requests `GET /_app/version.json`
+- **THEN** the answer is `{"version":"v2"}` as `application/json` with `Cache-Control: no-store`
 
 ### Requirement: Security headers
 Every answer of the server SHALL carry `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, a `Permissions-Policy` that turns off camera, microphone and geolocation, and the Content Security Policy of the page.
