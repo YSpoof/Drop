@@ -133,10 +133,16 @@ func testReloadOfReceiver(t *testing.T, browserIsHost, crashes bool) {
 	})
 	p.wantDownload("go.bin", reloadFile)
 
-	// The new page has sent one pull, and only the rest of that file came.
-	p.page.want(`tab.offsets("go.bin")`, fmt.Sprintf("[%d]", recorded))
+	// The new page has sent one pull, and only the rest of that file came. The
+	// pull starts at the record as it is when the file is opened: the worker of
+	// the page that is gone may still have written its last record after the
+	// new page read it, so the offset can be above what was read here.
+	offsets := enginetest.Eval[[]int64](t, p.page.Page, `tab.offsets("go.bin")`)
+	if len(offsets) != 1 || offsets[0] < recorded || offsets[0] >= reloadFile {
+		t.Fatalf("go.bin was pulled at %v, want once at %d or above", offsets, recorded)
+	}
 	p.page.want(`tab.offsets("done.bin")`, "[]")
-	p.page.want(`tab.links.reduce((sum, {received}) => sum + received, 0)`, strconv.FormatInt(reloadFile-recorded, 10))
+	p.page.want(`tab.links.reduce((sum, {received}) => sum + received, 0)`, strconv.FormatInt(reloadFile-offsets[0], 10))
 	p.peer.mu.Lock()
 	for _, e := range p.peer.events[at.peer:] {
 		if state, ok := e.event.(transfer.OwnState); ok && state.ID == done.ID &&
@@ -145,7 +151,7 @@ func testReloadOfReceiver(t *testing.T, browserIsHost, crashes bool) {
 		}
 	}
 	p.peer.mu.Unlock()
-	t.Logf("go.bin was pulled again at %d of %d", recorded, reloadFile)
+	t.Logf("go.bin was pulled again at %d of %d, %d recorded at the start of the page", offsets[0], reloadFile, recorded)
 	p.wantOnce(nil, 2)
 }
 
