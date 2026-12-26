@@ -136,10 +136,19 @@ func testEndToEnd(t *testing.T, size int64) {
 
 // testCut cuts the link while both large files are on their way, and checks that
 // both sides return to each other and go on where they were.
+//
+// A device that has its third waits for the other one, and is held for that.
+// But a held device gets no credits either, and without them it sends at most
+// transfer.Window more. So it is held only when that is enough for the third of
+// the other one. Half of the window is left as a margin.
 func (s *scene) testCut(t *testing.T, size int64) {
 	t.Helper()
 	peers := []*peer{s.host, s.guest}
 	large := func(p *peer) *item { return find(p.received, "large.bin") }
+	needsCredit := func(p *peer) bool {
+		sent := find(p.own, "large.bin")
+		return sent == nil || sent.progress+transfer.Window/2 < size/3
+	}
 	from := map[*peer]int{}
 	s.wait(t, "a third of both large files", stepLimit+time.Duration(size>>20)*time.Second, func() bool {
 		ready := true
@@ -147,8 +156,8 @@ func (s *scene) testCut(t *testing.T, size int64) {
 			from[p] = len(p.links)
 			if i := large(p); i == nil || i.progress < size/3 {
 				ready = false
-			} else {
-				s.network.held(p.device).Store(true) // It waits here for the other side.
+			} else if !needsCredit(p) {
+				s.network.held(p.device).Store(true)
 			}
 		}
 		return ready

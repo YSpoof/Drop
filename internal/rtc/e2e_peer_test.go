@@ -108,7 +108,7 @@ type item struct {
 	state                     transfer.State
 	reason                    string
 	offers                    int
-	progress                  int64
+	progress                  int64 // bytes stored, or credited for an own item
 	interruptedAt             int64 // progress at the loss of the link, or 0
 	resumedAt                 int64 // first progress after that, or the size when it was done before any
 }
@@ -219,6 +219,9 @@ func (p *peer) record(e transfer.Event) (pull string) {
 			i.resumedAt = i.size
 		}
 	case transfer.Progress:
+		if i := p.own[e.ID]; i != nil && e.Own {
+			i.progress = e.Bytes
+		}
 		if i := p.received[e.ID]; i != nil && !e.Own {
 			i.progress = e.Bytes
 			if i.interruptedAt > 0 && i.resumedAt == 0 {
