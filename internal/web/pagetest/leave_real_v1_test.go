@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -155,13 +156,13 @@ func state(t *testing.T, p *tab) string {
 }
 
 // realProblems takes what went wrong in the browser. The server of the test has
-// no /ws, a page of v1 asks v2 for the version of v1, the stored manifest of v1
-// names icons that v2 does not have, and the policy stops Google Analytics.
+// no /ws, the stored manifest of v1 names icons that v2 does not have, and the
+// policy stops Google Analytics.
 // Everything else fails the test.
 func realProblems(t *testing.T, d *deployment) {
 	t.Helper()
 	for _, problem := range d.browser.Problems() {
-		expected := slices.ContainsFunc([]string{"/ws", "/_app/version.json", "/images/pwa/", "googletagmanager.com"}, func(part string) bool {
+		expected := slices.ContainsFunc([]string{"/ws", "/images/pwa/", "googletagmanager.com"}, func(part string) bool {
 			return strings.Contains(problem, part)
 		})
 		if expected {
@@ -230,10 +231,37 @@ func TestMoveFromRealV1(t *testing.T) {
 		first, second := d.tab(t), d.tab(t)
 		openRealV1(t, first, "/")
 		openRealV1(t, second, launched)
-
-		d.replace(app())
 		third := d.tab(t)
-		start := time.Now()
+
+		// The worker for v1 comes first: the script of the own worker is held back
+		// until the open tabs moved.
+		next, tabsMoved := app(), make(chan struct{})
+		release := sync.OnceFunc(func() { close(tabsMoved) })
+		t.Cleanup(release)
+		swapped := time.Now()
+		d.replace(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == ownWorker {
+				<-tabsMoved
+			}
+			next.ServeHTTP(w, r)
+		}))
+		defer func() {
+			t.Logf("requests %q", d.requestsSince(swapped))
+			t.Logf("documents first %q, second %q, third %q", first.loaded(), second.loaded(), third.loaded())
+			realProblems(t, d)
+		}()
+		// This stands for the check of the browser for a new worker. It has to be
+		// ahead of the registration of a page of v2: the browser does one after the
+		// other, so it would wait behind the script that is held back. The page does
+		// not wait for the end of the check, which may only come after it is gone.
+		asked := d.asked("GET " + v1Worker)
+		enginetest.Eval[any](t, first.Page, `void navigator.serviceWorker.getRegistration().then((found) => found.update())`)
+		for limit := time.Now().Add(eventTimeout); d.asked("GET "+v1Worker) == asked; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(limit) {
+				t.Fatal("the browser did not ask for the worker for v1")
+			}
+		}
+		start := d.last("GET " + v1Worker)
 		third.visit(t, "/")
 		moved := true
 		for _, waiting := range []struct {
@@ -244,15 +272,11 @@ func TestMoveFromRealV1(t *testing.T) {
 			t.Logf("%s tab: v2 %t after %v, documents %q, %s", waiting.name, ok, took, waiting.tab.loaded(), state(t, waiting.tab))
 			moved = moved && ok
 		}
-		defer func() {
-			t.Logf("requests %q", d.requestsSince(start))
-			t.Logf("documents first %q, second %q, third %q", first.loaded(), second.loaded(), third.loaded())
-			realProblems(t, d)
-		}()
 		if !moved {
 			t.Error("a tab of v1 did not move")
 			return
 		}
+		release()
 		settle(t, map[*tab][]string{
 			first:  {"/", "/"},
 			second: {launched, launched},
@@ -276,15 +300,25 @@ const (
 
 // Covers an open page of v1 of the requirement "Addresses of v1" with the real
 // build: it asks for its version every 30 seconds, learns that v2 has another one,
-// and its own button loads v2. That works beside the own worker of v2, which the
-// browser may register before it has asked for the worker for v1.
+// and its own button loads v2. That is how it moves when the browser registers the
+// own worker of v2 before it has the worker for v1.
 func TestOpenTabOfRealV1OffersItsReload(t *testing.T) {
 	d := deploy(t, realV1(realBuild(t)))
 	old := d.tab(t)
 	openRealV1(t, old, "/")
 	defer realProblems(t, d)
 
-	d.replace(app())
+	// The worker for v1 never comes: a check for it fails. Holding the answer back
+	// would also block the registration of the page of v2, which would wait behind
+	// the check.
+	next := app()
+	d.replace(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == v1Worker {
+			http.Error(w, "not yet", http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
 	p, asked := d.tab(t), d.asked("GET "+v1Worker)
 	start := time.Now()
 	p.visit(t, "/")
