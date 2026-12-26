@@ -227,7 +227,7 @@ func (c *testClient) run(kept Kept) {
 				c.onNewLink()
 			}
 			// With all interfaces of a developer's computer, pion takes seconds.
-			s.SetInterfaceFilter(func(name string) bool { return name == "lo" })
+			useLoopback(c.t, s)
 			if c.blocked.Load() {
 				s.SetIPFilter(func(net.IP) bool { return false })
 			}
@@ -523,9 +523,7 @@ func (p *rawPeer) newLink(id string, guest bool) *Link {
 				_ = p.client.Send(context.Background(), signaling.Signal{Data: data})
 			}
 		},
-		tune: func(s *webrtc.SettingEngine) {
-			s.SetInterfaceFilter(func(name string) bool { return name == "lo" })
-		},
+		tune: func(s *webrtc.SettingEngine) { useLoopback(p.t, s) },
 	})
 	p.pumps.Go(func() {
 		for {

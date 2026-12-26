@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,6 +14,23 @@ import (
 
 	"drop/internal/signaling"
 )
+
+// useLoopback makes pion use the loopback interface alone, as on a computer
+// without a network.
+func useLoopback(t *testing.T, s *webrtc.SettingEngine) {
+	n, err := newLinkNet(context.Background())
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	all, err := n.Net.Interfaces()
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	n.interfaces = usableInterfaces(slices.DeleteFunc(slices.Clone(all), func(i *transport.Interface) bool { return !isLoopback(i) }))
+	s.SetNet(n)
+}
 
 // TestNoLinkLocalAddresses verifies that pion does not get the addresses that
 // make a link slow on a computer with many interfaces, or that lead nowhere.
@@ -38,7 +56,7 @@ func TestNoLinkLocalAddresses(t *testing.T) {
 	loopback := transport.NewInterface(net.Interface{Name: "lo", Flags: connected | net.FlagLoopback})
 
 	kept := usableInterfaces([]*transport.Interface{noCarrier, bridge, off, unused, loopback})
-	if len(kept) != 3 || kept[0].Name != "bridge0" || kept[0].Flags != connected || kept[2].Name != "lo" {
+	if len(kept) != 2 || kept[0].Name != "bridge0" || kept[0].Flags != connected || kept[1].Name != "tap0" {
 		t.Fatalf("interfaces %v", kept)
 	}
 	addrs, err := kept[0].Addrs()
@@ -58,6 +76,38 @@ func TestNoLinkLocalAddresses(t *testing.T) {
 		}
 		if ip, err := netip.ParseAddr(c.IP); err != nil || ip.Is6() && ip.IsLinkLocalUnicast() {
 			t.Errorf("local candidate with address %q, %v", c.IP, err)
+		}
+	}
+}
+
+// TestLoopbackOnlyWithoutNetwork verifies that pion gets 127.0.0.1 only on a
+// computer without another address. A guest on the computer of its host would
+// choose it, and Firefox, which never checks a loopback address, could not agree.
+func TestLoopbackOnlyWithoutNetwork(t *testing.T) {
+	const connected = net.FlagUp | net.FlagRunning
+	with := func(name string, flags net.Flags, ip net.IP) *transport.Interface {
+		i := transport.NewInterface(net.Interface{Name: name, Flags: connected | flags})
+		i.AddAddress(&net.IPNet{IP: ip, Mask: net.CIDRMask(8*len(ip)-8, 8*len(ip))})
+		return i
+	}
+	loopback := with("lo", net.FlagLoopback, net.IPv4(127, 0, 0, 1).To4())
+	network := with("eth0", 0, net.IPv4(192, 168, 5, 1).To4())
+	linkLocal := with("tap0", 0, net.ParseIP("fe80::2"))
+	for _, tt := range []struct {
+		name string
+		all  []*transport.Interface
+		want []string
+	}{
+		{"network", []*transport.Interface{loopback, network}, []string{"eth0"}},
+		{"no network", []*transport.Interface{loopback}, []string{"lo"}},
+		{"no usable address", []*transport.Interface{loopback, linkLocal}, []string{"lo", "tap0"}},
+	} {
+		var got []string
+		for _, i := range usableInterfaces(tt.all) {
+			got = append(got, i.Name)
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: interfaces %q, want %q", tt.name, got, tt.want)
 		}
 	}
 }

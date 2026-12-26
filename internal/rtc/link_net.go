@@ -41,9 +41,15 @@ func newLinkNet(ctx context.Context) (*linkNet, error) {
 // which pion checks but never tells the peer about. An IP filter of pion would
 // also remove these, but then pion asks the STUN servers once from each address
 // instead of once.
+//
+// The loopback interface stays only when no other one has an address. A guest on
+// the computer of its host reaches the host from 127.0.0.1 too, and pion, which
+// prefers the first interface, would choose that way for good. Firefox answers
+// there but never checks a loopback address itself, so the link would not open.
 func usableInterfaces(all []*transport.Interface) []*transport.Interface {
 	const connected = net.FlagUp | net.FlagRunning
 	kept := make([]*transport.Interface, 0, len(all))
+	hasNetwork := false
 	for _, from := range all {
 		if from.Flags&connected != connected {
 			continue
@@ -56,11 +62,17 @@ func usableInterfaces(all []*transport.Interface) []*transport.Interface {
 				continue
 			}
 			to.AddAddress(addr)
+			hasNetwork = hasNetwork || !isLoopback(to)
 		}
 		kept = append(kept, to)
 	}
+	if hasNetwork {
+		kept = slices.DeleteFunc(kept, isLoopback)
+	}
 	return kept
 }
+
+func isLoopback(i *transport.Interface) bool { return i.Flags&net.FlagLoopback != 0 }
 
 // Interfaces returns the interfaces with the addresses that pion may use.
 func (n *linkNet) Interfaces() ([]*transport.Interface, error) { return n.interfaces, nil }

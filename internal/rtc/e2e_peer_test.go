@@ -333,7 +333,7 @@ func serveProxy(ctx context.Context, w http.ResponseWriter, r *http.Request, url
 	return nil
 }
 
-// network carries the packets of all links through UDP relays on loopback, so
+// network carries the packets of all links through UDP relays on this computer, so
 // that a test can cut a link from outside.
 type network struct {
 	t *testing.T
@@ -443,11 +443,27 @@ func (n *network) close() {
 	n.relays.Wait()
 }
 
-var loopback = netip.AddrFrom4([4]byte{127, 0, 0, 1})
+// relayed is the one address of this computer that the links use: the first IPv4
+// address of a network, or 127.0.0.1 without one, when links have only that.
+var relayed = sync.OnceValue(func() netip.Addr {
+	interfaces, _ := net.Interfaces()
+	for _, i := range interfaces {
+		if i.Flags&net.FlagRunning == 0 || i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, addr := range addrs {
+			if prefix, err := netip.ParsePrefix(addr.String()); err == nil && prefix.Addr().Is4() {
+				return prefix.Addr()
+			}
+		}
+	}
+	return netip.AddrFrom4([4]byte{127, 0, 0, 1})
+})
 
-// redirect changes a message from a client to the server. A candidate on
-// 127.0.0.1 gets the address of a relay, and any other is dropped: the result is
-// then nil. A hello sets device.
+// redirect changes a message from a client to the server. A candidate on the
+// relayed address gets the port of a relay, and any other is dropped: the result
+// is then nil. A hello sets device.
 func (n *network) redirect(device *string, data []byte) []byte {
 	m, err := signaling.Decode(data)
 	if err != nil {
@@ -475,7 +491,7 @@ func (n *network) redirect(device *string, data []byte) []byte {
 	}
 	// candidate:<foundation> <component> <protocol> <priority> <address> <port> typ host
 	fields := strings.Fields(c.Candidate.Candidate)
-	if len(fields) < 8 || fields[2] != "udp" || fields[4] != loopback.String() {
+	if len(fields) < 8 || fields[2] != "udp" || fields[4] != relayed().String() {
 		return nil
 	}
 	port, err := strconv.ParseUint(fields[5], 10, 16)
@@ -514,12 +530,12 @@ func (n *network) relay(link, device string, port uint16) (uint16, error) {
 		n.wires[link] = &wire{}
 	}
 	w := n.wires[link]
-	front, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(loopback, 0)))
+	front, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(relayed(), 0)))
 	if err != nil {
 		return 0, err
 	}
 	n.keep(front)
-	n.relays.Go(func() { n.forward(w, device, front, netip.AddrPortFrom(loopback, port)) })
+	n.relays.Go(func() { n.forward(w, device, front, netip.AddrPortFrom(relayed(), port)) })
 	return front.LocalAddr().(*net.UDPAddr).AddrPort().Port(), nil
 }
 
@@ -539,7 +555,7 @@ func (n *network) forward(w *wire, device string, front *net.UDPConn, target net
 		if err != nil {
 			return
 		}
-		if from.Addr().Unmap() != loopback {
+		if from.Addr().Unmap() != relayed() {
 			continue // pion also tries its sockets on other interfaces.
 		}
 		back := senders[from]
