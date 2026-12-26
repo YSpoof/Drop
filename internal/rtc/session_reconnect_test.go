@@ -275,6 +275,62 @@ func TestSessionCodeGivenToAnotherHost(t *testing.T) {
 	}
 }
 
+// restartBeforeTheFirstLink pairs a new guest with a scripted host that answers
+// no offer. The server then restarts without its codes, device gets the same code
+// as host, and the guest joins again.
+func restartBeforeTheFirstLink(t *testing.T, srv *testServer, device string) (host *rawPeer, guest *testClient) {
+	t.Helper()
+	first := srv.raw("host")
+	first.send(signaling.Host{})
+	code := rawNext[signaling.Code](first).Code
+	guest = srv.client("guest")
+	guest.join(code)
+	guest.expect(serverUp, guest.peer("host", LinkConnecting, ""))
+	eventually(t, "first offer", func() bool { return len(srv.descriptions("guest")) == 1 })
+	srv.stop()
+	guest.waitRedial()
+	srv.forget(0)
+	srv.start()
+	host = srv.raw(device)
+	host.send(signaling.Host{})
+	if got := rawNext[signaling.Code](host).Code; got != code {
+		t.Fatalf("%s got code %s, want %s", device, got, code)
+	}
+	guest.advance(redialPause)
+	guest.expect(serverDown, serverUp)
+	rawNext[signaling.Paired](host)
+	return host, guest
+}
+
+// Requirement "Host replaced by a stranger", scenario "Code given to another
+// host before the first link".
+func TestSessionCodeGivenToAnotherHostBeforeTheFirstLink(t *testing.T) {
+	srv := startServer(t)
+	stranger, guest := restartBeforeTheFirstLink(t, srv, "stranger")
+	guest.expectEnd(SessionEnded{Outcome: OutcomeLost})
+	if m := rawNext[signaling.PeerLeft](stranger); m.Reason != signaling.PeerLeftByLeave {
+		t.Errorf("stranger received %+v", m)
+	}
+	expectSent[signaling.Leave](t, srv, "guest", 1)
+	if n := len(stranger.signals); n != 0 {
+		t.Errorf("stranger received %d signals", n)
+	}
+	if ids := srv.descriptions("guest"); len(ids) != 1 {
+		t.Errorf("guest offered links %v, want only the first", ids)
+	}
+}
+
+// The counterpart: the same host has its code again.
+func TestSessionSameHostAfterARestartBeforeTheFirstLink(t *testing.T) {
+	srv := startServer(t)
+	host, guest := restartBeforeTheFirstLink(t, srv, "host")
+	sendControl(t, host.answer(), peerHello("host"))
+	connected := guest.peer("host", LinkConnected, "")
+	connected.Peer = transfer.PeerNew
+	guest.expect(connected)
+	expectSent[signaling.Leave](t, srv, "guest", 0)
+}
+
 // Requirement "Values of each signaling connection", scenario "Name changed
 // during a session".
 func TestSessionNameChangedDuringASession(t *testing.T) {

@@ -1,6 +1,7 @@
 package rtc
 
 import (
+	"cmp"
 	"time"
 
 	"drop/internal/signaling"
@@ -36,6 +37,8 @@ type guestState struct {
 	hostLeft bool // the host left between two links; the next join tells why
 	repeated bool // a join was repeated since the last pairing
 
+	hostID string // device identifier of the kept peer or of the first pairing
+
 	openLimit timer // from the first pairing to the first open link
 
 	counting    bool // the reconnect time counts
@@ -51,7 +54,10 @@ func (s *Session) neverPaired() bool {
 // onHostPaired runs on a guest when its join has succeeded.
 func (s *Session) onHostPaired(m signaling.Paired) {
 	g := &s.guest
-	if s.lastPeer != "" && m.Peer.DeviceID != s.lastPeer {
+	if g.hostID == "" {
+		g.hostID = cmp.Or(s.lastPeer, m.Peer.DeviceID)
+	}
+	if m.Peer.DeviceID != g.hostID {
 		// The code belongs to a stranger now.
 		s.send(signaling.Leave{})
 		s.onCodeGone()

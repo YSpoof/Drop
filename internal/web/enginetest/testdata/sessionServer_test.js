@@ -25,6 +25,19 @@ async function leftBeforeItsHello() {
   return tab;
 }
 
+// A guest whose server restarted before its first link opened. Its join has no
+// answer yet.
+async function rejoinedBeforeTheFirstLink() {
+  const tab = new Tab();
+  await tab.joined();
+  await tab.server.lose();
+  await tab.pass(5 * second);
+  await tab.server.welcome();
+  tab.expect(serverDown, serverUp);
+  tab.expectSent(join("token-1"));
+  return tab;
+}
+
 export const tests = {
   async serverRestartDuringATransfer() {
     for (const role of ["linkedGuest", "linkedHost"]) {
@@ -219,6 +232,23 @@ export const tests = {
     await hosting.paired(guest);
     await hosting.server.lose();
     hosting.expect(connecting(guest), serverDown, waiting(guest, "unreachable"));
+  },
+
+  async codeGivenToAnotherHostBeforeTheFirstLink() {
+    const tab = await rejoinedBeforeTheFirstLink();
+    await tab.paired(other, "token-2");
+    tab.expect(ended("lost"));
+    tab.expectSent(leave);
+    equal([tab.links.length, tab.link.isClosed, tab.storage.kept], [1, true, null]);
+  },
+
+  async sameHostAfterARestartBeforeTheFirstLink() {
+    const tab = await rejoinedBeforeTheFirstLink();
+    await tab.paired(host, "token-2");
+    equal([tab.links.length, tab.links[0].isClosed], [2, true]);
+    await tab.link.open();
+    tab.expect(connected(host));
+    tab.expectSent();
   },
 
   async serverLostWhileTheHostIsAway() {

@@ -244,6 +244,7 @@ function run(config, kept, {write, holds}, onOver) {
   let isCodeGone = false; // so it does not join
   let joinPause = shortAskPause; // before the next repeat when it joins again
   let hasHostLeft = false; // between two links; the next join tells why
+  let hostId = lastPeer; // or, without one, that of the first pairing
   let counted = 0;
   let lastTick = 0;
 
@@ -617,7 +618,8 @@ function run(config, kept, {write, holds}, onOver) {
     paired(message) {
       onAnswer();
       const peer = peerOf(message);
-      if (lastPeer && peer.deviceId !== lastPeer) {
+      hostId ??= peer.deviceId;
+      if (peer.deviceId !== hostId) {
         // The code belongs to a stranger now.
         tell({type: "leave"});
         onCodeGone();
