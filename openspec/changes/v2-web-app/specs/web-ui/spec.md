@@ -621,7 +621,7 @@ All functions SHALL be usable in windows from 320 pixels wide, without horizonta
 - **THEN** both tabs, the list and both buttons at the bottom are reachable
 
 ### Requirement: Controls
-Everything that can be activated SHALL be a real button, link or form control with a name that a screen reader can read, which includes the item it acts on. Its touch area SHALL be at least 44 by 44 pixels.
+Everything that can be activated SHALL be a real button, link or form control with a name that a screen reader can read, which includes the item it acts on. Its touch area SHALL be at least 44 by 44 pixels, except for an address inside a received or sent text, which keeps the height of its line so that a tap never opens the address of another line.
 
 #### Scenario: Row action
 - **WHEN** a screen reader reaches the cancel action of `Aniversário da Bia.mp4`
