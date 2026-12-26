@@ -172,8 +172,9 @@ func realProblems(t *testing.T, d *deployment) {
 
 // Covers "Returning visitor", "Stores of v1" and "Data of v1" with the real build
 // of v1 that DROP_V1_BUILD names, which TestMoveFromV1 only imitates. The
-// documents expected are those of the imitation, which stores the page /. The
-// worker of v1 does not store it, so a new visit loads v2 once and fails here.
+// imitation stores the page /, so there a new visit shows v1 first and loads
+// twice. The real worker does not store it: a new visit gets v2 from the network,
+// answers the worker, and is not loaded again.
 func TestMoveFromRealV1(t *testing.T) {
 	build := os.Getenv("DROP_V1_BUILD")
 	if build == "" {
@@ -202,7 +203,7 @@ func TestMoveFromRealV1(t *testing.T) {
 		}
 		t.Logf("v2 appeared after %v: %s", took, state(t, p))
 		defer func() { t.Logf("requests %q, documents %q", d.requestsSince(start), p.loaded()) }()
-		settle(t, map[*tab][]string{p: {"/", "/"}})
+		settle(t, map[*tab][]string{p: {"/"}})
 		t.Logf("worker asked for after %v, page after %v", since(start, d.last("GET "+v1Worker)), since(start, d.last("GET /")))
 		t.Logf("after the move %s", enginetest.Eval[string](t, p.Page, keptData))
 
@@ -246,7 +247,7 @@ func TestMoveFromRealV1(t *testing.T) {
 		settle(t, map[*tab][]string{
 			first:  {"/", "/"},
 			second: {launched, launched},
-			third:  {"/", "/"},
+			third:  {"/"},
 		})
 	})
 }
