@@ -1,0 +1,252 @@
+package pagetest
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
+
+	"drop/internal/web/enginetest"
+)
+
+// realV1 serves a build of the frontend of v1 as the server of v1 did
+// (crates/backend/src/assets.rs), without ranges and downloads. One header is
+// added: the policy keeps the page of v1 from loading Google Analytics, so a
+// test never counts as a visit of the real site.
+func realV1(build string) http.Handler {
+	root := http.Dir(build)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		file := openFile(root, name)
+		if file == nil {
+			if strings.Contains(path.Base("/"+name), ".") {
+				w.Header().Set("Cache-Control", "no-store")
+				http.NotFound(w, r)
+				return
+			}
+			name = "index.html"
+			if file = openFile(root, name); file == nil {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		defer file.Close()
+		switch {
+		case strings.HasPrefix(name, "_app/immutable/"):
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		case name == "index.html":
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Content-Security-Policy", "script-src 'self' 'unsafe-inline'")
+		case name == "service-worker.js":
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// Without a time of change there is no Last-Modified, as in v1.
+		http.ServeContent(w, r, name, time.Time{}, file)
+	})
+}
+
+// openFile returns the file of the build with this name, or nil.
+func openFile(root http.Dir, name string) http.File {
+	file, err := root.Open("/" + name)
+	if err != nil {
+		return nil
+	}
+	info, err := file.Stat()
+	if err != nil || info.IsDir() {
+		file.Close()
+		return nil
+	}
+	return file
+}
+
+// showsRealV1 is true when the app of v1 has drawn its start page. The page of v2
+// does not have the attribute of SvelteKit.
+const showsRealV1 = `document.body?.dataset.sveltekitPreloadData === "tap" && document.querySelector("main h2") !== null`
+
+// keptData lists what the page has stored: the keys of localStorage, the
+// databases with the keys of their stores, and the files of the stores of the
+// worker, counted, with whether the page itself is among them.
+const keptData = `(async () => {
+	const databases = {};
+	for (const {name} of await indexedDB.databases()) {
+		const opened = Promise.withResolvers();
+		const request = indexedDB.open(name);
+		request.onsuccess = () => opened.resolve(request.result);
+		request.onerror = () => opened.reject(request.error);
+		const database = await opened.promise;
+		databases[name] = {};
+		for (const store of database.objectStoreNames) {
+			const read = Promise.withResolvers();
+			const keys = database.transaction(store).objectStore(store).getAllKeys();
+			keys.onsuccess = () => read.resolve(keys.result);
+			keys.onerror = () => read.reject(keys.error);
+			databases[name][store] = await read.promise;
+		}
+		database.close();
+	}
+	const stores = {};
+	for (const name of await caches.keys()) {
+		const files = (await (await caches.open(name)).keys()).map((file) => new URL(file.url).pathname);
+		stores[name] = {files: files.length, page: files.includes("/")};
+	}
+	return JSON.stringify({localStorage: Object.keys(localStorage).sort(), indexedDB: databases, stores});
+})()`
+
+// openRealV1 opens an address in a browser that has the real app of v1.
+func openRealV1(t *testing.T, p *tab, address string) {
+	t.Helper()
+	openV1(t, p, address)
+	p.until(t, showsRealV1)
+	p.until(t, `indexedDB.databases().then((all) => all.some(({name}) => name === "drop"))`)
+	time.Sleep(time.Second) // the app writes its values one after the other
+}
+
+// within reports whether the condition became true before the time limit, and
+// after how long. Unlike until, it lets the test go on to collect what happened.
+func (p *tab) within(limit time.Duration, start time.Time, condition string) (time.Duration, bool) {
+	for time.Since(start) < limit {
+		ctx, cancel := context.WithTimeout(p.Context(), time.Second)
+		met, err := chromedp.Run(ctx, chromedp.Evaluate[bool]("(async () => !!("+condition+"))()", chromedp.EvalAwaitPromise))
+		cancel()
+		if err == nil && met {
+			return since(start, time.Now()), true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return since(start, time.Now()), false
+}
+
+// requestsSince lists the requests that the server got from start on, without
+// the files of both builds.
+func (d *deployment) requestsSince(start time.Time) []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var lines []string
+	for _, got := range d.requests {
+		if got.at.Before(start) || strings.Contains(got.line, "/_app/immutable/") || strings.Contains(got.line, "/static/") {
+			continue
+		}
+		lines = append(lines, got.line+" "+since(start, got.at).String())
+	}
+	return lines
+}
+
+// state is what a tab shows and which workers the browser has for it.
+func state(t *testing.T, p *tab) string {
+	t.Helper()
+	return enginetest.Eval[string](t, p.Page, `navigator.serviceWorker.getRegistrations().then(async (all) => JSON.stringify({
+		v1: `+showsRealV1+`,
+		v2: `+showsV2+`,
+		controller: navigator.serviceWorker.controller?.scriptURL,
+		workers: all.map(({installing, waiting, active}) => [installing, waiting, active].map((worker) => worker && worker.scriptURL + " " + worker.state)),
+		stores: await caches.keys(),
+	}))`)
+}
+
+// realProblems takes what went wrong in the browser. The server of the test has
+// no /ws, a page of v1 asks v2 for the version of v1, the stored manifest of v1
+// names icons that v2 does not have, and the policy stops Google Analytics.
+// Everything else fails the test.
+func realProblems(t *testing.T, d *deployment) {
+	t.Helper()
+	for _, problem := range d.browser.Problems() {
+		expected := slices.ContainsFunc([]string{"/ws", "/_app/version.json", "/images/pwa/", "googletagmanager.com"}, func(part string) bool {
+			return strings.Contains(problem, part)
+		})
+		if expected {
+			t.Logf("expected: %s", problem)
+		} else {
+			t.Errorf("browser: %s", problem)
+		}
+	}
+}
+
+// Covers "Returning visitor", "Stores of v1" and "Data of v1" with the real build
+// of v1 that DROP_V1_BUILD names, which TestMoveFromV1 only imitates. The
+// documents expected are those of the imitation, which stores the page /. The
+// worker of v1 does not store it, so a new visit loads v2 once and fails here.
+func TestMoveFromRealV1(t *testing.T) {
+	build := os.Getenv("DROP_V1_BUILD")
+	if build == "" {
+		t.Skip("set DROP_V1_BUILD to the directory of a build of the frontend of v1")
+	}
+	if _, err := os.Stat(filepath.Join(build, "service-worker.js")); err != nil {
+		t.Fatalf("DROP_V1_BUILD is no build of v1: %v", err)
+	}
+	// The first page of a process takes seconds with the race detector.
+	app().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+
+	t.Run("returning visitor", func(t *testing.T) {
+		d := deploy(t, realV1(build))
+		old := d.tab(t)
+		openRealV1(t, old, "/")
+		t.Logf("v1 kept %s", enginetest.Eval[string](t, old.Page, keptData))
+		old.Close()
+
+		d.replace(app())
+		p := d.tab(t)
+		start := time.Now()
+		p.visit(t, "/")
+		took, moved := p.within(10*time.Second, start, showsV2)
+		if !moved {
+			t.Errorf("v2 did not appear within %v: %s", took, state(t, p))
+		}
+		t.Logf("v2 appeared after %v: %s", took, state(t, p))
+		defer func() { t.Logf("requests %q, documents %q", d.requestsSince(start), p.loaded()) }()
+		settle(t, map[*tab][]string{p: {"/", "/"}})
+		t.Logf("worker asked for after %v, page after %v", since(start, d.last("GET "+v1Worker)), since(start, d.last("GET /")))
+		t.Logf("after the move %s", enginetest.Eval[string](t, p.Page, keptData))
+
+		start = time.Now()
+		p.visit(t, "/")
+		p.until(t, showsV2)
+		t.Logf("second visit: v2 after %v", since(start, time.Now()))
+		settle(t, map[*tab][]string{p: {"/"}})
+		realProblems(t, d)
+	})
+
+	t.Run("two open tabs", func(t *testing.T) {
+		const launched = "/?utm_medium=PWA&utm_source=launcher"
+		d := deploy(t, realV1(build))
+		first, second := d.tab(t), d.tab(t)
+		openRealV1(t, first, "/")
+		openRealV1(t, second, launched)
+
+		d.replace(app())
+		third := d.tab(t)
+		start := time.Now()
+		third.visit(t, "/")
+		moved := true
+		for _, waiting := range []struct {
+			name string
+			tab  *tab
+		}{{"third", third}, {"first", first}, {"second", second}} {
+			took, ok := waiting.tab.within(10*time.Second, start, showsV2)
+			t.Logf("%s tab: v2 %t after %v, documents %q, %s", waiting.name, ok, took, waiting.tab.loaded(), state(t, waiting.tab))
+			moved = moved && ok
+		}
+		defer func() {
+			t.Logf("requests %q", d.requestsSince(start))
+			t.Logf("documents first %q, second %q, third %q", first.loaded(), second.loaded(), third.loaded())
+			realProblems(t, d)
+		}()
+		if !moved {
+			t.Error("a tab of v1 did not move")
+			return
+		}
+		settle(t, map[*tab][]string{
+			first:  {"/", "/"},
+			second: {launched, launched},
+			third:  {"/", "/"},
+		})
+	})
+}
