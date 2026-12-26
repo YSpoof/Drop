@@ -52,7 +52,7 @@ Em **Instalar o Drop**, toque em **Instalar**. No iPhone e no iPad, use o botão
 
 ### Navegadores
 
-Chrome ou Edge 119, Firefox 121, Safari 17.4, ou mais novos, em um endereço `https://` ou em `localhost`. Os testes automáticos usam só o Chrome; Firefox, Safari e celulares de verdade ainda não foram conferidos. Uma janela anônima pode aceitar apenas arquivos menores, e a página avisa o limite.
+Chrome ou Edge 119, Firefox 121, Safari 17.4, ou mais novos, em um endereço `https://` ou em `localhost`. Os testes automáticos usam o Chrome e, para a transferência e a página, também o Firefox no computador; Safari e celulares de verdade ainda não foram conferidos. Uma janela anônima pode aceitar apenas arquivos menores, e a página avisa o limite.
 
 ## Cliente de linha de comando
 
@@ -296,7 +296,11 @@ Os alvos do `make` passam por `scripts/run.sh`, que limita memória, processador
 | `make test` | Roda os testes |
 | `make test-web` | Roda os testes de `internal/web`, inclusive os de navegador |
 | `make test-desktop` | Roda os testes do aplicativo desktop, inclusive os de navegador |
+| `make bench` | Mede a velocidade entre dois clientes neste computador (24 transferências de 1 GiB); só com o computador livre |
+| `make bench-web` | Mede o armazenamento e a transferência no navegador; só com o computador livre |
 | `make vet` | Verifica o código e a formatação e falha se um arquivo gerado estava desatualizado |
+
+Com `DROP_FIREFOX=/caminho/do/firefox`, `make test-web` e `make test-desktop` rodam também os testes que usam o Firefox. Com `DROP_V1_BUILD=/caminho/da/compilação`, `make test-web` testa a passagem a partir da página compilada da versão 1 (o `build` do frontend do ramo `main`).
 
 `BUILD_SHA` identifica a compilação em `drop --version`, no `--version` do aplicativo desktop e em `/health` (sem ele, `dev`):
 
