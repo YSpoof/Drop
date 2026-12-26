@@ -170,6 +170,12 @@ O cliente usa `wss://drop.lzart.com.br/ws`. Para usar outro servidor, defina `DR
 DROP_WS_URL=ws://127.0.0.1:4321/ws drop --quick --host arquivo.zip
 ```
 
+No Windows, no PowerShell:
+
+```powershell
+$env:DROP_WS_URL = "ws://127.0.0.1:4321/ws"; drop --quick --host arquivo.zip
+```
+
 O link de compartilhamento e o de atualização seguem esse endereço.
 
 ### Arquivo de configuração
@@ -268,6 +274,8 @@ Nome, pasta de downloads e estatísticas são os mesmos do cliente de linha de c
 ```sh
 DROP_WS_URL=ws://127.0.0.1:4321/ws ./Drop-linux_x64
 ```
+
+No Windows, no PowerShell: `$env:DROP_WS_URL = "ws://127.0.0.1:4321/ws"; .\Drop-win_x64.exe`. A variável vale para o programa iniciado nesse terminal, não para o iniciado pelo menu.
 
 | Sistema | Pasta de dados |
 |---|---|
