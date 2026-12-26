@@ -2,6 +2,7 @@
 // engine on a link to the peer, and restores whichever of the two is lost. The
 // Go twin is internal/rtc/session.go.
 
+import {createTimer} from "./timer.js";
 import {decodeNegotiation, joinReasons, peerLeftReasons, roles, validCode} from "./wire.js";
 
 const second = 1000;
@@ -173,37 +174,6 @@ export function createSession(config) {
 
     /** The page goes away. If it comes back, returned goes on with the session. */
     closed: () => running?.closed(),
-  };
-}
-
-// A timer that can run early, because timers stand still in a suspended page.
-function createTimer({setTimeout, clearTimeout}, now) {
-  let timer;
-  let due = 0;
-  let action = null;
-
-  function stop() {
-    clearTimeout(timer);
-    action = null;
-  }
-
-  function fire() {
-    const act = action;
-    stop();
-    act?.();
-  }
-
-  return {
-    stop,
-    fire,
-    isRunning: () => action !== null,
-    isOverdue: () => action !== null && now() >= due,
-    start(milliseconds, act) {
-      stop();
-      action = act;
-      due = now() + milliseconds;
-      timer = setTimeout(fire, milliseconds);
-    },
   };
 }
 
