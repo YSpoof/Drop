@@ -355,6 +355,11 @@ func TestSessionEnded(t *testing.T) {
 	}{
 		{"ended", true, true, SessionEndedEvent{Outcome: OutcomeEnded}, &transferScreen{}, ""},
 		{"lost", true, true, SessionEndedEvent{Outcome: OutcomeLost}, &transferScreen{}, ""},
+		{
+			"lost before any link", true, false,
+			SessionEndedEvent{Outcome: OutcomeLost}, &menuScreen{},
+			"O código deixou de valer antes de os dispositivos se conectarem. Peça um código novo.",
+		},
 		{"replaced with a link", false, true, SessionEndedEvent{Outcome: OutcomeReplaced}, &transferScreen{}, ""},
 		{"replaced without a link", false, false, SessionEndedEvent{Outcome: OutcomeReplaced}, &menuScreen{}, "Outra cópia"},
 		{"no code", false, false, SessionEndedEvent{Outcome: OutcomeNoCode}, &menuScreen{}, "Nenhum código"},

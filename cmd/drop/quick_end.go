@@ -72,5 +72,8 @@ func (q *quick) sessionEnded(e tui.SessionEndedEvent) error {
 	if e.Outcome == tui.OutcomeEnded {
 		return q.result()
 	}
+	if e.Outcome == tui.OutcomeLost && !q.connected {
+		return errors.New(text.CodeLapsed)
+	}
 	return errors.New(tui.OutcomeText(e, transfer.ProtocolVersion, q.downloadLink))
 }

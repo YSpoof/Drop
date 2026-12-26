@@ -55,6 +55,8 @@ func TestSentences(t *testing.T) {
 	check(t, "Failed", Failed(FailReason("space")), "falhou: não há espaço suficiente no disco")
 	check(t, "ErrorLine", ErrorLine(SessionEnded("noCode")),
 		"erro: Nenhum código está livre agora. Tente novamente mais tarde.")
+	check(t, "ConnectFailures lost", WordsFor(ConnectFailures(), "lost"),
+		"O código deixou de valer antes de os dispositivos se conectarem. Peça um código novo.")
 	check(t, "UpdateThis", UpdateThis(""), "Este dispositivo precisa atualizar o Drop.")
 	check(t, "UpdateThis", UpdateThis("https://x/d"),
 		"Este dispositivo precisa atualizar o Drop. Baixe em https://x/d")

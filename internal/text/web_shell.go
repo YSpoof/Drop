@@ -59,7 +59,7 @@ func ConnectFailures() []Words {
 		{"serverUnreachable", SessionEnded("serverUnreachable") + " Verifique a internet e tente de novo."},
 		{"noCode", SessionEnded("noCode")},
 		{"ended", SessionEnded("ended")},
-		{"lost", SessionEnded("lost")},
+		{"lost", CodeLapsed},
 		{"replaced", continuedElsewhere},
 		{"updateNeeded", SessionEnded("updateNeeded")},
 		{"serverUnsupported", SessionEnded("serverUnsupported")},

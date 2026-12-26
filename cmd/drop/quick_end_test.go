@@ -429,7 +429,10 @@ func TestQuickOutcomes(t *testing.T) {
 		err string
 	}{
 		{"ended", ended(tui.OutcomeEnded), ""},
-		{"scenario Host never returns", ended(tui.OutcomeLost), text.SessionEnded("lost")},
+		{
+			"lost before any link", ended(tui.OutcomeLost),
+			"O código deixou de valer antes de os dispositivos se conectarem. Peça um código novo.",
+		},
 		{"unreachable", ended(tui.OutcomeUnreachable), text.SessionEnded("unreachable")},
 		{
 			"scenario Quick mode, busy host",
@@ -485,6 +488,7 @@ func TestQuickThroughRun(t *testing.T) {
 	}{
 		{"delivered", "--quick --host a.txt", slices.Concat(sending, batch(tui.OffersEndedEvent{}), delivery), 0, ""},
 		{"replaced", "--quick --host", batch(ended(tui.OutcomeReplaced)), 1, erro(text.SessionEnded("replaced"))},
+		{"scenario Host never returns", "--quick --code 4821", batch(peer, ended(tui.OutcomeLost)), 1, erro(text.SessionEnded("lost"))},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := newRig(t, options{})

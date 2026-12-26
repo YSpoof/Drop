@@ -448,6 +448,9 @@ func (a *app) apply(e Event) tea.Cmd {
 func (a *app) sessionEnded(e SessionEndedEvent) tea.Cmd {
 	reason := a.services.outcomeText(e)
 	connected, code := a.session.connected, a.session.code
+	if e.Outcome == OutcomeLost && !connected {
+		reason = text.CodeLapsed
+	}
 	switch e.Outcome {
 	case OutcomeServerUnsupported:
 		a.err = errors.New(reason)
