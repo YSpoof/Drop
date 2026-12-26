@@ -55,7 +55,7 @@ function checkForm(event) {
 
 // What several test modules compare events with.
 export const noName = {type: "settings", autoDownload: false, name: ""};
-export const lost = {type: "sessionEnded", outcome: "lost"};
+export const lost = {type: "sessionEnded", outcome: "lost", reason: "invalid"}; // The code is gone.
 export const link = (state, details) => (
   {type: "linkState", state, deviceId: "peer-device", peerName: "Ana", lan: true, ...details}
 );

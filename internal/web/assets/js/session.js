@@ -678,7 +678,8 @@ function run(config, kept, {write, holds}, onOver) {
   // The code no longer leads to the host.
   function onCodeGone() {
     if (link?.isOpen) isCodeGone = true;
-    else finish(hasHostLeft ? "ended" : "lost");
+    else if (hasHostLeft) finish("ended");
+    else finish("lost", {reason: joinReasons.invalid});
   }
 
   function onHostLeft(deviceId, isIntended) {

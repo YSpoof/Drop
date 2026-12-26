@@ -137,6 +137,15 @@ func TestSessionEndedByTheOtherSide(t *testing.T) {
 		p.wantVisible(goHome, false)
 	})
 
+	page.atEachSize(t, "Code is gone", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest()
+		p.push(linkState("reconnecting"), ended("lost", event{"reason": "invalid"}))
+		p.wantScreen("transfer")
+		p.wantText(endedPanel, "A conexão com o outro dispositivo foi perdida.")
+		p.wantVisible(goHome, true)
+		p.wantVisible(retryButton, false)
+	})
+
 	page.atEachSize(t, "Lost for a host", "/", func(p *feedPage, wide bool) {
 		p.waitingHost("4821")
 		p.push(connectedTo("Galaxy de Ana", false), ended("lost", nil))

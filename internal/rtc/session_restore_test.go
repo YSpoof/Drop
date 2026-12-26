@@ -154,7 +154,7 @@ func TestSessionRestoredCodeOfAStranger(t *testing.T) {
 	guest := srv.client("guest")
 	guest.run(Kept{Role: signaling.RoleGuest, Code: rawNext[signaling.Code](stranger).Code, Token: "old", PeerID: "host"})
 	guest.expect(LinkState{State: LinkReconnecting, DeviceID: "host"}, serverUp)
-	guest.expectEnd(SessionEnded{Outcome: OutcomeLost})
+	guest.expectEnd(SessionEnded{Outcome: OutcomeLost, Reason: signaling.JoinInvalid})
 	rawNext[signaling.Paired](stranger)
 	if m := rawNext[signaling.PeerLeft](stranger); m.Reason != signaling.PeerLeftByLeave {
 		t.Errorf("stranger received %+v", m)

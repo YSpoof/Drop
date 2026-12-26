@@ -229,9 +229,10 @@ func countText(words []text.Words, n int) string {
 }
 
 // keptCode returns what the code field shows when the home screen appears: the
-// code that this device tried to join, so that the user can correct it.
+// code that this device tried to join, so that the user can correct it. A code
+// that is gone is not worth a correction.
 func keptCode(s Session) string {
-	if s.Role == "guest" && s.RetryAfter == 0 && s.Outcome != "" {
+	if s.Role == "guest" && s.RetryAfter == 0 && s.Outcome != "" && !codeGone(s) {
 		return s.Code
 	}
 	return ""
@@ -320,8 +321,14 @@ func endingText(words []text.Words, s Session) string {
 	return text.FillWords(text.WordsFor(words, outcomeOf(s)), "{code}", s.Code)
 }
 
+// codeGone says whether the session was lost because its code no longer leads to
+// the host. A new session with that code could reach a stranger.
+func codeGone(s Session) bool { return s.Outcome == "lost" && s.Problem == "invalid" }
+
 // canRetry says whether the same code can lead back to the session.
-func canRetry(s Session) bool { return isOver(s) && s.Outcome == "lost" && s.Role == "guest" }
+func canRetry(s Session) bool {
+	return isOver(s) && s.Outcome == "lost" && s.Role == "guest" && !codeGone(s)
+}
 
 // needsUpdate says whether the two sides have versions that do not fit.
 func needsUpdate(s Session) bool {

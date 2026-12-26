@@ -60,7 +60,7 @@ func TestSessionServerReplacedBeforeTheFirstLink(t *testing.T) {
 	newCode := host.expectNewCode(code)
 	guest.advance(redialPause)
 	guest.expect(serverUp, JoinFailed{Reason: signaling.JoinInvalid})
-	guest.expectEnd(SessionEnded{Outcome: OutcomeLost})
+	guest.expectEnd(SessionEnded{Outcome: OutcomeLost, Reason: signaling.JoinInvalid})
 	joins := expectSent[signaling.Join](t, srv, "guest", 2)
 	if joins[1].Code != code || joins[1].Token == "" {
 		t.Errorf("second join %+v, want the old code and its token", joins[1])
@@ -166,7 +166,7 @@ func TestSessionServerReplacedBetweenTwoJoins(t *testing.T) {
 				guest.advance(time.Millisecond)
 			}
 			guest.expect(JoinFailed{Reason: signaling.JoinInvalid})
-			guest.expectEnd(SessionEnded{Outcome: OutcomeLost})
+			guest.expectEnd(SessionEnded{Outcome: OutcomeLost, Reason: signaling.JoinInvalid})
 		})
 	}
 }

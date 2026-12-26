@@ -211,7 +211,7 @@ func TestSessionCodeNoLongerExists(t *testing.T) {
 	srv.expireCodes()
 	guest.advance(5 * time.Second)
 	guest.expect(JoinFailed{Reason: signaling.JoinInvalid})
-	guest.expectEnd(SessionEnded{Outcome: OutcomeLost})
+	guest.expectEnd(SessionEnded{Outcome: OutcomeLost, Reason: signaling.JoinInvalid})
 	expectSent[signaling.Leave](t, srv, "guest", 0)
 }
 
@@ -240,7 +240,7 @@ func TestSessionCodeIsStillGone(t *testing.T) {
 
 	host.breakLink()
 	guest.expect(host.reconnecting(), JoinFailed{Reason: signaling.JoinInvalid})
-	guest.expectEnd(SessionEnded{Outcome: OutcomeLost})
+	guest.expectEnd(SessionEnded{Outcome: OutcomeLost, Reason: signaling.JoinInvalid})
 	expectSent[signaling.Join](t, srv, "guest", 3)
 	host.expect(guest.reconnecting())
 	host.expectNothing()
@@ -265,7 +265,7 @@ func TestSessionCodeGivenToAnotherHost(t *testing.T) {
 	guest.expect(serverDown, guest.peer("host", LinkReconnecting, ""))
 	guest.advance(redialPause)
 	guest.expect(serverUp)
-	guest.expectEnd(SessionEnded{Outcome: OutcomeLost})
+	guest.expectEnd(SessionEnded{Outcome: OutcomeLost, Reason: signaling.JoinInvalid})
 	rawNext[signaling.Paired](stranger)
 	if m := rawNext[signaling.PeerLeft](stranger); m.Reason != signaling.PeerLeftByLeave {
 		t.Errorf("stranger received %+v", m)
@@ -273,6 +273,38 @@ func TestSessionCodeGivenToAnotherHost(t *testing.T) {
 	if ids := srv.descriptions("guest"); len(ids) != 1 {
 		t.Errorf("guest offered links %v, want only the first", ids)
 	}
+}
+
+// Requirement "Host replaced by a stranger": the link to the first host is still
+// open.
+func TestSessionCodeGivenToAnotherHostDuringALink(t *testing.T) {
+	srv := startServer(t)
+	host, guest := startSession(t, srv)
+	code := guest.kept().Code
+	srv.stop()
+	host.waitRedial()
+	guest.waitRedial()
+	srv.forget(0)
+	srv.start()
+	stranger := srv.raw("stranger")
+	stranger.send(signaling.Host{})
+	if got := rawNext[signaling.Code](stranger).Code; got != code {
+		t.Fatalf("stranger got code %s, want %s", got, code)
+	}
+	guest.advance(redialPause)
+	guest.expect(serverDown, serverUp)
+	rawNext[signaling.Paired](stranger)
+	if m := rawNext[signaling.PeerLeft](stranger); m.Reason != signaling.PeerLeftByLeave {
+		t.Errorf("stranger received %+v", m)
+	}
+	guest.advance(time.Minute)
+	guest.expectNothing()
+	expectSent[signaling.Join](t, srv, "guest", 2)
+	expectSent[signaling.Leave](t, srv, "guest", 1)
+	if ids := srv.descriptions("guest"); len(ids) != 1 {
+		t.Errorf("guest offered links %v, want only the first", ids)
+	}
+	checkLink(t, host, guest)
 }
 
 // restartBeforeTheFirstLink pairs a new guest with a scripted host that answers
@@ -307,7 +339,7 @@ func restartBeforeTheFirstLink(t *testing.T, srv *testServer, device string) (ho
 func TestSessionCodeGivenToAnotherHostBeforeTheFirstLink(t *testing.T) {
 	srv := startServer(t)
 	stranger, guest := restartBeforeTheFirstLink(t, srv, "stranger")
-	guest.expectEnd(SessionEnded{Outcome: OutcomeLost})
+	guest.expectEnd(SessionEnded{Outcome: OutcomeLost, Reason: signaling.JoinInvalid})
 	if m := rawNext[signaling.PeerLeft](stranger); m.Reason != signaling.PeerLeftByLeave {
 		t.Errorf("stranger received %+v", m)
 	}

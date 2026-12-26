@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"drop/internal/text"
 	"drop/internal/transfer"
 )
 
@@ -70,6 +71,38 @@ func TestFailureOf(t *testing.T) {
 		if got := failureOf(tt.session); got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+// Covers "Session ended by the other side" and "Host replaced by a stranger": a
+// code that is gone offers no way back, and the sentence stays that of lost.
+func TestLostSession(t *testing.T) {
+	for _, tt := range []struct {
+		name, problem string
+		retry         bool
+		kept          string
+	}{
+		{"time limit", "", true, "4821"},
+		{"code is gone", "invalid", false, ""},
+	} {
+		over := Session{Screen: "transfer", Link: "ended", Role: "guest", Code: "4821", Outcome: "lost", Problem: tt.problem}
+		if got := canRetry(over); got != tt.retry {
+			t.Errorf("%s: canRetry = %v", tt.name, got)
+		}
+		if got, want := endingText(text.SessionEndings(), over), text.WordsFor(text.SessionEndings(), "lost"); got != want {
+			t.Errorf("%s: endingText = %q, want %q", tt.name, got, want)
+		}
+		home := Session{Screen: "home", Link: "none", Role: "guest", Code: "4821", Outcome: "lost", Problem: tt.problem}
+		if got := keptCode(home); got != tt.kept {
+			t.Errorf("%s: keptCode = %q, want %q", tt.name, got, tt.kept)
+		}
+		if got := failureText(text.ConnectFailures(), home); got != text.CodeLapsed {
+			t.Errorf("%s: failureText = %q", tt.name, got)
+		}
+	}
+	refused := Session{Screen: "home", Role: "guest", Code: "7305", Outcome: "joinFailed", Problem: "invalid"}
+	if got := keptCode(refused); got != "7305" {
+		t.Errorf("wrong code: keptCode = %q", got)
 	}
 }
 

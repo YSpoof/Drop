@@ -207,7 +207,7 @@ const restored = {
     await next.server.welcome();
     next.server.take();
     await next.paired(other, "token-2");
-    next.expect(reconnecting({deviceId: "host-device"}), serverUp, ended("lost"));
+    next.expect(reconnecting({deviceId: "host-device"}), serverUp, ended("lost", {reason: "invalid"}));
     next.expectSent(leave);
     equal(next.links.length, 0);
   },

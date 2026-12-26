@@ -143,6 +143,15 @@ func TestFailedConnection(t *testing.T) {
 		p.wantAsked(asked{Type: "join", Code: "4821"})
 	})
 
+	page.atEachSize(t, "Code is gone", "/", func(p *feedPage, wide bool) {
+		p.failed("4821", ended("lost", event{"reason": "invalid"}))
+		p.wantText(failure, text.CodeLapsed)
+		p.wantField("")
+		p.click(codeField)
+		p.press("\r")
+		p.wantAsked()
+	})
+
 	page.atEachSize(t, "No direct path", "/", func(p *feedPage, wide bool) {
 		p.failed("4821", ended("unreachable", nil))
 		if got := p.text(failure); !strings.Contains(got, "diretamente") || !strings.Contains(got, "mesma rede") {

@@ -402,7 +402,7 @@ const reconnect = {
   async codeNoLongerExists() {
     const tab = await reconnectingGuest();
     await tab.server.receive(invalid);
-    tab.expect(joinFailed("invalid"), ended("lost"));
+    tab.expect(joinFailed("invalid"), ended("lost", {reason: "invalid"}));
     tab.expectSent();
     equal(tab.server.ended, "closed");
   },
@@ -456,15 +456,30 @@ const reconnect = {
     await tab.link.lose();
     tab.expectSent(join("token-1"));
     await tab.server.receive(invalid);
-    tab.expect(reconnecting(host), joinFailed("invalid"), ended("lost"));
+    tab.expect(reconnecting(host), joinFailed("invalid"), ended("lost", {reason: "invalid"}));
   },
 
   async codeGivenToAnotherHost() {
     const tab = await reconnectingGuest();
     await tab.paired(other, "token-2");
-    tab.expect(ended("lost"));
+    tab.expect(ended("lost", {reason: "invalid"}));
     tab.expectSent(leave);
     equal(tab.links.length, 1);
+  },
+
+  async codeGivenToAnotherHostDuringALink() {
+    const tab = new Tab();
+    await tab.linkedGuest();
+    await tab.server.receive(disconnected);
+    tab.expectSent(join("token-1"));
+    await tab.paired(other, "token-2");
+    tab.expectSent(leave);
+    await tab.pass(minute);
+    await tab.server.lose();
+    await tab.server.welcome();
+    tab.expectSent();
+    tab.expect(serverDown, serverUp);
+    equal([tab.links.length, tab.link.isClosed, tab.session.active], [1, false, true]);
   },
 
   async hostNeverReturns() {

@@ -152,7 +152,8 @@ type LinkStateEvent struct {
 // SessionEndedEvent is the last event of a session.
 type SessionEndedEvent struct {
 	Outcome string
-	// Reason and RetryAfter, in seconds, belong to OutcomeJoinFailed.
+	// Reason and RetryAfter, in seconds, belong to OutcomeJoinFailed. OutcomeLost
+	// has the reason invalid when the code no longer leads to the host.
 	Reason     string
 	RetryAfter int
 	// PeerVersion is the protocol version of the peer, set with

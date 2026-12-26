@@ -237,7 +237,7 @@ export const tests = {
   async codeGivenToAnotherHostBeforeTheFirstLink() {
     const tab = await rejoinedBeforeTheFirstLink();
     await tab.paired(other, "token-2");
-    tab.expect(ended("lost"));
+    tab.expect(ended("lost", {reason: "invalid"}));
     tab.expectSent(leave);
     equal([tab.links.length, tab.link.isClosed, tab.storage.kept], [1, true, null]);
   },

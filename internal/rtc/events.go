@@ -105,7 +105,8 @@ const (
 type SessionEnded struct {
 	Outcome string
 	// Reason and RetryAfter, in seconds, belong to OutcomeJoinFailed; see
-	// JoinFailed.
+	// JoinFailed. OutcomeLost has the reason invalid when the code no longer
+	// leads to the host, and none at the time limit.
 	Reason     string
 	RetryAfter int
 	// PeerVersion is the protocol version of the peer. It is set with

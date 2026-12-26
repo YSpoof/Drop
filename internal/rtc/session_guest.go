@@ -117,7 +117,7 @@ func (s *Session) onCodeGone() {
 	case s.guest.hostLeft:
 		s.finish(SessionEnded{Outcome: OutcomeEnded})
 	default:
-		s.finish(SessionEnded{Outcome: OutcomeLost})
+		s.finish(SessionEnded{Outcome: OutcomeLost, Reason: signaling.JoinInvalid})
 	}
 }
 
