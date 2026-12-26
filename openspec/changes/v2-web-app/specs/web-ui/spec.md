@@ -190,8 +190,19 @@ On a phone the page SHALL say once per session, when the first transfer starts, 
 - **WHEN** a transfer starts on a computer
 - **THEN** the hint does not appear
 
+### Requirement: No way back to a code that is gone
+When a guest's session ends as `lost` with reason `invalid`, the code no longer leads to its host. The page SHALL NOT offer to join that code again: no `Tentar de novo` after a link was open, and an empty code field on the home screen when no link was open.
+
+#### Scenario: Code that is gone after a link
+- **WHEN** a guest's session ends as `lost` with reason `invalid` after a link was open
+- **THEN** the page says that the connection was lost and offers the way home, but no `Tentar de novo`
+
+#### Scenario: Code that is gone before a link
+- **WHEN** a guest's session ends as `lost` with reason `invalid` before any link was open
+- **THEN** the home screen says that the code stopped being valid, and its code field is empty
+
 ### Requirement: Session ended by the other side
-When a session ends after a link was open and not by this user, the page SHALL stay on the transfer screen with all items, say why it ended, and offer the way home. A guest whose session ended as `lost` SHALL also get `Tentar de novo`, which joins the same code. Received texts and finished files SHALL stay usable. Nothing can be downloaded any more.
+When a session ends after a link was open and not by this user, the page SHALL stay on the transfer screen with all items, say why it ended, and offer the way home. A guest whose session ended as `lost` without a reason SHALL also get `Tentar de novo`, which joins the same code. Received texts and finished files SHALL stay usable. Nothing can be downloaded any more.
 
 #### Scenario: Peer ends the session
 - **WHEN** the other user ends the session

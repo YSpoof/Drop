@@ -194,7 +194,7 @@ One Go test keeps sentences out of the scripts: it fails when a string literal i
 |---|---|---|
 | `ended` by this user | home | home |
 | `ended` by the peer | home with message | trays stay, `Link` `ended`, reason, way home |
-| `lost` | home with message | same, plus `Tentar de novo` for a guest |
+| `lost` | home with message; the code field is empty when the reason is `invalid` | same, plus `Tentar de novo` for a guest when there is no reason |
 | `joinFailed`, also `away` after 10 minutes | home with the reason at the code field | trays stay with the reason (after `Tentar de novo`) |
 | `unreachable`, `serverUnreachable`, `noCode` | home with the reason | trays stay with the reason |
 | `replaced` | home with message | trays stay with the reason |
