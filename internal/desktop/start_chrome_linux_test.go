@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"drop/internal/desktop/window"
 	"drop/internal/text"
@@ -48,7 +49,11 @@ func TestPageThatDoesNotLoad(t *testing.T) {
 		})
 		return nil
 	})
-	if code := run(t.Context(), wa.options.withDefaults(), steps); code != 1 {
+	// Without a browser that starts, the app would wait for a tab on the test's
+	// clock, which never moves.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	if code := run(ctx, wa.options.withDefaults(), steps); code != 1 {
 		t.Errorf("code = %d", code)
 	}
 	if got := wa.stderr.String(); !strings.HasPrefix(got, text.ErrDesktopStart("")) || !strings.Contains(got, "403") {
