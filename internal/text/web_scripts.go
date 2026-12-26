@@ -80,7 +80,6 @@ type Scripts struct {
 	Advice   map[string]string `json:"advice"`
 	Sent     map[string]string `json:"sent"`
 	Download map[string]string `json:"download"`
-	Outcome  map[string]string `json:"outcome"`
 	// Command holds the reasons of commandFailed.
 	Command map[string]string `json:"command"`
 	Missing map[string]string `json:"missing"`
@@ -111,9 +110,6 @@ func ScriptTexts() Scripts {
 			"offered", "queued", "sending", "sent", "delivered", "declined", "failed"),
 		Download: words(DownloadState,
 			"available", "pulled", "receiving", "interrupted", "done", "failed", "dismissed"),
-		Outcome: words(SessionEnded,
-			"ended", "lost", "unreachable", "updateNeeded", "replaced", "joinFailed",
-			"serverUnreachable", "serverUnsupported", "noCode"),
 		Command: words(CommandFailed, "state", "text", "unsupported", "share", "invalid"),
 		Missing: words(BrowserMissing, "secureContext", "webRtc", "language", "storage"),
 		Added:   words(added, "read", "name", "watch", "duplicate"),

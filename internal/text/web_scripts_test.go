@@ -33,10 +33,6 @@ func TestScriptCodes(t *testing.T) {
 		{"download", texts.Download, []string{
 			"available", "pulled", "receiving", "interrupted", "done", "failed", "dismissed",
 		}},
-		{"outcome", texts.Outcome, []string{
-			"ended", "lost", "unreachable", "updateNeeded", "replaced", "joinFailed",
-			"serverUnreachable", "serverUnsupported", "noCode",
-		}},
 		{"command", texts.Command, []string{"state", "text", "unsupported", "share", "invalid"}},
 		{"missing", texts.Missing, []string{"secureContext", "webRtc", "language"}},
 		{"added", texts.Added, []string{"read", "name", "watch", "duplicate"}},
