@@ -24,6 +24,7 @@
  * @property {number} saved finished files with a copy that was saved
  * @property {number} size bytes of all files
  * @property {number} offeredSize bytes of the offered files
+ * @property {number} held bytes of the offered files that are stored already
  * @property {number} wantedSize bytes of the files that count in the progress: not offered, not declined
  * @property {number} bytes how many of `wantedSize` are transferred
  */
@@ -90,7 +91,7 @@ const urgency = ["running", "waiting", "failed", "offered", "declined", "finishe
 
 const noTotals = {
   files: 0, texts: 0, running: 0, waiting: 0, failed: 0, offered: 0, declined: 0, finished: 0,
-  retryable: 0, unsaved: 0, saved: 0, size: 0, offeredSize: 0, wantedSize: 0, bytes: 0,
+  retryable: 0, unsaved: 0, saved: 0, size: 0, offeredSize: 0, held: 0, wantedSize: 0, bytes: 0,
 };
 
 /**
@@ -110,7 +111,8 @@ function totalsOf(item) {
   const {size, bytes, copy} = item;
   const status = statuses[item.state];
   const totals = {files: 1, size, [status]: 1};
-  if (status === "offered") return {...totals, offeredSize: size};
+  // Not `bytes`: what is stored of an offer is no progress of the tray.
+  if (status === "offered") return {...totals, offeredSize: size, held: bytes};
   if (status === "declined") return totals;
   Object.assign(totals, {wantedSize: size, bytes});
   if (status === "failed" && item.side === "received" && !item.withdrawn) totals.retryable = 1;

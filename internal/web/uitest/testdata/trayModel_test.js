@@ -253,6 +253,32 @@ export const tests = {
     equal(moved("own"), 210);
   },
 
+  storedPartOfAnOffer() {
+    const test = start(offer("r1", "a", 1000, {held: 450}));
+    const shows = (status, bytes, totals) => {
+      equal([test.status("r1"), test.model.row("received", "r1").bytes], [status, bytes]);
+      // The tray counts what a download brought, not what is stored of an offer.
+      test.totals(totals, "r1").totals(totals);
+    };
+    shows("offered", 450, {held: 450, bytes: 0, wantedSize: 0, offeredSize: 1000});
+    test.apply(received("r1", "pulled"));
+    shows("waiting", 450, {held: 0, bytes: 450, wantedSize: 1000});
+    test.apply(received("r1", "receiving"), progress("r1", 600, 1000));
+    shows("running", 600, {held: 0, bytes: 600, wantedSize: 1000});
+    test.apply(received("r1", "available"));
+    shows("offered", 600, {held: 600, bytes: 0, wantedSize: 0, offeredSize: 1000});
+    checkConsistency(test.model);
+  },
+  storedPartsOfAFolder() {
+    const test = start(offer("r1", "f/a", 1000, {held: 450}), offer("r2", "f/b", 1000, {held: 100}), offer("r3", "f/c", 1000));
+    test.totals({held: 550, bytes: 0, size: 3000}, "f/").totals({held: 550, bytes: 0});
+    test.apply(received("r1", "pulled")).totals({held: 100, bytes: 450}, "f/");
+    test.model.act("received", "f/", "cancel");
+    test.apply(received("r1", "available")).totals({held: 550, bytes: 0}, "f/");
+    test.apply(withdrawn("r1")).totals({held: 100}, "f/").totals({held: 100});
+    checkConsistency(test.model);
+  },
+
   texts() {
     const test = start(...text("t"), {type: "ownItem", id: "o", addedId: "a", kind: "text", text: "oi"}, ownState("o", "sent"));
     equal([test.keys(), test.status("t"), test.actions("t"), test.actions("o", "own")],

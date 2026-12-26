@@ -46,6 +46,14 @@ export function progressOf({bytes = 0, wantedSize = 0}) {
   return wantedSize > 0 ? bytes / wantedSize : 0;
 }
 
+// How many bytes a row has so far: those of its transfer, or those of its offers
+// that are stored, with its finished files. Undefined without such a part.
+function partOf(status, {bytes = 0, held = 0}) {
+  if (status === "running" || (status === "waiting" && bytes > 0)) return bytes;
+  if (status === "offered" && held > 0) return bytes + held;
+  return undefined;
+}
+
 /** @param {object} texts `TrayTexts` of the catalog */
 export function createRowTexts(texts) {
   const words = {own: texts.sent, received: texts.download};
@@ -71,10 +79,11 @@ export function createRowTexts(texts) {
     return wordsFor(words[side], row.state);
   }
 
-  function amountOf({children, totals}, started) {
-    if (!children) return started ? partly(size(totals.bytes), size(totals.size)) : size(totals.size);
-    if (started) return partly(totals.finished, totals.files);
-    return fill(texts.filesSize, {files: plural(totals.files, texts.files), size: size(totals.size)});
+  function amountOf({children, totals}, status, part) {
+    // A folder in a transfer counts its files, not their bytes.
+    if (children && part !== undefined && status !== "offered") return partly(totals.finished, totals.files);
+    const amount = part === undefined ? size(totals.size) : partly(size(part), size(totals.size));
+    return children ? fill(texts.filesSize, {files: plural(totals.files, texts.files), size: amount}) : amount;
   }
 
   return {
@@ -92,15 +101,17 @@ export function createRowTexts(texts) {
           word: row.side === "own" ? texts.separator + word : ""};
       }
       const status = statusOf(row);
-      const started = status === "running" || (status === "waiting" && row.totals.bytes > 0);
+      const part = partOf(status, row.totals);
+      // The bar of an offer covers all of its files, that of a transfer those that are wanted.
+      const whole = status === "offered" ? row.totals.size : row.totals.wantedSize;
       const speedText = status === "running" && !paused ? speedOf(estimate) : "";
       const left = speedText && estimate.remaining !== undefined ? remaining(estimate.remaining) : "";
       return {
         status,
-        detail: join(amountOf(row, started), speedText, left),
+        detail: join(amountOf(row, status, part), speedText, left),
         word: texts.separator + wordOf(row, status, paused),
         moving: speedText !== "",
-        progress: started ? progressOf(row.totals) : undefined,
+        progress: part === undefined ? undefined : progressOf({bytes: part, wantedSize: whole}),
       };
     },
 

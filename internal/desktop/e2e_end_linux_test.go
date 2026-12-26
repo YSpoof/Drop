@@ -177,11 +177,7 @@ func TestEndToEndCloseDuringADownload(t *testing.T) {
 	t.Run("Stored part is shown", func(t *testing.T) {
 		row, _ := ua.eval(rowOf("received", "filme.mp4") + ".innerText").(string)
 		if !strings.Contains(row, text.Size(kept)) {
-			// A defect of the page: "Download continues after a restart" asks for the
-			// stored part of such an offer, and the feed tells it as held, but
-			// amountOf in ui/rowTexts.js leaves it out of an offered row. Make this an
-			// error when the page shows it.
-			t.Skipf("DEFECT: the offer shows %q, want also the %s that are stored", row, text.Size(kept))
+			t.Errorf("the offer shows %q, want also the %s that are stored", row, text.Size(kept))
 		}
 	})
 	ua.tap(action("received", "filme.mp4", text.ActionDownload))
