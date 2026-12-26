@@ -87,7 +87,12 @@ func newTaskClock(p *feedPage) *taskClock {
 				c.add([]byte(value))
 			}
 		case *tracing.EventTracingComplete:
-			c.ended <- struct{}{}
+			// The clock of an earlier width hears this too, and nobody reads its
+			// channel any more: it must not hold up the events of the page.
+			select {
+			case c.ended <- struct{}{}:
+			default:
+			}
 		}
 	})
 	if err != nil {
