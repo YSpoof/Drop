@@ -71,10 +71,10 @@ export const tests = {
     const worker = new ScriptWorker();
     const page = createPage(worker);
     equal(page.downloads.mode, undefined);
-    const sink = await page.downloads.open({name: "a.txt", size: 5, mime: "text/plain"});
+    const sink = await page.downloads.open({name: "a.txt", size: 5});
     equal([page.downloads.mode, page.modes], ["stream", ["stream"]]);
     const [{lock, ...message}] = worker.messages;
-    equal(message, {type: "download", name: "a.txt", size: 5, mime: "text/plain"});
+    equal(message, {type: "download", name: "a.txt", size: 5});
     const held = async () => (await navigator.locks.query()).held.map(({name, mode}) => [name, mode]);
     equal(new Map(await held()), new Map([[lock, "exclusive"], ["dropDownloads", "shared"]]));
     sink.abort();
@@ -331,7 +331,7 @@ export const tests = {
 
   async memory() {
     const page = createPage(null);
-    const opening = page.downloads.open({name: "ação.txt", size: mib, mime: "text/plain"});
+    const opening = page.downloads.open({name: "ação.html", size: mib});
     await page.pass(10_000);
     const sink = await opening;
     const chunk = content(0, mib / 2);
@@ -343,7 +343,8 @@ export const tests = {
     await sink.end();
     equal(page.links.length, 1);
     const [link] = page.links;
-    equal(link.download, "ação.txt");
+    equal(link.download, "ação.html");
+    equal((await (await fetch(link.href)).blob()).type, "application/octet-stream");
     equal(await handedOver(link), content(0, mib));
     await page.pass(59_999);
     await handedOver(link);

@@ -74,7 +74,6 @@ export class DownloadError extends Error {
  * @typedef {object} DownloadFile
  * @property {string} name
  * @property {number} size the exact number of bytes that will be written
- * @property {string} [mime]
  */
 
 // Reading it throws where the storage of the site is blocked.
@@ -153,7 +152,7 @@ export function createDownloads({
   serviceWorker?.addEventListener("controllerchange", replaced);
 
   /** The sink of a stream, and a promise of the moment in which it can be used. */
-  function createStream({name, size, mime}) {
+  function createStream({name, size}) {
     const {port1: port, port2} = new MessageChannel();
     const opened = Promise.withResolvers();
     const done = Promise.withResolvers();
@@ -209,7 +208,7 @@ export function createDownloads({
       // only now is it certain which worker stays.
       worker = serviceWorker.controller;
       if (!worker) fail("worker");
-      worker?.postMessage({type: "download", name, size, mime, lock}, [port2]);
+      worker?.postMessage({type: "download", name, size, lock}, [port2]);
     }
 
     // The worker answers each keepalive, so a download that the browser pauses,
@@ -310,7 +309,7 @@ export function createDownloads({
     return null;
   }
 
-  function createMemory({name, size, mime}) {
+  function createMemory({name, size}) {
     let parts = [];
     let held = 0;
     let error = null;
@@ -341,7 +340,7 @@ export function createDownloads({
         ended = true;
         sinks.delete(sink);
         const link = document.createElement("a");
-        link.href = URL.createObjectURL(new Blob(parts, {type: mime || "application/octet-stream"}));
+        link.href = URL.createObjectURL(new Blob(parts, {type: "application/octet-stream"}));
         link.download = name;
         link.click();
         parts = [];

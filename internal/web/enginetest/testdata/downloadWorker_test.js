@@ -36,7 +36,7 @@ async function readAll(reader) {
 }
 
 // The worker's side of one download, which the test speaks to without a page.
-async function announce(size) {
+async function announce(size, more) {
   const answers = createDownloads();
   const {port1: port, port2} = new MessageChannel();
   const messages = [];
@@ -49,7 +49,7 @@ async function announce(size) {
     return over.promise;
   });
   await held.promise;
-  answers.announce({name: "a", size, lock}, port2);
+  answers.announce({name: "a", size, lock, ...more}, port2);
   await until(() => messages.length === 1);
   return {answers, port, messages, leave: over.resolve};
 }
@@ -279,25 +279,32 @@ export const tests = {
 
   async headers() {
     const site = join();
-    const headersOf = async (more) => {
-      const sink = await site.open(8, more);
+    const headersOf = async (name) => {
+      const sink = await site.open(8, {name});
       await sink.write(content(0, 4));
       const {headers} = site.answers.answer(site.page.opened.at(-1));
       sink.abort();
       return Object.fromEntries(headers);
     };
-    equal(await headersOf({name: `ação "1" 🎉 it's (a).pdf`, mime: "application/pdf"}), {
+    equal(await headersOf(`ação "1" 🎉 it's (a).pdf`), {
       "cache-control": "no-store",
       "content-disposition": `attachment; filename="a_o _1_ _ it's (a).pdf"; ` +
         "filename*=UTF-8''a%C3%A7%C3%A3o%20%221%22%20%F0%9F%8E%89%20it%27s%20%28a%29.pdf",
       "content-length": "8",
-      "content-type": "application/pdf",
+      "content-security-policy": "default-src 'none'",
+      "content-type": "application/octet-stream",
       "x-content-type-options": "nosniff",
     });
-    for (const mime of [undefined, "", "a/b\r\nX-Other: 1", "ação"]) {
-      equal((await headersOf({mime}))["content-type"], "application/octet-stream");
-    }
     // Half of an emoji and a line break are no reason to fail.
-    equal((await headersOf({name: "\ud83c\n"}))["content-disposition"], `attachment; filename="_"; filename*=UTF-8''%EF%BF%BD%0A`);
+    equal((await headersOf("\ud83c\n"))["content-disposition"], `attachment; filename="_"; filename*=UTF-8''%EF%BF%BD%0A`);
+  },
+
+  // The answer is in a frame of the site, and the other device would choose its type.
+  async typeOfThePeer() {
+    for (const mime of ["text/html", "multipart/x-mixed-replace; boundary=a"]) {
+      const {answers, messages, leave} = await announce(8, {mime});
+      equal(answers.answer(messages[0].address).headers.get("Content-Type"), "application/octet-stream");
+      leave();
+    }
   },
 };

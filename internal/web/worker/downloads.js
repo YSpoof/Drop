@@ -26,9 +26,11 @@ function disposition(name) {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
-function headersOf({name, size, mime}) {
+function headersOf({name, size}) {
   return {
-    "Content-Type": /^[\x20-\x7E]+$/.test(mime ?? "") ? mime : "application/octet-stream",
+    // Never a type that the other device chose: the answer is in a frame of the site.
+    "Content-Type": "application/octet-stream",
+    "Content-Security-Policy": "default-src 'none'",
     "Content-Disposition": disposition(name),
     // Only for the progress that the browser shows: no browser checks it.
     "Content-Length": String(size),
@@ -41,7 +43,6 @@ function headersOf({name, size, mime}) {
  * @typedef {object} Announcement
  * @property {string} name the name of the file
  * @property {number} size its exact size in bytes
- * @property {string} [mime]
  * @property {string} lock the name of a Web Lock that the page holds until the
  *   stream has ended. Whoever gets it knows that the page is gone.
  */
