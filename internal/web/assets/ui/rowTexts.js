@@ -76,7 +76,10 @@ export function createRowTexts(texts) {
   function wordOf(row, status, paused) {
     const {side, totals} = row;
     const held = status === "running" || (row.children && side === "received" && status === "waiting");
-    if (paused && held) return words[side][pausedStates[side]];
+    // The last step of a download needs no sender.
+    const isLastStep = side === "received" && status === "running" &&
+      totals.arrived - (totals.finished ?? 0) === totals.running;
+    if (paused && held && !isLastStep) return words[side][pausedStates[side]];
     if (row.children && status === "failed") return plural(totals.failed, texts.filesFailed);
     if (row.children) return words[side][folderStates[side][status]];
     if (status === "failed") return failureOf(row);

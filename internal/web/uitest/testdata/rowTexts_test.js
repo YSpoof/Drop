@@ -1,6 +1,8 @@
 import {createRowTexts} from "../ui/rowTexts.js";
 import {equal} from "../harness/assert.js";
-import {browserInfo, offer, progress, range, received, reset, resetEnd, session, start, withdrawn} from "./trayFeed.js";
+import {
+  browserInfo, offer, own, ownState, progress, range, received, reset, resetEnd, session, start, withdrawn,
+} from "./trayFeed.js";
 
 const texts = await (await fetch("/texts.json")).json();
 const rowTexts = createRowTexts(texts);
@@ -15,8 +17,8 @@ const againNote = "O novo download não terminou. Se ele deixou um arquivo na pa
 const startBrowser = (...first) => start(reset, browserInfo, resetEnd, session, ...first);
 
 // What a received row says.
-function says(test, key = "r1") {
-  const {detail, word, note, progress: bar} = rowTexts.row(test.model.row("received", key), still, false);
+function says(test, key = "r1", isPaused = false) {
+  const {detail, word, note, progress: bar} = rowTexts.row(test.model.row("received", key), still, isPaused);
   return [detail + word, note, bar];
 }
 
@@ -51,6 +53,26 @@ export const tests = {
       ...range(98).flatMap((index) => [received(`r${index}`, "receiving"), progress(`r${index}`, 1, 1)]));
     equal(says(test, "f/"), ["98 de 240 · baixando", "", 98 / 240]);
     equal(rowTexts.tray(test.model.row("received", "").totals, still, false).short, "0 de 240 prontos");
+  },
+  linkLost() {
+    const test = start(offer("r1", "f/a"), offer("r2", "f/b"), received("r1", "receiving"), received("r2", "pulled"), progress("r1", 40));
+    equal(says(test, "r1", true)[0], "40 B de 100 B · esperando quem envia voltar");
+    equal(says(test, "f/", true)[0], "0 de 2 · esperando quem envia voltar");
+    // Its last step needs no sender.
+    test.apply(progress("r1", 100));
+    equal(says(test, "r1", true)[0], "100 B de 100 B · baixando");
+  },
+  linkLostInTheLastStepOfAZip() {
+    const test = startBrowser(...range(3).flatMap((index) => [offer(`r${index}`, `f/${index}`), received(`r${index}`, "receiving")]),
+      progress("r0", 100), progress("r1", 100));
+    equal(says(test, "f/", true)[0], "2 de 3 · esperando quem envia voltar");
+    test.apply(progress("r2", 100));
+    equal(says(test, "f/", true)[0], "3 de 3 · baixando");
+  },
+  // Only its receiver can say that it has it.
+  linkLostBeforeTheConfirmation() {
+    const test = start(own("o1", "a"), ownState("o1", "sent"), progress("o1", 100, 100, true));
+    equal(rowTexts.row(test.model.row("own", "o1"), still, true).word, " · esperando o outro dispositivo");
   },
   textHasNoNote() {
     const test = start({type: "offerReceived", id: "t", kind: "text", text: "olá"}, received("t", "done"));
