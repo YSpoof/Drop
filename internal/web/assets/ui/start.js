@@ -73,6 +73,12 @@ export async function start({feed, store, host, clock}) {
   let hostCode = "";
   // Whether the server has another build than the page.
   let isOutdated = false;
+  // The files that the user stopped, until the feed says that their download ended.
+  const stopped = new Set();
+  // What the events of one task say about downloads that ended.
+  let endings;
+  // The message about them.
+  let interruption;
 
   const shell = createShell({
     host: () => connect({type: "host"}),
@@ -81,6 +87,7 @@ export async function start({feed, store, host, clock}) {
     leave() {
       view.model.flush();
       wayHome.start();
+      toasts.dismiss(interruption);
     },
     typed: () => session.clearProblem(),
     sendText: (text) => textSender.send(text),
@@ -136,6 +143,7 @@ export async function start({feed, store, host, clock}) {
 
   function send(command) {
     developer.log("command", command);
+    if (["stop", "dismiss"].includes(command.type)) command.ids.forEach((id) => stopped.add(id));
     feed.send(command);
   }
 
@@ -261,6 +269,24 @@ export async function start({feed, store, host, clock}) {
     return running + waiting;
   }
 
+  // One file that the user stopped ends the others of its zip, in any order. So who
+  // ended them is known only after all events of the task.
+  function noteEnding({id, reason}) {
+    if (!endings) {
+      endings = {isInterrupted: false, isByUser: false};
+      queueMicrotask(tellInterruption);
+    }
+    if (reason === "interrupted") endings.isInterrupted = true;
+    if (stopped.delete(id)) endings.isByUser = true;
+  }
+
+  function tellInterruption() {
+    const {isInterrupted, isByUser} = endings;
+    endings = undefined;
+    if (!isInterrupted || isByUser || session.session.screen === "home") return;
+    interruption = toasts.add({...texts.notices.downloadInterrupted, group: "interrupted"});
+  }
+
   // Says once that downloads were interrupted, and how many files failed. The end
   // of a session gives its own reason, and an offer that is withdrawn after its
   // download had ended is nothing new.
@@ -271,9 +297,7 @@ export async function start({feed, store, host, clock}) {
     if (replaying) return;
     const count = failedFiles() - failedBefore;
     const hasEnded = activeDownloads() < activeBefore;
-    if (event.reason === "interrupted" && hasEnded) {
-      toasts.add({...texts.notices.downloadInterrupted, group: "interrupted"});
-    }
+    if (hasEnded) noteEnding(event);
     if (count <= 0 || event.reason === "sessionEnded" || (event.type === "offerRemoved" && !hasEnded)) return;
     toasts.add({kind: "error", group: "failed", count, text: (sum) => plural(sum, texts.filesFailed)});
   }

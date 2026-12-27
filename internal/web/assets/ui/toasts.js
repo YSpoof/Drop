@@ -129,10 +129,15 @@ export function createToasts({timers, onChange}) {
       entry.message.action();
     },
 
-    /** @param {number} id */
+    /** @param {number} id also of a message that is not visible yet */
     dismiss(id) {
       const entry = find(id);
       if (entry) remove(entry);
+      for (const [group, waiting] of gathering) {
+        if (waiting.id !== id) continue;
+        clearTimeout(waiting.timer);
+        gathering.delete(group);
+      }
     },
 
     /**

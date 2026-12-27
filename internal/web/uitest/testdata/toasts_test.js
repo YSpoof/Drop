@@ -113,6 +113,16 @@ export const tests = {
     equal(page.clock.pending, 1);
   },
 
+  dismissBeforeItIsVisible() {
+    const page = setup();
+    const id = page.toasts.add({text: "a", group: "g"});
+    page.toasts.dismiss(id);
+    equal([page.clock.pending, page.changes.length], [0, 0]);
+    page.toasts.add({text: "b", group: "g"});
+    page.clock.pass(1000);
+    equal(page.texts(), ["b"]);
+  },
+
   dismiss() {
     const page = setup();
     const plain = page.toasts.add({text: "a"});

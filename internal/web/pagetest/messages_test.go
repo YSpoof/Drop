@@ -243,6 +243,54 @@ func TestInterruptedMessage(t *testing.T) {
 		p.wantToasts()
 	})
 
+	page.atEachSize(t, "Second download cancelled by its user", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest(offer("r1", "a", 10), again("r1"), received("r1", "receiving"), offer("r2", "b", 10), received("r2", "receiving"))
+		p.click(row("received", 1) + " [data-action=cancel]")
+		p.wantCommand("stop", "r1")
+		p.push(because(again("r1"), "interrupted"))
+		p.pass(1000)
+		p.wantToasts()
+		// The next one is not the user's.
+		p.push(received("r1", "receiving"))
+		p.push(because(again("r1"), "interrupted"))
+		p.pass(1000)
+		p.wantToasts(interruptedMessage)
+	})
+
+	// The user ended the zip with it, and the rows say what became of the others.
+	page.atEachSize(t, "One file of a zip cancelled by its user", "/", func(p *feedPage, wide bool) {
+		few, ids := files("fotos", 3)
+		p.connectedGuest(append(few, inState("pulled", ids)...)...)
+		p.click(row("received", 1) + " [data-action=open]")
+		p.click(row("received", 2) + " [data-action=cancel]")
+		p.wantCommand("stop", ids[1])
+		p.push(because(received(ids[0], "available"), "interrupted"), received(ids[1], "available"),
+			because(received(ids[2], "available"), "interrupted"))
+		p.pass(1000)
+		p.wantToasts()
+		p.wantText(row("received", 1)+" [data-part=note]", text.OfferedNote("interrupted"))
+	})
+
+	page.atEachSize(t, "Session left by its user", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest(offer("r1", "a", 10), again("r1"), received("r1", "receiving"))
+		p.click(leaveButton)
+		p.click("#leaveNow")
+		p.push(because(again("r1"), "interrupted"), ended("ended", nil))
+		p.pass(1000)
+		p.wantScreen("home")
+		p.wantToasts()
+	})
+
+	// The message waits a second for others of its kind.
+	page.atEachSize(t, "Session left right after an interruption", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest(offer("r1", "a", 10), received("r1", "receiving"))
+		p.push(because(received("r1", "available"), "interrupted"))
+		p.click(leaveButton)
+		p.wantScreen("home")
+		p.pass(1000)
+		p.wantToasts()
+	})
+
 	page.atEachSize(t, "Other ends", "/", func(p *feedPage, wide bool) {
 		p.connectedGuest(offer("r1", "a", 10), received("r1", "receiving"), offer("r2", "b", 10), received("r2", "receiving"))
 		p.push(received("r1", "available"), because(received("r2", "available"), "refused"))
