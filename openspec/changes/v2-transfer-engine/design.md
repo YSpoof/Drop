@@ -110,7 +110,7 @@ Alternatives considered: the sender numbers the streams and announces them with 
 
 ### D5. Item states
 
-Own items: `offered` → `queued` → `sending` → `sent` → `delivered`. `stop` and a lost link lead back to `offered`. `fail` leads to `failed` and `decline` to `declined`; both keep the item. A `pull` takes a `failed` item to `queued`. When a restarted or new peer connects, every item becomes `offered`. A file whose name is longer than 1,024 bytes never becomes an item: it is reported with `AddedProblem` and reason `name`.
+Own items: `offered` → `queued` → `sending` → `sent` → `delivered`. `stop` and a lost link lead back to `offered`, or to `delivered` when the peer had acknowledged the item before and only pulled it again. `fail` leads to `failed` and `decline` to `declined`; both keep the item. A `pull` takes a `failed` item to `queued`. When a restarted or new peer connects, every item becomes `offered`. A file whose name is longer than 1,024 bytes never becomes an item: it is reported with `AddedProblem` and reason `name`.
 
 Received items: `available` → `pulled` → `receiving` → `done`. `stop` leads back to `available`, `fail` to `failed`; neither is pulled again automatically. A lost link leads from `pulled` and `receiving` to `interrupted`; a browser, which streams content into a download and holds none of it, leads them back to `available` instead and waits for its user (`v2-web-engine`). `dismiss` leads to `dismissed`, which hides the item. A text is `done` directly after its offer. A `done` item can be dismissed too: nothing is sent, the file stays, and the item still counts as finished, so a later offer of it gets `ack`. A sender serves another `pull` of a delivered item on the same link, which only a browser sends. So `withdraw` is sent for a delivered item too when its user removes it, and a receiver that has finished the item keeps it. An interrupted item that its sender has not offered again when `offersEnd` arrives is removed. Its partial file stays for 7 days.
 
@@ -120,7 +120,7 @@ Received items: `available` → `pulled` → `receiving` → `done`. `stop` lead
 
 | Item | Link lost, session goes on | Session ended |
 |---|---|---|
-| own `queued`, `sending`, `sent` | `offered` | `offered` |
+| own `queued`, `sending`, `sent` | `offered`; `delivered` when acknowledged before | the same |
 | own `delivered`, `declined`, `failed` | unchanged | unchanged |
 | received `available` | unchanged | unchanged |
 | received `pulled`, `receiving` | `interrupted` | `failed` with `sessionEnded` |

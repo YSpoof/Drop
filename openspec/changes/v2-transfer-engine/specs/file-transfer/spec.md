@@ -245,7 +245,7 @@ A receiver SHALL never store more than `size` bytes for an item. When a frame wo
 - **THEN** the receiver sends `fail` with reason `size` and does not store the item
 
 ### Requirement: Stop by the receiver
-A receiver SHALL end a running or queued transfer with `stop {id}` and close its stream at once. The sender SHALL then send no further frame of that item and keep the offer. The receiver MAY pull the item again later, on a new stream.
+A receiver SHALL end a running or queued transfer with `stop {id}` and close its stream at once. The sender SHALL then send no further frame of that item and keep the offer; "Delivered item pulled again" states what it shows for an item that was acknowledged before. The receiver MAY pull the item again later, on a new stream.
 
 #### Scenario: Stop during the transfer
 - **WHEN** a user stops a running download and other pulled items are waiting
@@ -254,6 +254,21 @@ A receiver SHALL end a running or queued transfer with `stop {id}` and close its
 #### Scenario: Continue later
 - **WHEN** a user stops a download of a native client after 30 MiB were stored and pulls it again
 - **THEN** the pull carries the bytes held durably as `offset` and a new `stream`
+
+### Requirement: Delivered item pulled again
+A sender SHALL serve another `pull` of an item that the receiver acknowledged on the present link. When that transfer ends without an `ack`, by `stop`, the loss of the link or the end of the session, the item SHALL be delivered again and not offered, and it SHALL NOT be offered to the returned peer. The sender SHALL count the item in its totals once, however often the same peer pulls it.
+
+#### Scenario: Second pull stopped
+- **WHEN** a receiver acknowledged a file, pulls it again and sends `stop` in the middle
+- **THEN** the sender shows the file as delivered, and a command-line client in quick mode counts it as done
+
+#### Scenario: Link lost during the second pull
+- **WHEN** the link is lost during such a transfer and the same peer returns
+- **THEN** the sender shows the file as delivered and does not offer it
+
+#### Scenario: Second pull complete
+- **WHEN** the receiver acknowledges the file a second time
+- **THEN** the totals of the sender hold the file once
 
 ### Requirement: Declining an offer
 When the user dismisses a file that is not finished, the receiver SHALL send `decline {id}`, close its stream if one is open, and discard what it holds of the item. The sender SHALL stop sending the item, report it as declined, and keep it for a later peer. The receiver SHALL NOT pull a declined item.
@@ -416,7 +431,7 @@ A browser receiver SHALL NOT pull an interrupted item again by itself, because i
 - **THEN** no `pull` is sent until the user asks for the file, and it then carries `offset` 0
 
 ### Requirement: Own items at the end of a session
-When a link or a session ends for any reason, own items that were queued, being sent, or sent without an `ack` SHALL return to offered. Delivered, declined and failed items SHALL keep their state. All of them SHALL stay in the list, and a later session SHALL offer them under the rules for a returned, restarted or new peer, unless the client cleared its state.
+When a link or a session ends for any reason, own items that were queued, being sent, or sent without an `ack` SHALL return to offered, or to delivered when this peer acknowledged them before. Delivered, declined and failed items SHALL keep their state. All of them SHALL stay in the list, and a later session SHALL offer them under the rules for a returned, restarted or new peer, unless the client cleared its state.
 
 #### Scenario: Peer ends the session
 - **WHEN** the peer sends `bye` while one own file is being sent, two are queued and one is delivered
