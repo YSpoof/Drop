@@ -383,21 +383,16 @@ export const pullTests = {
     pulls.pull(files.slice(0, 2));
     pulls.pull(files.slice(2));
     receive(files.slice(0, 1));
-    equal(pulls.finishing("f0"), undefined);
     hold("end");
     receive(files.slice(1));
-    const finishing = pulls.finishing("f0");
     pulls.linkLost();
     pulls.fail("f1", "withdrawn");
     pulls.fail("f2", "withdrawn");
     await settle();
     equal([ended, opened.map(({state}) => state)], [[], ["open"]]);
     release("end");
-    await finishing;
-    equal(ended, [[done("f0"), done("f1")]]);
-    equal(pulls.finishing("f0"), undefined);
     await settle();
-    equal(ended[1], [done("f2")]);
+    equal(ended, [[done("f0"), done("f1")], [done("f2")]]);
     equal(pulls.pull(files), ids(3));
   },
 
@@ -521,9 +516,8 @@ export const pullTests = {
     hold("end");
     receive(files);
     await settle();
-    const finishing = pulls.finishing("f1");
     opened[0].fail("canceled");
-    await finishing;
+    await settle();
     equal(ended, [ids(2).map(interrupted)]);
   },
 };

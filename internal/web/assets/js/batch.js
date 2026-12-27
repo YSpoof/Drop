@@ -315,19 +315,6 @@ export function createPulls({open, now, onEnd}) {
     limit(bytes) {
       for (const download of downloadsOf([...running.keys()])) download.limit(bytes);
     },
-
-    /**
-     * Whether nothing but the browser or a request ends the download of a file any
-     * more, because all its content has arrived.
-     *
-     * @param {string} id
-     * @returns {Promise<void> | undefined} fulfilled after `onEnd`, or undefined
-     *   while content is missing
-     */
-    finishing(id) {
-      const download = running.get(id)?.download;
-      return download?.hasAll() ? download.over : undefined;
-    },
   };
 }
 
