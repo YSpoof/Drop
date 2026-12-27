@@ -317,6 +317,17 @@ Without a service worker one download SHALL have at most 536,870,912 bytes (512 
 - **WHEN** three files of 200 MiB are pulled with one command there, and then each by its own command
 - **THEN** the first command is refused with reason `zipLimit`, and each of the three files is then received
 
+### Requirement: Room in memory
+Without a service worker, a file that was handed to the browser SHALL count as held until its address is dropped, 60 seconds later. A download SHALL begin only when its size and the bytes held are at most 536,870,912 together, and SHALL wait otherwise; while it waits its files are `receiving` without bytes and the sender is given no credit. A stop, a lost link or the end of the page SHALL end the wait.
+
+#### Scenario: Three files one after the other
+- **WHEN** a window without a service worker downloads three files of 200 MiB one after the other
+- **THEN** the third begins only after the first is no longer held, and all three are saved whole
+
+#### Scenario: Stopped while waiting
+- **WHEN** the user stops a download that waits for room
+- **THEN** it ends at once, and the next pull proceeds
+
 ### Requirement: Service worker that does not answer
 When a pulled file arrives, the service worker does not answer, and the download is above the limit of a page without one, the engine SHALL send `stop` for its files, SHALL report them as they were before the pull, without a reason, and SHALL send `commandFailed` as for a refused `pull`. It SHALL then send the new `browserInfo`, and SHALL do the same with every waiting pull above the limit. Files of automatic download SHALL cause no `commandFailed`.
 
