@@ -30,6 +30,9 @@ const maxCountStep = minute;
 const maxRetryAfter = 15 * minute;
 
 const entryInterval = minute;
+// How long the entry may lack a change of the number of own items. Thousands can
+// change one after the other, and each write is one of the whole entry.
+const ownItemsPause = 500;
 
 /**
  * @typedef {object} SessionConfig
@@ -113,11 +116,16 @@ export function createSession(config) {
     /** The user ends the session. sessionEnded follows within 2 seconds. */
     end: () => running?.end(),
 
-    /** Sets the number of own files that are not delivered, at any time. @param {number} count */
+    /**
+     * Sets the number of own files that are not delivered, at any time. Changes
+     * within a short time are one write of the entry.
+     *
+     * @param {number} count
+     */
     setOwnItems(count) {
       if (count === ownItems) return;
       ownItems = count;
-      running?.save();
+      running?.saveSoon();
     },
 
     /**
@@ -166,6 +174,7 @@ function run(config, kept, {write, holds}, onOver) {
     return created;
   };
   const entryTimer = timer();
+  const ownItemsTimer = timer(); // runs while a change of their number is not stored
   const redial = timer(); // runs between two connections to the server
   const askTimer = timer(); // runs while host or join has to wait
   const openLimit = timer(); // from the first pairing of a guest to its first open link
@@ -206,6 +215,11 @@ function run(config, kept, {write, holds}, onOver) {
     const time = wasAnswered || !kept.time ? now() : kept.time;
     stored = write({role: kept.role, code, token, peerDeviceId: lastPeer, hostDeviceId: hostId, time});
     entryTimer.start(entryInterval, save);
+    ownItemsTimer.stop();
+  }
+
+  function saveSoon() {
+    if (!end && !ownItemsTimer.isRunning()) ownItemsTimer.start(ownItemsPause, save);
   }
 
   function report(state, peer, details) {
@@ -224,6 +238,7 @@ function run(config, kept, {write, holds}, onOver) {
   // The end of the session.
 
   function finish(outcome, details) {
+    ownItemsTimer.fire(); // The entry can outlive the session.
     end = {type: "sessionEnded", outcome, ...details};
     for (const {stop} of running) stop();
     if (outcome !== "serverUnreachable" && !isEntryGone()) write(null);
@@ -693,6 +708,7 @@ function run(config, kept, {write, holds}, onOver) {
 
   return {
     save,
+    saveSoon,
 
     end() {
       if (end) return;

@@ -33,6 +33,51 @@ const keptSession = {
     });
   },
 
+  async manyChangesOfTheOwnItemsAreOneWrite() {
+    const tab = new Tab();
+    await tab.linkedGuest();
+    const {writes} = tab.storage;
+    for (let count = 1; count <= 100; count++) tab.session.setOwnItems(count);
+    equal(tab.storage.writes - writes, 0);
+    await tab.pass(499);
+    // A later change does not put the write off.
+    tab.session.setOwnItems(99);
+    equal(tab.storage.writes - writes, 0);
+    await tab.pass(1);
+    equal([tab.storage.writes - writes, tab.storage.kept.ownItems], [1, 99]);
+    await tab.pass(10 * second);
+    equal(tab.storage.writes - writes, 1);
+    tab.session.setOwnItems(98);
+    await tab.pass(500);
+    equal([tab.storage.writes - writes, tab.storage.kept.ownItems], [2, 98]);
+  },
+
+  async pageLeftRightAfterAChange() {
+    for (const event of ["hidden", "closed"]) {
+      const tab = new Tab();
+      await tab.linkedGuest();
+      const {writes} = tab.storage;
+      tab.session.setOwnItems(5);
+      tab.session.setOwnItems(3);
+      tab.session[event]();
+      equal([tab.storage.writes - writes, tab.storage.kept.ownItems], [1, 3]);
+      await tab.pass(second);
+      equal(tab.storage.writes - writes, 1);
+      equal((await reloaded(tab)).session.saved().ownItems, 3);
+    }
+  },
+
+  async serverNotReachedRightAfterAChange() {
+    const tab = new Tab();
+    await tab.joined();
+    const next = await reloaded(tab);
+    await next.pass(10 * second - 1);
+    next.session.setOwnItems(3);
+    await next.pass(1);
+    next.expect(ended("serverUnreachable"));
+    equal(next.session.saved().ownItems, 3);
+  },
+
   async entryIsRenewed() {
     const tab = new Tab();
     tab.session.host();
