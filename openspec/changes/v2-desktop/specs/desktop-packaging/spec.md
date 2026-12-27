@@ -50,7 +50,7 @@ The app SHALL write a log to `desktop.log` in its data directory and keep the lo
 - **THEN** the log names both browsers and the reason
 
 ### Requirement: Entry in the applications menu
-On Linux the settings SHALL offer `Adicionar ao menu`. Only when the user activates it, the app SHALL write an entry and an icon for the current user. The entry SHALL start the executable from where it is and accept files. When the entry exists, the settings SHALL say so and offer to remove it with a control of its own, which deletes both files; activating `Adicionar ao menu` again SHALL NOT remove it. The entry SHALL carry the name that the browser gives the app's window, so that the desktop shows the window under the name and icon of Drop. On Windows the settings SHALL NOT offer it.
+On Linux the settings SHALL offer `Adicionar ao menu`. Only when the user activates it, the app SHALL write an entry and an icon for the current user. The entry SHALL start the executable from where it is and accept files. When the entry exists, the settings SHALL say so and offer to remove it with a control of its own, which deletes both files. On Windows the settings SHALL NOT offer it.
 
 #### Scenario: Never asked
 - **WHEN** the user starts and uses the app without touching this setting
@@ -63,6 +63,17 @@ On Linux the settings SHALL offer `Adicionar ao menu`. Only when the user activa
 #### Scenario: Path with spaces
 - **WHEN** the executable is in `/home/ana/Meus programas/`
 - **THEN** the entry starts it
+
+### Requirement: Menu entry and the window
+The entry SHALL carry the name that the browser gives the app's window, so that the desktop shows the window under the name and icon of Drop. An entry of Drop with another name SHALL be written again at the start. Activating `Adicionar ao menu` again SHALL NOT remove the entry.
+
+#### Scenario: Window on Wayland
+- **WHEN** the entry exists and the app's window is open in Chrome on Wayland
+- **THEN** the panel shows the window with the name and the icon of Drop
+
+#### Scenario: Second click
+- **WHEN** the user activates `Adicionar ao menu` and then clicks the same place again
+- **THEN** the entry is still there
 
 ### Requirement: Moved executable
 When the entry in the menu exists and names another path than that of the running executable, the app SHALL correct it at start. When the user deleted the entry, the app SHALL NOT write it again.
