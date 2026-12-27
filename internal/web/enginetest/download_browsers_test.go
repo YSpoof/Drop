@@ -99,6 +99,8 @@ type chromeDownloads struct {
 	profile *Profile
 	mu      sync.Mutex
 	all     []*saved
+	// allowed is a part of the problems that the test itself causes.
+	allowed string
 }
 
 func startChromeDownloads(t *testing.T) *chromeDownloads {
@@ -107,6 +109,9 @@ func startChromeDownloads(t *testing.T) *chromeDownloads {
 	c := &chromeDownloads{profile: profile, browser: profile.Start(t)}
 	t.Cleanup(func() {
 		for _, problem := range c.browser.Problems() {
+			if c.allowed != "" && strings.Contains(problem, c.allowed) {
+				continue
+			}
 			// Canceled downloads are what these tests are about, and the list of
 			// downloads has no icons here.
 			if !strings.HasPrefix(problem, "download canceled: ") && !strings.HasPrefix(problem, "request failed: chrome://fileicon/") {

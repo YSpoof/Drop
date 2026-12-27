@@ -403,6 +403,51 @@ func TestDownloadWhoseWorkerDies(t *testing.T) {
 	})
 }
 
+// The browser starts the worker again for the request of the frame, and the new one
+// answers 404, because it knows of no announcement. The page must not take that for
+// an answer of the server, which would end the streams of this page.
+func TestDownloadWhoseWorkerRestarts(t *testing.T) {
+	inBrowsers(t, func(t *testing.T, d downloader) {
+		tab := newDownloadSite(t).load(t, d)
+		firefox, isFirefox := d.(*firefoxDownloads)
+		if isFirefox {
+			// Marionette turns it on. Users have it off: then Firefox shows a page of its
+			// own for an error without content, which the page cannot read.
+			var isOn bool
+			firefox.system(t, &isOn, `const name = "browser.http.blank_page_with_error_response.enabled";
+Services.prefs.setBoolPref(name, false);
+return Services.prefs.getBoolPref(name);`)
+			if isOn {
+				t.Fatal("Firefox does not show its error page")
+			}
+		} else {
+			d.(*chromeDownloads).allowed = "/__download__/"
+		}
+		tab.eval(t, fmt.Sprintf(`sendFile({id: "lost", name: "lost.bin", size: %d, bytes: 0, hold: true})`, 64*mib))
+		d.stopWorkers(t)
+		tab.eval(t, `void sendMore("lost").catch(() => {})`)
+		if isFirefox {
+			waitUntil(t, "the error page", defaultTimeout, func() bool {
+				return tab.eval(t, `document.querySelector("iframe")?.contentDocument === null`) == "true"
+			})
+		}
+		end := func() string { return tab.eval(t, "closedAs.lost ?? null") }
+		took := waitUntil(t, "the end of the download", 31*time.Second, func() bool { return end() != "null" })
+		if got := end(); got != `"worker"` {
+			t.Errorf("the page got the end %s, want worker", got)
+		}
+		t.Logf("the page knew %v after the end of the worker", took)
+		checkMode(t, tab, "stream")
+		checkNothingWhole(t, d, "lost.bin")
+
+		send(t, tab, file{ID: "next", Name: "next.bin", Size: 2 * mib})
+		waitForSink(t, tab, "next", "done", defaultTimeout)
+		waitForState(t, d, "next.bin", "completed", defaultTimeout)
+		checkContent(t, d, "next.bin", 2*mib)
+		checkMode(t, tab, "stream")
+	})
+}
+
 // Only the lock can tell the worker that the page is gone. Without it Firefox shows
 // the cut file as finished. In Chrome the worker shares the process of the page.
 func TestDownloadOfATabThatCrashes(t *testing.T) {
