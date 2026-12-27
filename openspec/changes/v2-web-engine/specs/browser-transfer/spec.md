@@ -95,11 +95,11 @@ The engine SHALL stream the content of a received file into a download of the br
 - **THEN** both get it as an ordinary download, without a further tap
 
 ### Requirement: Content the browser has not taken
-The engine SHALL count content for `credit` only when the browser's download has taken it, or when it was dropped. The page and the service worker together SHALL hold at most 8 MiB of received content that the browser has not taken, over all downloads. When a download ends early, all of its content that was not taken SHALL count as dropped.
+The engine SHALL send `credit` for content only as fast as the browser's download takes it, or when it was dropped. The page and the service worker together SHALL hold at most 12 MiB of received content that the browser has not taken, over all downloads. When a download ends early, all of its content SHALL count as dropped.
 
 #### Scenario: Slow disk
 - **WHEN** the browser reads nothing from a download for 10 seconds because the disk is busy
-- **THEN** the sender pauses, at most 8 MiB wait in the page and the worker, and the transfer then goes on
+- **THEN** the sender pauses, at most 12 MiB wait in the page and the worker, and the transfer then goes on
 
 #### Scenario: Download cancelled with waiting content
 - **WHEN** the user cancels a download in the browser while 5 MiB of it were not taken
@@ -186,7 +186,7 @@ Files that one command pulls while there is no link SHALL be pulled together whe
 - **THEN** one zip with the other two is downloaded
 
 ### Requirement: Service worker that stops
-While a download is open the engine SHALL keep the service worker running, also when no content arrives for several minutes. When the worker stops all the same, the engine SHALL notice it within 40 seconds after content began to wait for it, SHALL end the download as interrupted with reason `incomplete`, and SHALL go on with the next pulled file.
+While a download is open the engine SHALL keep the service worker running, also when no content arrives for several minutes. When the worker stops all the same, the engine SHALL notice it within 40 seconds, SHALL end the download as interrupted, and SHALL go on with the next pulled file.
 
 #### Scenario: Slow sender
 - **WHEN** a sender delivers no content for 5 minutes while the link stays open
@@ -194,14 +194,14 @@ While a download is open the engine SHALL keep the service worker running, also 
 
 #### Scenario: Worker ended by the browser
 - **WHEN** the browser ends the service worker in the middle of a file and shows the cut file as a finished download
-- **THEN** Drop reports the file as an offer with reason `incomplete`, and never as finished
+- **THEN** Drop reports the file as an offer with reason `interrupted`, and never as finished
 
 ### Requirement: Download that stands still
-A download that takes nothing for 30 seconds while content waits for it SHALL end in the same way as one whose service worker stopped, so that the files behind it are not held up for ever.
+The engine SHALL NOT end a download because the browser takes nothing from it for a while, for example because the user paused it or has not answered a dialog of the browser. Files that were pulled after it SHALL wait.
 
 #### Scenario: Paused by the user
-- **WHEN** the user pauses a download in the browser for 1 minute while another file is pulled
-- **THEN** the paused one ends with reason `incomplete`, and the other file is received
+- **WHEN** the user pauses a download in the browser for 10 minutes and continues it, while the link stays open
+- **THEN** it completes, and the file pulled after it is received then
 
 ### Requirement: Page that goes away during a download
 When the page is closed, reloaded, crashes or is ended by the system, its running downloads SHALL fail in the browser within 5 seconds. The browser SHALL NOT be left with a cut file that it shows as finished.

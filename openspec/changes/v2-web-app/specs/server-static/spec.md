@@ -44,7 +44,7 @@ Every script, stylesheet, font, icon and image of the page SHALL be loaded from 
 - **THEN** the server answers 404 with `Cache-Control: no-store`
 
 ### Requirement: Files that must stay current
-The service worker, the worker at the address of v1, the web manifest and `robots.txt` SHALL have fixed addresses and `Cache-Control: no-cache`.
+The service worker with the module it imports, the worker at the address of v1, the web manifest and `robots.txt` SHALL have fixed addresses and `Cache-Control: no-cache`.
 
 #### Scenario: Service worker
 - **WHEN** the server answers a request for a service worker script

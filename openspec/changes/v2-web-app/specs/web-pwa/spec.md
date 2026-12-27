@@ -77,7 +77,7 @@ A new service worker SHALL become active without waiting for open pages to close
 
 #### Scenario: Update during a download
 - **WHEN** a new worker is installed while a page downloads a received file
-- **THEN** the download completes with the old worker, and the new one becomes active within 10 seconds after it ended
+- **THEN** the download completes with the old worker, and the new one becomes active after it, at the latest when a page of Drop is loaded again
 
 #### Scenario: Update without a download
 - **WHEN** a new worker is installed while an open page only sends a file

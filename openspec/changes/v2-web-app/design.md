@@ -177,9 +177,8 @@ The sentences for a download in the browser that ended early belong to the web a
 
 | Reason | Offered file | Finished file (second download) |
 |---|---|---|
-| `interrupted` | `O download foi interrompido. Baixe de novo para ter o arquivo inteiro.` | `O novo download não terminou. O arquivo do download anterior está completo.` |
-| `incomplete` | `O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, mesmo que o navegador mostre que terminou. Apague-o e baixe de novo.` | `O novo download não terminou, e o arquivo dele na pasta de downloads está incompleto. O do download anterior está completo.` |
-| `refused` | `O navegador não começou o download. Permita vários downloads neste site e baixe de novo.` | as for `interrupted` |
+| `interrupted` | `O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, mesmo que o navegador mostre que terminou. Baixe de novo.` | `O novo download não terminou. Se ele deixou um arquivo na pasta de downloads, esse arquivo está incompleto. O do download anterior está completo.` |
+| `refused` | `O navegador não começou o download. Permita vários downloads neste site e baixe de novo.` | the same |
 
 Other texts that change with it: the message `O download foi interrompido.`; the limit of a window without a service worker and the refusal above it (`web-ui`); in the strip `Se um download foi interrompido, baixe de novo quando a conexão voltar.` in place of `Tudo continua de onde parou.`, which stays for the desktop app. `Salvar de novo`, `Salvar todos`, the words for the share sheet, for files that were never saved and for missing storage are removed. `Salvar` stays for the settings.
 
@@ -266,8 +265,8 @@ A file counts for the statistics when it becomes `delivered` or `done` after `re
 |---|---|
 | Files | On `install`: `buildFiles` (style, generated code) and `publicFiles` (the file set without preview image and screenshots) into the store `dropWeb-<version>`. On `fetch`: a `GET` whose path is in these lists is answered from the store, else from the network. Every other request is left alone |
 | Framework modules | Not stored. Their address does not change with our build, so an old worker could give an old runtime to a new page. The browser keeps them for a year anyway |
-| Downloads | `GET /__download__/…`: the stream of change 4a, D4, from the module `downloads.js`; 404 for an address that is not pending |
-| Update | `skipWaiting` at the end of `install`, unless a page holds the lock of a download (`navigator.locks.query`, names below `/__download__/`). Then the new worker waits. A page sends it `activate` when its last download has ended and at its own start, and the worker looks at the locks again before it calls `skipWaiting`: in Firefox a change of the worker cuts a stream and reports it as finished. `activate` deletes every store except its own and `dropShare`, turns navigation preload off, calls `clients.claim` |
+| Downloads | `GET /__download__/…`: the stream of change 4a, D4, from the module `downloads.js`; 404 for an address that is not pending. The messages `download` and `keepalive` of a page belong to it, and `claim`, with which a page that was loaded past the worker asks for it |
+| Update | `skipWaiting` at the end of `install`, at a moment in which no tab has a download open: the worker needs the lock `dropDownloads` for itself, which every open download holds shared, and asks for it every second (change 4a, D4). In Firefox a change of the worker cuts a stream and reports it as finished. A browser ends an installation that waits for some minutes and begins it again at a later load. `activate` deletes every store except its own and `dropShare`, turns navigation preload off, calls `clients.claim` |
 | Share | `POST /web-share-catcher/`: each file into the store `dropShare` with name, type and time in headers, then 303 to `/?shared=1`. More than 500 files or 4 GiB together with unread ones: nothing is stored |
 | Notification | `notificationclick`: close, focus the window whose id is in the data, else open `/` |
 | Window id | A page asks with a message and gets the id of its window, which it puts into the notification |
@@ -320,6 +319,7 @@ Alternatives considered: `Clear-Site-Data` on the page never reaches a browser w
 | `GET /share`, `/share/` | 302 to `/` | `no-store` |
 | `POST /web-share-catcher/` | 303 to `/?shared=failed`; the body is read and dropped, at most 100 MiB and with a read deadline, because Chrome reports a reset connection when the server answers a large post without reading it | `no-store` |
 | `/__download__/…` | 404; only a service worker answers this address | `no-store` |
+| `GET /worker/downloads.js` | the module that the service worker imports, only where the page registers a worker | `no-cache` |
 | `/ws`, `/health` | change 1 | change 1 |
 | other | error page of the route tree, 404 | `no-store` |
 

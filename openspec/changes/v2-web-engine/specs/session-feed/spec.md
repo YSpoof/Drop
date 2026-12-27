@@ -95,7 +95,7 @@ The feed SHALL report received items with `offerReceived {id, kind, name, size, 
 - **THEN** the feed sends `offerReceived` with `kind` `text` and the text, and as the next event `receivedState` with `state` `done`
 
 ### Requirement: Interrupted downloads in a browser
-The browser engine SHALL NOT send the state `interrupted`, because its downloads do not continue. It SHALL report an interrupted download with `available`, or with `done` when an earlier download of the file was whole, and with a `reason`: `interrupted`; `incomplete` when the browser may show the cut file as finished; or `refused` when the browser did not begin the download. The next state of the file SHALL end the reason.
+The browser engine SHALL NOT send the state `interrupted`, because its downloads do not continue. It SHALL report a download that ended early with `available`, or with `done` when an earlier download of the file was whole, and with a `reason`: `refused` when the browser did not begin the download, and `interrupted` in every other case. The next state of the file SHALL end the reason.
 
 #### Scenario: Link lost during a download
 - **WHEN** the link is lost while the browser engine receives a file
@@ -104,10 +104,6 @@ The browser engine SHALL NOT send the state `interrupted`, because its downloads
 #### Scenario: Pulled again
 - **WHEN** the interface sends `pull` for this file on the next link
 - **THEN** the feed sends `receivedState` with `state` `pulled` and no `reason`
-
-#### Scenario: Service worker already gone
-- **WHEN** the link is lost and the service worker does not confirm within 10 seconds that it ended the download
-- **THEN** the feed sends `receivedState` again with `available` and `reason` `incomplete`
 
 ### Requirement: Finished files that can be pulled again
 `again` SHALL be `true` in a `receivedState` with `done` while the present link offers the file, and SHALL be absent otherwise. When this changes, the feed SHALL send `receivedState` with `done` again. `pull` SHALL accept an item in this state. Only the browser engine SHALL send `again`.
@@ -319,7 +315,7 @@ When the last running or waiting transfer of both directions has ended and none 
 - **THEN** no `transfersEnded` is sent
 
 ### Requirement: Counting of ended transfers
-A running or waiting download whose offer is removed, and a download that a browser engine reports with `interrupted`, `incomplete` or `refused`, SHALL count as `failed`. Files that were stopped, declined or removed by their own side SHALL NOT count, so the event MAY carry three zeros. `clear` SHALL drop an event that is still waiting for its quiet second.
+A running or waiting download whose offer is removed, and a download that a browser engine reports with the reason `interrupted` or `refused`, SHALL count as `failed`. Files that were stopped, declined or removed by their own side SHALL NOT count, so the event MAY carry three zeros. `clear` SHALL drop an event that is still waiting for its quiet second.
 
 #### Scenario: Sender reloads during a download
 - **WHEN** a sender reloads during a download and no longer offers the file on the next link

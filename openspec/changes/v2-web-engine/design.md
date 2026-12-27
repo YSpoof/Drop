@@ -61,13 +61,13 @@ All files are in `internal/web/assets/js/`. Each one is an ES module with relati
 | `session.js` | Host and guest: pairing, reconnect, limits, outcomes | 270 | yes |
 | `signaling.js` | One WebSocket: hello, public address, ping | 110 | no |
 | `link.js` | One `RTCPeerConnection`: negotiation, channels, buffer marks | 170 | no |
-| `download.js` | The page's side of a download: through the service worker, or in memory (D4, D5) | 260 | no |
+| `download.js` | The page's side of a download: through the service worker, or in memory (D4, D5) | 400 | no |
 | `pick.js` | `File` lists and dropped folders to files with paths | 90 | no |
 | `alive.js` | Visibility, online, screen lock, notification | 80 | no |
 | `feed.js` | Creates and connects all of them, events, commands, state on attaching, settings | 460 | no |
 | `feedFiles.js` | The feed's part for the end of all transfers and the own files that are not delivered | 140 | no |
 
-The worker's side is `internal/web/worker/downloads.js` (about 150 lines), which `serviceWorker.js` of change 4b imports. The modules `store.js`, `storeFiles.js`, `storeMemory.js`, `storeWorker.js`, `save.js` and `zip.js` of the first plan are removed.
+The worker's side is `internal/web/worker/downloads.js` (about 190 lines), which `serviceWorker.js` of change 4b imports. The modules `store.js`, `storeFiles.js`, `storeMemory.js`, `storeWorker.js`, `save.js` and `zip.js` of the first plan are removed.
 
 "Pure" means: no DOM, no network, no storage. What such a module needs from outside (clock, timers, random values, link, downloads) is passed in, so a test can replace it.
 
@@ -77,15 +77,15 @@ Beyond the list of the research, `engine.js`, `batch.js` and `feed.js` are new: 
 
 Rules for the code: camelCase for identifiers and string keys, `Promise.withResolvers` instead of `new Promise`, no nested ternary operators, no file above 800 lines, JSDoc types on every export.
 
-**Contract with change 4b.** All modules are served from one folder, with their file names unchanged, and the address of this folder changes whenever any module changes. Modules reach each other only by relative addresses, so a page never mixes two versions. How the address is formed is up to change 4b. The Content Security Policy must allow workers and frames from the site (`worker-src`, `frame-src 'self'`: the hidden iframe of D4), and connections to the site and to `https://api.ipify.org`. The page and the worker can be of different builds. So when the messages of D4 change one day, the first one gets another `type`: a worker that does not know it does not answer, and the page takes the memory path.
+**Contract with change 4b.** All modules are served from one folder, with their file names unchanged, and the address of this folder changes whenever any module changes. Modules reach each other only by relative addresses, so a page never mixes two versions. How the address is formed is up to change 4b. The Content Security Policy must allow workers and frames from the site (`worker-src`, `frame-src 'self'`: the hidden iframe of D4), and connections to the site and to `https://api.ipify.org`. The page and the worker can be of different builds. So when the messages of D4 change one day, the first one gets another `type`: a worker that does not know it does not answer, and the page keeps the file in memory.
 
 ### D2. One owner of the state
 
 The page's main thread owns all protocol state. Handlers of messages, commands and timers run to their end without waiting. Slow work (reading, hashing, writing into a download) runs beside them, and each result carries the number of its link and its stream. A result whose stream is not open any more is dropped, except the final step of an item. This is change 2, D2, without its goroutines.
 
-Data frames arrive on the main thread and move to the service worker as transferred buffers. For a single file this is without a copy; the pieces of a zip are joined into chunks, and its CRC-32 is computed on the way.
+Data frames arrive on the main thread, and their content is posted to the service worker in parts of at most 256 KiB. The page also writes the zip and computes its CRC-32.
 
-**Credit follows the acknowledgements of the download.** The worker acknowledges a chunk when the browser has read it, and only then does its content count for `credit`. So content that the browser has not taken stays inside the window of change 2: at most 8 MiB are in the hands of the page and the worker together, over all downloads, and a slow disk slows the sender down. No second limit is needed. The bytes that a zip adds (headers, directory) are acknowledged too and count for nothing. When a download ends early, its content without an acknowledgement counts as dropped at once, and so does what still arrives for it. Every byte must be counted once in one of these ways, or the sender stops for good.
+**Credit follows the acknowledgements of the download.** The worker acknowledges a part when the browser has read it. A `write` of the page is fulfilled while fewer than 4 MiB are not acknowledged, and only then does its content count for `credit`. So a slow disk slows the sender down: at most the 8 MiB of the window wait in the page and 4 MiB more in the worker, over all downloads. The bytes that a zip adds (headers, directory) count for nothing. When a download ends early, its content that was not counted yet counts as dropped at once, and so does what still arrives for it. Every byte must be counted once in one of these ways, or the sender stops for good.
 
 Alternative considered: moving the data channels into a worker (Chrome 130, Firefox 144). Only if measuring shows that the interface becomes slow.
 
@@ -116,58 +116,58 @@ A duplicated tab copies `sessionStorage`. When it continues the session, the fir
 
 ### D4. The streamed download
 
-A received file goes into a download of the browser while it arrives. The page makes the chunks, and the service worker answers an address with them. Nothing is stored for it on the site.
+A received file goes into a download of the browser while it arrives. The page makes the bytes, and the service worker answers an address with them. Nothing is stored for it on the site.
 
-**Page.** `createDownloads(env)` of `download.js` is called once for a page; `env` holds what a test replaces. `open({name, size, mime})` begins a download and gives a sink. `size` is the exact length, which is always known: that of the file, or `zipLength` of a zip. `mime` is always `application/octet-stream`.
+**Page.** `createDownloads(env)` of `download.js` is called once for a page; `env` holds what a test replaces. `open({name, size, mime})` begins a download and gives a sink. `size` is the exact length, which is always known: that of the file, or `zipLength` of a zip. The engine always gives `application/octet-stream` as `mime`.
 
 | Sink | Meaning |
 |---|---|
-| `write(chunk)` | Hands over the memory of the chunk. Fulfilled when the browser has taken it. A chunk is posted in parts of at most 256 KiB, because larger ones were reported to get lost in Safari |
-| `end()` | Everything was written. Fulfilled when the worker has closed the stream at the announced length |
+| `write(chunk)` | Copies the chunk and posts it in parts of at most 256 KiB, because larger ones were reported to get lost in Safari. Fulfilled when there is room for more: fewer than 4 MiB are not acknowledged |
+| `end()` | Everything was written. Fulfilled when the browser has taken the whole file |
 | `abort()` | Ends the download as failed |
 
-**Order between page and worker.** The first message goes to the active worker of the registration, all others over the `MessagePort` that it carries:
+After a failure every pending and later call rejects with an error that has one of the reasons below.
 
-1. Page: `{type: "download", name, size, mime}`. Worker: the address `/__download__/<random>`. The download is now pending. Without an answer in 10 seconds there is no usable worker (D5).
-2. The page takes a web lock whose name is the address, posts the first chunk, and only then opens the address in a hidden iframe. An empty file has no chunk: there `"end"` comes first.
-3. The browser fetches the address. The worker answers with the stream, once for each address, and asks for the same lock.
-4. Page: chunks. Worker: `{ack: <bytes>}` for each chunk that the browser has read. The stream keeps nothing ahead of that (`highWaterMark` 0).
-5. Page: `"end"`. Worker, when all chunks are read and their sum equals `size`: closes the stream, then `"done"`. Or page: `"abort"`. Worker: errors the stream, then `{failed: "aborted"}`. The worker can send `{failed: <reason>}` at any moment, and nothing follows it.
+**Order between page and worker:**
 
-The answer has `Content-Type: application/octet-stream`, `Content-Disposition: attachment` with the name in ASCII and in UTF-8 (`filename*`), `Content-Length` equal to `size`, `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`. An address that is not pending gets 404 from the worker and never the page.
+1. The page takes two web locks and holds them until the download is over: one of its own for this download, and `dropDownloads`, shared by all downloads of all tabs.
+2. Page to worker: `{type: "download", name, size, mime, lock}` with a `MessagePort`. All that follows for this download goes over the port, except the keepalive. Worker: `{address: "/__download__/<random>"}`, and it asks for the lock `lock`. Without an answer in 10 seconds the page uses no worker (D5).
+3. Page: the parts of the file as `ArrayBuffer`. With the first one it opens the address in a hidden iframe. An empty file has none, so there the iframe comes with `"end"`.
+4. The browser fetches the address, and the worker answers with the stream, once for each address. Worker: `{ack: <bytes>}` for each part that the browser has read. The stream itself keeps nothing ahead (`highWaterMark` 0).
+5. Page: `"end"`. Worker, when all parts are read: closes the stream, then `"done"`. Or page: `"abort"`, and the worker errors the stream. The worker can send `{failed: <reason>}` at any moment. `"done"` and `{failed}` are the last message.
 
-**The worker counts.** `Content-Length` only gives the browser its progress bar: neither browser compares it with what arrives. So the worker adds up the bytes. More than `size`, or an `"end"` with another sum, errors the stream with the reason `size`. It never closes a stream in any other case, because closing is the one way to make a cut file look whole.
+Every 10 seconds: page to worker `{type: "keepalive"}`, worker `"alive"` on every port.
 
-**Hidden iframe.** Chrome lets the request of `<a download>` go past the worker, and rapid clicks on a plain link cancel each other. The iframe is opened with the first chunk, because Firefox shows an alert when a stream fails before its first byte. It is removed when the download is over.
+The answer has `Content-Type`, `Content-Disposition: attachment` with the name in ASCII and in UTF-8 (`filename*`), `Content-Length` equal to `size`, `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`. An address below `/__download__/` that is not pending gets 404 from the worker.
 
-**Keepalive.** Firefox stops a worker 30 seconds after its last event, and messages on a port are none. So the page posts a keepalive to the worker itself every 10 seconds while a download is open or pending.
+**The worker counts.** `Content-Length` only gives the browser its progress bar: neither browser compares it with what arrives. So the worker adds up the bytes. More than `size`, or an `"end"` with fewer, errors the stream with the reason `size`. It never closes a stream in any other case, because closing is the one way to make a cut file look whole.
+
+**Hidden iframe.** Chrome lets the request of `<a download>` go past the worker, and rapid clicks on a plain link cancel each other. The iframe waits for the first part, because Firefox shows an alert when a stream fails before its first byte. It is removed when the download is over.
+
+**Keepalive.** Firefox stops a worker 30 seconds after its last event, and messages on a port are none. So the keepalive goes to the worker itself for as long as a download is open. The answer tells a dead worker from a download that stands still: when 30 seconds pass without any message from the worker, the download has failed with the reason `worker`. The page sends `"abort"` in any case. A living worker always answers, so a download that the user has paused, that waits for a slow disk or for a "save as" dialog goes on for as long as it takes, and what was pulled after it waits.
 
 **A page that goes away.** On `pagehide` the page sends `"abort"` for each open download. When it had no time for that (a crash, a tab ended by the system), its lock is released, the worker gets it and errors the stream. The port gives no signal.
 
-**The user cancels in the browser.** `cancel()` of the stream runs, and the worker sends `{failed: "canceled"}`. Firefox runs it only at the next chunk when the download stands still. A full disk and any other end by the browser look the same.
+**The user cancels in the browser.** `cancel()` of the stream runs, and the worker sends `{failed: "canceled"}`. Firefox runs it only at the next part when the download stands still. A full disk and any other end by the browser look the same.
 
-**Limits of time.**
-
-- An address that nobody fetches within 60 seconds is dropped, with the reason `refused`. This is how a refusal of several downloads shows (Chrome asks once for a site, see D7). Before the first `{ack}` the page waits these 60 seconds too, so that an open question of the browser does not count as a dead worker.
-- After it, 30 seconds without any message from the worker while bytes are not acknowledged end the download with the reason `worker`. The page still sends `"abort"`, so a worker that lives errors the stream. A download that the user pauses for longer ends in the same way: the queue behind it does not wait for ever. See Open Questions.
-- There is no limit for `"done"` beside these two. Version 1 reported a file as complete 5 seconds after its end, with up to 4 MiB unread.
+**A download that never begins.** An address that nobody fetches within 60 seconds after the first part is dropped, with the reason `refused`. This is how a refusal of several downloads shows (Chrome asks once for a site, see D7).
 
 | Reason of the sink | When | What the feed says (D11) |
 |---|---|---|
-| `canceled` | the browser ended the download | `interrupted` |
+| `canceled` | the browser or its user ended the download | `interrupted` |
 | `refused` | the browser never began it | `refused` |
-| `worker` | the worker is gone | `incomplete` |
+| `worker` | the worker is gone or was replaced | `interrupted` |
 | `size` | the worker counted other bytes than announced | `interrupted` |
 | `aborted` | the page ended it: lost link, failed or withdrawn file, stop, end of the session | what the cause demands; `interrupted` for a lost link |
-| `memory` | only without a worker: the size is above the limit (D5) | the command is refused with `fileLimit` |
+| `memory` | without a worker, the size is above the limit (D5) | the command was refused before with `fileLimit` |
 
-**After an abort.** When the worker does not confirm an `"abort"` within 10 seconds, it was gone already, and Firefox may show the cut file as finished. The feed then changes the note of the item from `interrupted` to `incomplete`, unless it was pulled again.
+**What Drop says about the file.** In Firefox a dead worker leaves a cut file that the browser's list shows as finished, and a failed download leaves pieces with the name of the file. The page cannot always tell which of the two happened: a phone can stop page, link and worker together. So one reason and one sentence cover all cases: a file that is left in the downloads folder is incomplete, whatever the browser shows.
 
-**Update of the worker.** `skipWaiting` during a stream cuts it in Firefox. So a new worker waits until no lock of a download is held (`navigator.locks.query`), in any tab. The page tells a waiting worker when its last download has ended, and at its start; change 4b, D8 has the rule. When no page is open the browser itself puts the new worker to work.
+**Update of the worker.** `skipWaiting` during a stream cuts it in Firefox. So a new worker calls it only while it holds `dropDownloads` alone, which no tab with an open download allows. Until then it stays in its installation and asks again every second. A browser ends an installation that takes some minutes, and begins it again at a later load of the page.
 
 **What is said to the sender.** A file is acknowledged when `end()` is fulfilled: the last byte was handed to the browser. When a download ends early for a reason that is not the file's, the receiver sends `stop` for every open stream of it, and nothing without a link. The sender then shows the file as offered. `fail` would show it as failed there, and the quick mode of the command-line client counts a failed file as done and could exit.
 
-**Finishing.** The last step of a download begins when the end-of-stream frame of its last file arrived with all content. From then on a stop, a `withdraw` or a lost link does not cancel it (change 2, "Finishing an item"): the worker has or gets everything it needs. If the link was lost meanwhile, the file is done, and the `ack` follows when the peer offers it again.
+**Finishing.** The last step of a download begins when the end-of-stream frame of its last file arrived with all content. From then on a stop, a `withdraw` or a lost link does not cancel it (change 2, "Finishing an item"): the page has everything it needs. If the link was lost meanwhile, the file is done, and the `ack` follows when the peer offers it again.
 
 Alternatives considered:
 
@@ -177,11 +177,11 @@ Alternatives considered:
 
 ### D5. Memory without a service worker
 
-Some private windows and other settings of a browser refuse service workers, and so does a page without a secure context, where no session runs anyway. Then the sink keeps the chunks as a `Blob` of parts and hands it over at `end()` with an object URL and a click on `<a download>`; that address is dropped after 60 seconds. `write` is fulfilled at once.
+Some private windows and other settings of a browser refuse service workers, and so does a page without a secure context, where no session runs anyway. Then the sink keeps the content as a list of `Blob` parts and hands it over at `end()` with an object URL and a click on `<a download>`; that address is dropped after 60 seconds. `write` is fulfilled at once.
 
-One download may have at most 536,870,912 bytes (512 MiB), a zip with everything it adds. The limit is checked before the `pull`, because the size is known then: a command that asks for more is refused as a whole with `commandFailed` and the reason `fileLimit`, nothing is sent to the peer, and the files stay offers. Downloads run one after the other, so the page does not hold two unfinished ones.
+One download may have at most 536,870,912 bytes (512 MiB), a zip with everything it adds. The size is known before the `pull`, so a command that asks for more is refused as a whole with `commandFailed` and the reason `fileLimit`, nothing is sent to the peer, and the files stay offers. Downloads run one after the other, so the page does not hold two unfinished ones.
 
-**Finding out.** The worker of a first visit is installed only after the page has loaded, so its absence is known late. The engine does not hold up the interface for this. At its start it waits at most 10 seconds for `navigator.serviceWorker.ready` and for the answer of our worker to the question for its window id, which every build of it knows and the leaving worker of v1 does not. A pull within this time waits for the result. While there is no worker, `browserInfo` carries `fileLimit`; it is sent again when this changes. When a worker does not answer a `download`, that download is over as `refused`, and the page counts as one without a worker until it finds one again.
+**Finding out.** The worker of a first visit is installed only after the page has loaded, so its absence is known late. The engine does not hold up the interface for this. At its start it asks `download.js` for the limit, which waits at most 10 seconds for a worker that controls the page, and asks the active one to take over a page that was loaded past it (`{type: "claim"}`). A pull within this time waits for the result. While there is no worker, `browserInfo` carries `fileLimit`; it is sent again when this changes (`controllerchange`). The leaving worker of v1 does not know downloads and does not answer; then the download uses memory, and the limit holds from then on.
 
 ### D6. What the tab remembers as finished
 
@@ -209,7 +209,7 @@ A file that is in a running download is left out of a new pull. Each pull given 
 
 **Automatic download.** A zip needs its list at the beginning. So files are not pulled one by one, but together when `offersEnd` has arrived and no new offer came for 1 second. A folder arrives as one zip, and one more second passes before a single file. What is offered while this download runs is the next one. Without a worker, a group that is larger than the limit of D5 is not pulled and stays offered.
 
-**The question of Chrome.** Chrome asks once for a site whether it may download several files, after the first download that no action of the user preceded. One zip for each group keeps this rare. While the question is open nothing is fetched or read. A refusal ends as `refused`, and a tap on the action to download works again after the user has allowed it.
+**The question of Chrome.** Chrome asks once for a site whether it may download several files, after the first download that no action of the user preceded. One zip for each group keeps this rare. A refusal ends as `refused`, and so does a question that is open for longer than 60 seconds when the browser fetches nothing before the answer. A tap on the action to download works again after the user has allowed it.
 
 **Downloading again.** `pull` also takes a finished item while the present link offers it: both senders serve a second pull after `delivered`. It is an ordinary download from 0. When it does not complete, the row stays `done`, because the file of the first download is in the downloads folder. When the link is lost during it, the senders keep their `delivered` and do not offer the item again. So the item must not wait for its peer: `offersEnd` would remove it from the list. A `withdraw` takes the action away and ends a second pull that runs.
 
@@ -287,19 +287,19 @@ Why the feed has more than D12:
 | `browserInfo.storage` and `browserInfo.saveByTap` | `browserInfo.fileLimit` alone says that there is no service worker, and `browserInfo` is sent again when it comes or goes |
 | the value `storage` in `browserInfo.missing` | |
 | the reason `share` of `commandFailed` | the reason `fileLimit` of `commandFailed`, for a `pull` above the limit |
-| | `receivedState.reason` also with `available` and `done`: `interrupted`, `incomplete` or `refused` |
+| | `receivedState.reason` also with `available` and `done`: `interrupted` or `refused` |
 
 - An interrupted download is `available` with a reason and not `failed`: nothing is wrong with the file, the sender shows it as offered, and the action is the ordinary one. `interrupted` stays a state of native engines, whose downloads continue by themselves; the browser engine never sends it.
 - Such an item does not leave the list when the next link opens, as other offers do. It stays until `offersEnd`, like a failed one, and keeps its reason when it is offered again under the same `id`, or in its place under a new one (`replaces`).
 - For automatic download, the content of an interrupted file counts as refused (change 2, "Refused content"), with one exception: a file whose download had not begun when the link was lost is pulled when it is offered again. The user asked for nothing in particular there, and nothing was cut.
 - With `done`, the reason belongs to a second download: the file of the first one is whole. A failure that the peer reports for a second download is `interrupted` there too.
-- `incomplete` says more than `interrupted`: the browser may show the cut file as finished.
+- One reason stands for a lost link, a cancelled download and a dead worker. The page cannot always tell them apart, and what the user has to know and do is the same (D4).
 - `transfersEnded` counts an interrupted download as `failed`, because nothing goes on by itself. A native engine still counts its interrupted files as running.
 - `held` is always 0 in the browser engine.
 
 The first `reset` waits for nothing any more.
 
-`internal/web/enginetest/testdata/feed.json` holds one example of every event and command. Changes there: the two examples of `browserInfo` with `storage` and the one of a page whose storage cannot start are replaced by one without and one with `fileLimit`; the four of `copyState` and the one of `save` are removed; new are `receivedState` `done` with `again`, `available` with `interrupted`, `available` with `incomplete`, `done` with `refused` and without `again`, and `commandFailed` for `pull` with `fileLimit`. All new ones are marked `browserOnly`. The desktop change checks its Go structs against the same file. The messages of the desktop app do not change: it sent none of what goes and sends none of what comes, keeps `held`, `replaces`, `savedAs` and the state `interrupted`, and still answers `save` as an unknown command with `invalid`.
+`internal/web/enginetest/testdata/feed.json` holds one example of every event and command. Changes there: the two examples of `browserInfo` with `storage` and the one of a page whose storage cannot start are replaced by one without and one with `fileLimit`; the four of `copyState` and the one of `save` are removed; new are `receivedState` `done` with `again`, `available` with `interrupted`, `available` with `refused`, `done` with `interrupted` and without `again`, and `commandFailed` for `pull` with `fileLimit`. All new ones are marked `browserOnly`. The desktop change checks its Go structs against the same file. The messages of the desktop app do not change: it sent none of what goes and sends none of what comes, keeps `held`, `replaces`, `savedAs` and the state `interrupted`, and still answers `save` as an unknown command with `invalid`.
 
 ### D12. Tests
 
@@ -310,7 +310,7 @@ The helpers (test server, profile, browser, page, download, unit page) are expor
 - **Server:** one `httptest` server on `127.0.0.1`, which counts as a secure context. It serves the module folder, the shared example files, the test pages, a stand-in for the public address service, and `/ws` of `internal/signaling`. No test needs the internet.
 - **Browser:** `chromedp` with a new profile below `$GOTMPDIR` (the system `/tmp` is in memory and has a small quota), `DBUS_SESSION_BUS_ADDRESS=disabled:` (otherwise Chrome moves out of the limits of the runner), and `--disable-features=WebRtcHideLocalIpsWithMdns`, so that no test depends on multicast. `--host-resolver-rules="MAP drop.test 127.0.0.1"` gives the test server a second address, `http://drop.test:<port>/`, that is no secure context. The start-up code of `spike/opfs/check/browser.go` is reused.
 - **Unit pages:** a harness of about 60 lines runs the test modules and hands the results to Go, which reports each as a subtest. The same page can be opened by hand on a phone.
-- **Downloads:** pages of the test server register the real worker file and use `download.js` against it, in Chrome and in Firefox, because the two differ in what they report. Go reads the state of each download from the browser, and compares size and SHA-256 of the file. Cases: whole file, empty file, names, several at once, wrong sum, abort, cancel in the browser, stopped worker, page closed, reloaded and crashed, a pause longer than 30 seconds, an address that nobody fetches, an update of the worker during a stream, a page loaded with a forced reload, no worker.
+- **Downloads:** pages of the test server register the real worker file and use `download.js` against it, in Chrome and in Firefox, because the two differ in what they report. Go reads the state of each download from the browser, and compares size and SHA-256 of the file. Cases: whole file, empty file, names, several at once, wrong sum, abort, cancel in the browser, stopped worker, page closed, reloaded and crashed, a pause of the user of more than 60 seconds, a sender that is silent for as long, an address that nobody fetches, an update of the worker during a stream, a page loaded with a forced reload, no worker.
 - **Rules of the receiver:** `receiver.js`, `batch.js`, `engine.js` and `feed.js` run on the in-memory link with a double of `createDownloads` that can be slow, stand still, refuse, fail with each reason, and record what was written. This is where credit, the end of a zip, lost links and `again` are tested.
 - **End to end:** the page `engine.html` creates a feed and records its events. The peer is a Go engine of `internal/transfer` with a session of `internal/rtc` and a temporary download folder. Downloaded files are compared by SHA-256 through `Browser.setDownloadBehavior`, zips are unpacked by Go's `archive/zip` and by the readers of the tests of `zipStream.js`.
 - **Situations:** reload with `Page.reload`; crash with `Page.crash` in the same profile; no worker with a server that does not serve one; link loss by closing the pion connection.
@@ -332,7 +332,7 @@ Not tested on real devices. The page of the spike has parts for the checks that 
 | An app on the iOS home screen treats the download in another way: nothing documents it | The same two downloads from the home-screen app, and what the user sees after each. If it does not work: the page says there to use Safari |
 | Safari releases the locks of a page that it suspends, so a short look at another app ends the download | Start 1 GB on an iPhone, look at another app for 3 seconds, return. If it ends: the worker asks `clients.get` for the page before it errors the stream |
 | A suspended page or worker on Android cuts a download that would have gone on | Transfer 1 GB, lock the phone for 20 seconds, 2 minutes and 12 minutes. Whatever happens, the row must say the truth |
-| Chrome's question about several downloads appears at a bad moment, or its refusal does not end as `refused` | On Chrome for Android and on a computer: two automatic downloads in a new profile; answer after 2 minutes, refuse, close the question. The source (`download_request_limiter.cc`) was read, and the test harness does not show the question |
+| Chrome's question about several downloads appears at a bad moment, or its refusal does not end as `refused`: when the browser has fetched the address and then neither reads nor cancels, the download would wait for ever | On Chrome for Android and on a computer: two automatic downloads in a new profile; answer after 2 minutes, refuse, close the question. The source (`download_request_limiter.cc`) was read, and the test harness does not show the question |
 | Chrome drops downloads that start too fast, silently: measured for object URLs after the tenth within a second | 13 single files of 1 KiB, each pulled by its own command within a second. If some are lost, they end as `refused` after 60 seconds, and the remedy is a pause of 200 ms between two openings |
 | The unpacking programs of Android and Windows refuse the zip or show wrong names: deflate with stored blocks, data descriptors, more than 4 GiB | Open one zip with accents, folders and an empty file, and one of 5 GB, in the file apps of Google and Samsung, the Windows Explorer and 7-Zip |
 | Small files, each its own chunk, are slower than the link | 1,000 files of 1 KiB as one zip and one file of 1 GiB, with the Go engine as peer |
@@ -340,10 +340,10 @@ Not tested on real devices. The page of the spike has parts for the checks that 
 | Android refuses a file of a cloud app after some time, which is shown as `changed` | Add a file from Google Drive, wait 10 minutes, pull |
 | Two browsers with each other are much slower than a browser with the Go engine | 1 GB between two computers in one network, both directions, frames of 64 and 256 KiB |
 
-- [In Firefox a worker that crashes or is stopped leaves a cut file that the browser's own list shows as finished] → Keepalive, lock, `"abort"` and the rule for updates leave only the crash itself and the end of the whole browser. The page notices a dead worker and says in the row that the file is incomplete. The rest is accepted (owner's decision, 2026-12-27).
+- [In Firefox a worker that crashes or is stopped leaves a cut file that the browser's own list shows as finished] → Keepalive, lock, `"abort"` and the rule for updates leave only the crash itself and the end of the whole browser. The page notices a dead worker and says in the row that a file which is left is incomplete. The rest is accepted (owner's decision, 2026-12-27).
 - [A download that ends early starts again from 0, also after 90 percent of a large file or of a zip with thousands of files] → Accepted (owner's decision). For large files over a bad network there is the desktop app, which resumes.
 - [One unreadable file ends a zip of thousands] → Accepted (owner's decision). The file is shown as failed, and the next `Baixar` on the folder or `Baixar todos` leaves it out.
-- [A download that the user pauses in the browser, or whose "save as" dialog stays open, holds up everything behind it, and ends after 30 seconds without a byte taken] → Accepted for now, see Open Questions.
+- [A download that the user pauses in the browser, or whose "save as" dialog stays open, holds up everything that was pulled after it, without a limit of time] → Accepted: it waits for the user, and ending it would throw away what has arrived. The row shows no speed meanwhile, and `Cancelar` ends it.
 - [A file is `delivered` on the sender when its last byte was handed to the browser, which can still fail to write it] → Accepted: at most 1 MiB is not on the disk then, and a browser reports nothing about it.
 - [The user deleted a downloaded file and the tab still shows it as finished] → `Baixar de novo`.
 - [While new files keep being offered with less than 1 second between them, automatic download does not begin] → Accepted: it begins with the first pause. A folder that a program fills without a pause is the only known case.
@@ -359,4 +359,4 @@ Nothing is deployed by this change. The v1 service keeps running from `main` unt
 ## Open Questions
 
 - Whether one read for each frame is fast enough, or four frames should be read at once. It changes one function in `sender.js` and is settled by the measurement in tasks.md. Not measured for 2.0 (owner's decision, 2026-12-26): the sender reads one frame for each read; `make bench-web` holds the measurement.
-- Whether a living worker should answer each keepalive. Then 30 seconds without a message would mean a dead worker and nothing else, and a download that the user paused, or that waits for a slow disk or an open "save as" dialog, would not be ended. The price is that such a download holds up the queue until the user goes on. It adds one message to D4 and changes no other rule.
+- Whether Chrome fetches the address before its question about several downloads is answered. It decides whether a slow answer ends as `refused` after 60 seconds or simply waits. The check in "Risks / Trade-offs" settles it; it changes one limit of time in `downloads.js`.

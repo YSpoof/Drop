@@ -312,25 +312,25 @@ A received file SHALL show its name, size and state in the words of the shared c
 - **THEN** its row is failed and says that the session ended, and offers no action to download
 
 ### Requirement: Interrupted download in a row
-An offered file with a reason SHALL show below its state what happened, and SHALL offer `Baixar`: for `interrupted` `O download foi interrompido. Baixe de novo para ter o arquivo inteiro.`, for `incomplete` `O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, mesmo que o navegador mostre que terminou. Apague-o e baixe de novo.`, for `refused` `O navegador não começou o download. Permita vários downloads neste site e baixe de novo.`
+An offered file with a reason SHALL say below its state what happened, and SHALL offer `Baixar`. For `interrupted`: `O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, mesmo que o navegador mostre que terminou. Baixe de novo.` For `refused`: `O navegador não começou o download. Permita vários downloads neste site e baixe de novo.`
 
 #### Scenario: Link lost during a download
 - **WHEN** the browser engine loses the link while a file is received
 - **THEN** the row is an offer that says that the download was interrupted, and no row says `concluído`
 
 #### Scenario: Cut file that the browser shows as finished
-- **WHEN** the feed reports a file with reason `incomplete`
+- **WHEN** the service worker stopped during a download, and the browser lists the cut file as finished
 - **THEN** the row says that a file in the downloads folder is incomplete, whatever the browser shows
 
 ### Requirement: Interrupted second download in a row
-A finished file with a reason SHALL stay `concluído` and SHALL show for `interrupted` and `refused` `O novo download não terminou. O arquivo do download anterior está completo.`, and for `incomplete` `O novo download não terminou, e o arquivo dele na pasta de downloads está incompleto. O do download anterior está completo.`
+A finished file with the reason `interrupted` SHALL stay `concluído` and SHALL say `O novo download não terminou. Se ele deixou um arquivo na pasta de downloads, esse arquivo está incompleto. O do download anterior está completo.` With `refused` it SHALL show the sentence of an offered file.
 
 #### Scenario: Second download cancelled
 - **WHEN** a user downloads a finished file again and cancels it in the browser
 - **THEN** the row says `concluído`, that the new download did not finish, and that the earlier file is whole
 
 ### Requirement: Interrupted downloads in a folder
-A folder that holds offered files with a reason SHALL show the sentence of the most serious one: `incomplete`, then `refused`, then `interrupted`. When downloads are interrupted, one message SHALL say `O download foi interrompido.`, once for a zip and once for all that end together.
+A folder that holds offered files with a reason SHALL show the sentence of the reason, that of `refused` when both occur. When downloads are interrupted, one message SHALL say `O download foi interrompido.`, once for a zip and once for all that end together.
 
 #### Scenario: Folder interrupted
 - **WHEN** the link is lost while a folder of 240 files is downloaded
