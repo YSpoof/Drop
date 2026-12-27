@@ -44,9 +44,8 @@ function headersOf({name, size, mime}) {
  */
 
 /**
- * Keeps the downloads of all pages. No event is told to wait for a stream: Chrome
- * stops a worker with an event that takes over five minutes. The keepalives of
- * the page keep the worker running.
+ * Keeps the downloads of all pages. The keepalives of the pages keep the worker
+ * running meanwhile, so no event has to wait for a stream.
  *
  * @param {object} [env]
  * @param {LockManager} [env.locks]
@@ -173,8 +172,8 @@ export function createDownloads({locks = navigator.locks, timers = globalThis} =
  * Waits for a moment in which no page has a stream open, and lets no page open one
  * from then on until end is fulfilled. It asks again and again, because a lock
  * request that waits would hold up the pages that want to open another stream.
- * Browsers stop a worker that waits here for some minutes, and install it again
- * after a later load of the page.
+ * Firefox ends an installation that waits here for a minute, and Chrome one of
+ * five. The next load of a page begins it again.
  *
  * @param {Promise<void>} end
  */
