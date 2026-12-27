@@ -111,7 +111,10 @@ export function createDownloads({
   /** @type {DownloadMode | undefined} */
   let mode;
   let closed = false;
-  // A worker that did not answer, such as the one that ends version 1.
+  // A worker that did not answer an announcement, and one that did not answer the
+  // next one either, such as the worker that ends version 1. A single silence can
+  // be a computer that slept meanwhile.
+  let doubtful = null;
   let useless = null;
 
   function usableWorker() {
@@ -295,16 +298,21 @@ export function createDownloads({
   async function openStream(file) {
     while (!closed && usableWorker()) {
       const {controller} = serviceWorker;
+      const again = controller === doubtful;
       const {sink, opened} = createStream(file);
       try {
         await opened;
+        doubtful = null;
         return sink;
       } catch (error) {
         if (error.reason !== "worker") throw error;
       }
       // Another one can have taken over meanwhile, as at the first visit after
       // version 1.
-      if (serviceWorker.controller === controller) useless = controller;
+      if (serviceWorker.controller !== controller) continue;
+      doubtful = controller;
+      if (again) useless = controller;
+      return null;
     }
     return null;
   }
@@ -361,8 +369,9 @@ export function createDownloads({
     /**
      * Opens a download, not before `mode` is known. It rejects with a
      * DownloadError: `size` for a size that is no number of bytes, `memory` for a
-     * file above `memoryLimit` without a worker, `aborted` when the page closes
-     * meanwhile.
+     * file above `memoryLimit` without a worker, or whose worker did not answer,
+     * `aborted` when the page closes meanwhile. After one such silence `mode` is
+     * still `stream`, and the next call asks the worker again.
      *
      * @param {DownloadFile} file
      * @returns {Promise<Sink>}

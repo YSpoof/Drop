@@ -270,17 +270,40 @@ export const tests = {
     page.downloads.close();
   },
 
+  // As after a sleep of the computer: the timer is due before the answer is read.
+  async workerThatAnswersLate() {
+    const worker = new ScriptWorker();
+    const page = createPage(worker);
+    for (let i = 0; i < 3; i++) {
+      worker.silent = true;
+      const silent = page.downloads.open(file(memoryLimit + 1));
+      const [small, large] = [watch(page.downloads.open(file(8))), watch(silent)];
+      await until(() => worker.messages.length === 3 * i + 2);
+      await page.pass(9999);
+      equal([small.state, large.state], ["pending", "pending"]);
+      await page.pass(1);
+      // The first is in memory now, the second too large for that.
+      equal([small.state, large.state], ["done", "memory"]);
+      worker.silent = false;
+      (await page.downloads.open(file(memoryLimit + 1))).abort();
+      equal([worker.received.length, page.modes], [i + 1, ["stream"]]);
+    }
+    page.downloads.close();
+  },
+
   async workerThatNeverAnswers() {
     const worker = new ScriptWorker();
     worker.silent = true;
     const page = createPage(worker);
-    const open = watch(page.downloads.open(file(8)));
-    await page.pass(9999);
-    equal(open.state, "pending");
-    await page.pass(1);
-    equal([open.state, page.modes], ["done", ["stream", "memory"]]);
+    for (const modes of [["stream"], ["stream", "memory"]]) {
+      const asked = worker.messages.length;
+      const open = watch(page.downloads.open(file(8)));
+      await until(() => worker.messages.length === asked + 1);
+      await page.pass(10_000);
+      equal([open.state, page.modes], ["done", modes]);
+    }
     await page.downloads.open(file(8));
-    equal(worker.messages.length, 1); // it is not asked again
+    equal(worker.messages.length, 2); // it is not asked again
     page.control(new ScriptWorker());
     equal(page.downloads.mode, "stream");
   },
