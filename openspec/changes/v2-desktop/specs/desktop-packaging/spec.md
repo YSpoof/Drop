@@ -90,11 +90,15 @@ The page in the desktop app SHALL show neither the dialog to install Drop nor a 
 - **THEN** it has no action to install Drop
 
 ### Requirement: Notice at the end of transfers
-When all transfers have ended while the window is not visible, the app SHALL show the notification that the public page shows in this case, and SHALL NOT ask for permission in the application window. The setting for it SHALL be on there until the user turns it off. In the default browser the rules of the public page SHALL apply.
+When all transfers have ended while the application window is not visible or not the active window, the app SHALL show the notification that the public page shows for a hidden page, and SHALL NOT ask for permission there. The setting for it SHALL be on there until the user turns it off. In the default browser the rules of the public page SHALL apply.
 
 #### Scenario: Window minimized
 - **WHEN** the window is minimized and the last download ends
 - **THEN** a notification appears, although the user was never asked
+
+#### Scenario: Window visible but not active
+- **WHEN** the window is visible, another window is active and the last download ends
+- **THEN** a notification appears
 
 #### Scenario: Click
 - **WHEN** the user clicks the notification

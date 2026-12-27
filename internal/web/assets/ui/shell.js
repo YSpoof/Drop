@@ -1,5 +1,5 @@
-// The bridge between the scripts and the templates: the only module that sends
-// or hears its events. Go names the fields of a detail with a capital letter,
+// The bridge between the scripts and the templates: the module that sends and
+// hears its events (transferNotices.js also hears drop:desktop, from its import on). Go names the fields of a detail with a capital letter,
 // and internal/web/shell.go holds the structs.
 
 /** @typedef {import("./sessionState.js").Session & {shareLink: string}} ShellSession */
