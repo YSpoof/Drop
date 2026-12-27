@@ -65,7 +65,7 @@ On Linux the settings SHALL offer `Adicionar ao menu`. Only when the user activa
 - **THEN** the entry starts it
 
 ### Requirement: Menu entry and the window
-The entry SHALL carry the name that the browser gives the app's window, so that the desktop shows the window under the name and icon of Drop. An entry of Drop with another name SHALL be written again at the start. Activating `Adicionar ao menu` again SHALL NOT remove the entry.
+The entry SHALL carry the name that the browser gives the app's window, so that the desktop shows the window under the name and icon of Drop. An entry of Drop with another name SHALL be written again at the start. Activating `Adicionar ao menu` again SHALL NOT remove the entry: the controls SHALL keep their places when the entry is added or removed, and the focus SHALL move to the text that says so, never to the control that removes.
 
 #### Scenario: Window on Wayland
 - **WHEN** the entry exists and the app's window is open in Chrome on Wayland
