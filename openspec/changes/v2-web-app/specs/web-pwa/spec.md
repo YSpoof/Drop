@@ -242,6 +242,17 @@ The worker at the address of v1 SHALL ask each open page whether it is v2, and S
 - **WHEN** the same page needs 10 seconds to load its other scripts
 - **THEN** it is not loaded again in the meantime
 
+### Requirement: Stylesheet that did not arrive
+A page whose stylesheet failed to load SHALL be loaded again once before it starts, with the same address. When the stylesheet fails again, the page SHALL start without it and SHALL NOT be loaded again. A page that has started SHALL never be loaded again by this rule.
+
+#### Scenario: Tab opened while the worker of v1 is replaced
+- **WHEN** a tab is opened in that moment and its stylesheets fail while its scripts arrive
+- **THEN** the page is loaded again once and shows v2 with its styles
+
+#### Scenario: Stylesheet that keeps failing
+- **WHEN** a stylesheet fails at the first load and at the second
+- **THEN** the page starts without it after the second load, and no third load follows
+
 ### Requirement: Data of v1
 The app SHALL NOT read settings, statistics or the visit count that v1 stored in the browser, and SHALL NOT fail because of them.
 
