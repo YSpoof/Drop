@@ -203,7 +203,7 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
   let changes;
   // The removals that can be undone.
   const removals = new Set();
-  // The sizes of the received files that wait to be counted.
+  // The received files that wait to be counted, with the bytes of their last step.
   const received = [];
 
   function changed() {
@@ -310,10 +310,13 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
   // A browser that cannot take a second download reports its files as done too. Only
   // the failed command says so, which follows before any other work. No earlier event
   // tells them apart: such a file can be `receiving`, an empty one with all it has.
-  function countReceived(size) {
-    received.push(size);
+  function countReceived(item, moved) {
+    received.push({item, moved});
     queueMicrotask(() => {
-      for (const each of received.splice(0)) onFinished("received", each);
+      for (const each of received.splice(0)) {
+        count(each.item, each.moved);
+        onFinished("received", each.item.size);
+      }
     });
   }
 
@@ -334,10 +337,12 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
       // Without a transfer, the content was there before. With a reason, the
       // transfer was a second one that ended early.
       if (item.transferred && !item.delivered && !reason) {
-        moved = item.size - item.bytes;
-        if (item.kind === "file" && !draft) {
-          if (item.side === "own") onFinished("own", item.size);
-          else countReceived(item.size);
+        const rest = item.size - item.bytes;
+        if (item.kind === "file" && item.side === "received" && !draft) {
+          countReceived(item, rest);
+        } else {
+          moved = rest;
+          if (item.kind === "file" && !draft) onFinished("own", item.size);
         }
       }
       item.transferred = false;

@@ -51,6 +51,7 @@ export const tests = {
   // "Interrupted second download in a row", and "Second download cancelled" of "Statistics"
   async secondDownloadCancelled() {
     const test = startBrowser(offer("r1", "a", 1000), ...running("r1"), done("r1"));
+    await test.counted();
     const {moved} = test.model.row("received", "");
     test.apply(...running("r1"), progress("r1", 0, 1000), progress("r1", 300, 1000), cut("r1", {again: true}));
     equal(seen(test, "r1"), ["finished", "interruptedAgain", ["downloadAgain", "remove"]]);
@@ -282,9 +283,12 @@ export const tests = {
     for (const before of [[received("r1", "pulled")], running("r1")]) {
       const test = startBrowser(offer("r1", "a", 7), ...running("r1"), done("r1"));
       equal(await test.counted(), [["received", 7]]);
+      const {moved} = test.model.row("received", "");
       test.apply(...before, done("r1"), refusedPull("fileLimit"));
       equal(seen(test, "r1"), ["finished", undefined, ["downloadAgain", "remove"]]);
       equal((await test.counted()).length, 1);
+      // The speed of the tray would jump.
+      equal(test.model.row("received", "").moved, moved);
       test.apply(...running("r1"), progress("r1", 3, 7), done("r1"));
       equal((await test.counted()).length, 2);
     }

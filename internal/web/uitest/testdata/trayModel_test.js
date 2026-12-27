@@ -123,7 +123,7 @@ export const tests = {
     test.totals({files: 248, finished: 97, waiting: 143, offered: 8, texts: 1, offeredSize: 80, wantedSize: 2400, bytes: 970});
     test.apply(received("r97", "receiving"), progress("r97", 5, 10)).totals({running: 1, waiting: 142, bytes: 975});
   },
-  bytes() {
+  async bytes() {
     const test = start(offer("r1", "a", 1000, {held: 300}), received("r1", "pulled")).totals({bytes: 300});
     const moved = (side = "received", key = "") => test.model.row(side, key).moved;
     // The pull went on at more than the offer said: done, but not moved.
@@ -135,6 +135,7 @@ export const tests = {
       progress("r1", 0, 1000), progress("r1", 50, 1000)).totals({bytes: 50});
     equal(moved(), 150);
     test.apply(received("r1", "done")).totals({bytes: 1000});
+    await test.counted();
     equal(moved(), 1100);
     test.apply(own("o1", "f/b", 1000), ownState("o1", "queued"), ownState("o1", "sending"), progress("o1", 300, 1000, true));
     equal([moved("own"), test.model.row("own", "f/").totals.bytes], [0, 300]);
