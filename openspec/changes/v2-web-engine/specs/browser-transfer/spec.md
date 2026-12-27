@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Describes what is particular to a web browser as a Drop client. The browser engine follows `signaling`, `peer-link` and `file-transfer`. This capability adds how it keeps its identity across reloads, stores and resumes received files, hands them to the user, sends chosen files, and behaves in the background.
+Describes what is particular to a web browser as a Drop client. The browser engine follows `signaling`, `peer-link` and `file-transfer`. This capability adds how it keeps its identity across reloads, how it streams received files into downloads of the browser, what it does when such a download ends early, how it sends chosen files, and how it behaves in the background.
 
 ## ADDED Requirements
 
@@ -26,7 +26,7 @@ Each load of the page SHALL start with an empty state and draw a new `sessionId`
 
 #### Scenario: Phone unlocked
 - **WHEN** a phone was locked, the link was lost, and the page was not unloaded
-- **THEN** the peer reports the page as returned, and interrupted transfers continue in both directions
+- **THEN** the peer reports the page as returned, a file that the page was sending to a native client continues, and a download of the page that was interrupted waits for the user
 
 #### Scenario: Duplicated tab
 - **WHEN** a user duplicates a tab with a session
@@ -69,7 +69,7 @@ A session started with the role and the code of the kept entry SHALL be a restor
 A reload SHALL remove the own items from the list, because a browser gives up its access to chosen files. The page SHALL then send `offersEnd` without offering them. A file that the user adds again unchanged SHALL be offered with equal `name`, `size`, `mtime` and `head`, so that the receiver can continue it.
 
 #### Scenario: Sender reloaded during a transfer
-- **WHEN** a sending page is reloaded after the receiver stored 1 GiB of a file and the user adds the same file again
+- **WHEN** a sending page is reloaded after a native receiver stored 1 GiB of a file and the user adds the same file again
 - **THEN** the receiver pulls it with the bytes it holds as `offset`
 
 ### Requirement: Public address in the hello
@@ -83,264 +83,289 @@ For each signaling connection the engine SHALL ask `https://api.ipify.org` for t
 - **WHEN** the service does not answer
 - **THEN** `hello` is sent 3 seconds after the request
 
-### Requirement: Received files on disk
-The engine SHALL write the content of a received file into the private storage of the site while it arrives, on every browser that offers one, and SHALL NOT collect it in memory. It SHALL count content as stored for `credit` only after the write. The service worker SHALL take no part in a transfer.
+### Requirement: Received files as downloads
+The engine SHALL stream the content of a received file into a download of the browser while it arrives, on every browser with a service worker. It SHALL store no received content on the site, and SHALL NOT collect it in memory. It SHALL announce the exact size of the file or the zip to the browser.
 
 #### Scenario: Large file
 - **WHEN** a browser receives a file of 4 GiB
-- **THEN** the page holds at most 8 MiB of received content in memory at any time
+- **THEN** its download is visible in the browser from the first content on, shows the full size, and the finished file equals the source
 
-#### Scenario: Service worker stopped
-- **WHEN** the browser stops the service worker during a transfer
-- **THEN** the transfer goes on
+#### Scenario: Two devices of one kind
+- **WHEN** an iPhone and an Android phone each receive the same file in a browser with a service worker
+- **THEN** both get it as an ordinary download, without a further tap
 
-### Requirement: Durable bytes in a browser
-For each unfinished file the engine SHALL keep a record with the content identity, the number of bytes flushed to storage and the CRC-32 of these bytes. It SHALL flush the data first and then write the record: every 64 MiB, when a transfer ends without completing, when the link is lost, and within 1 second after the page becomes hidden. Only the recorded number SHALL count as held durably. The size of the stored file SHALL NOT be used.
+### Requirement: Content the browser has not taken
+The engine SHALL count content for `credit` only when the browser's download has taken it, or when it was dropped. The page and the service worker together SHALL hold at most 8 MiB of received content that the browser has not taken, over all downloads. When a download ends early, all of its content that was not taken SHALL count as dropped.
 
-#### Scenario: Reload in the middle of a file
-- **WHEN** a page is reloaded after 200 MiB of a file arrived and the peer offers the file again
-- **THEN** the next pull of the file carries an `offset` of at least 134,217,728 and at most the bytes that arrived, and the finished file equals the source
+#### Scenario: Slow disk
+- **WHEN** the browser reads nothing from a download for 10 seconds because the disk is busy
+- **THEN** the sender pauses, at most 8 MiB wait in the page and the worker, and the transfer then goes on
 
-#### Scenario: Tab crash
-- **WHEN** the tab crashes during a transfer, and the same content is pulled later in a new tab
-- **THEN** the pull carries the recorded number as `offset`
+#### Scenario: Download cancelled with waiting content
+- **WHEN** the user cancels a download in the browser while 5 MiB of it were not taken
+- **THEN** a `credit` includes them, and the next pulled file is received at full speed
 
-#### Scenario: Page hidden
-- **WHEN** a phone is locked after 20 MiB arrived and the system then ends the tab
-- **THEN** the next pull of the file carries an `offset` above 0
+### Requirement: Stored and held content of a browser
+For `file-transfer`, content that the browser's download has taken SHALL count as stored, and a file SHALL count as finished when its whole download was handed to the browser. A browser SHALL count as holding no content of an unfinished file, so each of its pulls SHALL carry `offset` 0.
 
-### Requirement: Unreadable record
-When the record of a stored file is missing, cannot be read, or states more bytes than the file has, the engine SHALL treat the file as holding 0 bytes.
+#### Scenario: Pull after an interruption
+- **WHEN** the link was lost after 200 MiB of a file and the user pulls it again
+- **THEN** the `pull` carries `offset` 0, and the whole file arrives in a new download
 
-#### Scenario: Damaged record
-- **WHEN** the browser was killed while the record was written and the record is not valid JSON
-- **THEN** the file is offered with `held` 0 and pulled with `offset` 0
-
-### Requirement: Resume point of a stored file
-When the storage holds a file with the content of an item, the engine SHALL open it for itself alone before it sends the `pull`, and SHALL take the `offset` from the record it then reads, never from an earlier list. When it finds at the first frame that another tab has stored the same content in the meantime, it SHALL leave that file unchanged and store the item in a file of its own, from byte 0.
-
-#### Scenario: File stored by another tab after this page started
-- **WHEN** a page pulls a file with `offset` 0, and another tab stored 100 MiB of the same content after the page had read the storage
-- **THEN** the page stores all bytes in a second file, that file equals the source, and the file of the other tab is unchanged
-
-#### Scenario: More bytes than listed
-- **WHEN** a page listed a file with 64 MiB and another tab has stored 128 MiB of it and stopped
-- **THEN** the pull of the page carries `offset` 134217728
-
-### Requirement: File in use by another tab
-While a tab receives a file, no other tab SHALL write to its stored bytes. When the stored bytes are in use before a `pull` is sent, the engine SHALL try again for 10 seconds, because a browser can release them late after a crash, and SHALL then send `fail` with reason `inUse` instead of the `pull`. Other pulled items SHALL NOT wait for this. When the file is in use at the first frame, the engine SHALL send `fail` with reason `inUse` and the `stream` at once.
-
-#### Scenario: Reload after a crash
-- **WHEN** the storage is released 2 seconds after a crash and the item is pulled at once in the new page
-- **THEN** the item is pulled after 2 seconds with the recorded bytes as `offset`
-
-#### Scenario: Two tabs
-- **WHEN** one tab receives a file, and a second tab that finds the stored file is told to pull the same content
-- **THEN** the second tab sends no `pull` for it, the item fails there with reason `inUse` after 10 seconds, and the first tab is not affected
-
-#### Scenario: Lock met at the first frame
-- **WHEN** another tab begins to store the same content after this tab sent its `pull` and before its first frame arrived
-- **THEN** the item fails at once with reason `inUse`, and the next pulled item is received without a pause
-
-### Requirement: Space for a received file
-Before it stores the first byte of a pull, the engine SHALL reserve the full size of the file in the storage. When the browser refuses this or a later write for lack of space, the item SHALL fail with reason `space` and keep its recorded bytes. The engine SHALL NOT refuse a file because of the browser's estimate of free space.
-
-#### Scenario: File larger than the quota
-- **WHEN** a file of 20 GB is pulled and the browser allows 10 GiB
-- **THEN** the item fails with reason `space` before any of its content is stored, and the next pulled item is received
-
-#### Scenario: Estimate too low
-- **WHEN** the browser estimates 10 GiB of free space, allows more, and a file of 12 GiB is pulled
-- **THEN** the file is received
-
-### Requirement: Question for persistent storage
-When the estimate of free space is lower than the bytes a pull still needs, the engine SHALL first ask the browser for persistent storage, once per page, and SHALL wait at most 60 seconds for the answer.
-
-#### Scenario: Question of the browser not answered
-- **WHEN** the browser asks the user about persistent storage and the user does nothing
-- **THEN** the item is pulled after 60 seconds
-
-### Requirement: Making room
-When the browser refuses the space for a file, the engine SHALL remove copies that were saved more than 10 minutes ago, the oldest first and only as many as needed. When all of them together would not be enough, it SHALL remove none and the item SHALL fail with reason `space`.
-
-#### Scenario: Several large files in a row
-- **WHEN** the browser allows 10 GiB, two files of 4 GiB were received and saved 15 minutes ago, and a third one of 4 GiB is pulled
-- **THEN** the copy of the first file is removed, that of the second one stays, and the third file is received
-
-#### Scenario: Not enough in any case
-- **WHEN** the browser allows 10 GiB, a file of 4 GiB was saved 15 minutes ago, and a file of 12 GiB is pulled
-- **THEN** the item fails with reason `space` and the saved copy can still be saved again
-
-### Requirement: Space of unfinished files
-An unfinished file that is not being received SHALL occupy only its recorded bytes. After a crash this SHALL be restored when Drop is opened again.
+### Requirement: Only whole downloads end as complete
+The engine SHALL end a download of the browser as complete only when every announced byte was handed to it. In every other case it SHALL make the browser's download fail, as long as the service worker runs. Whatever the browser shows, the engine SHALL NOT report a file as finished whose download was not whole.
 
 #### Scenario: Stopped download
-- **WHEN** the user stops a file of 9 GiB after 100 MiB
-- **THEN** the storage of the site holds about 100 MiB for it and another file of 9 GiB can be received within a quota of 10 GiB
+- **WHEN** the user stops a file of 1 GiB in Drop after 300 MiB
+- **THEN** the browser shows its download as failed or canceled, and Drop shows the file as an offer
 
-### Requirement: Removal of stored files
-The engine SHALL delete the stored bytes of an item that is withdrawn, dismissed before it was saved, or failed with reason `size`. When a page starts and every 10 minutes, it SHALL delete copies saved more than 1 hour ago, and files not saved and not written for 7 days. It SHALL NOT delete what another tab is receiving or owns.
+#### Scenario: Session ends during a download
+- **WHEN** the session ends while a file is being received
+- **THEN** the browser shows its download as failed or canceled, and the file is reported as failed with reason `sessionEnded`
 
-#### Scenario: Old copy
-- **WHEN** Drop is opened 2 hours after a file was saved and its tab is closed
-- **THEN** the stored copy is deleted
+### Requirement: Beginning of a download
+A download of the browser SHALL begin when the first content of its file or zip arrives, for empty files at their end, and SHALL need no tap. When the browser has not begun it 60 seconds later, for example because it does not allow several downloads, the engine SHALL end it as interrupted with reason `refused` and go on with the next pulled file.
 
-#### Scenario: Old unfinished file
-- **WHEN** Drop is opened 8 days after a download was interrupted
-- **THEN** its stored bytes and its record are deleted
+#### Scenario: File in the queue
+- **WHEN** a user pulls two files one after the other
+- **THEN** the browser lists the download of the second one only when its first content arrives
 
-#### Scenario: Finished but not saved
-- **WHEN** a file was finished 3 hours ago and is not saved yet, because other files of the same pull are still running
-- **THEN** its copy is kept
+#### Scenario: Several downloads not allowed
+- **WHEN** the browser refuses the second download that no user action preceded
+- **THEN** the file is an offer again with reason `refused`, and the sender does not show it as failed
 
-### Requirement: Owner of a finished file
-A finished file SHALL belong to the page that finished it. While that page is open, no other tab SHALL list, confirm, reuse or remove the file. A page MAY take over a finished file of a page that is not open any more, and SHALL first record itself as the owner. A page SHALL count as open only when its lock cannot be taken within 1 second, because a browser can release the lock of a reloaded page late.
+#### Scenario: Empty file
+- **WHEN** a user pulls a file of 0 bytes
+- **THEN** the browser saves an empty file with its name
 
-#### Scenario: Two tabs with the same content
-- **WHEN** tab A finished a file and is open, and the same sender offers the same content to tab B
-- **THEN** tab B shows a new offer, a pull stores a second file, and dismissing it in tab B does not touch the copy of tab A
+### Requirement: Interrupted download
+A download SHALL count as interrupted when it ends before it is complete because the link was lost, or because the browser, its user or the service worker ended it. The file SHALL be an offer again at once, with a reason as `session-feed` states. The engine SHALL send `stop` for it while the link is open, and SHALL NOT send `fail`.
 
-#### Scenario: Two tabs opened after a crash
-- **WHEN** a tab with one finished file that was not saved crashed, and two tabs are opened at the same time
-- **THEN** exactly one of them lists the file
+#### Scenario: Cancelled in the browser
+- **WHEN** the user cancels a running download in the list of the browser while another file is pulled
+- **THEN** the file is an offer again with reason `interrupted`, the sender shows it as offered, and the other file is received
 
-#### Scenario: Space needed in another tab
-- **WHEN** tab B needs space and the only saved copies belong to the open tab A
-- **THEN** no copy is removed and the item fails in tab B with reason `space`
+#### Scenario: Disk full
+- **WHEN** the browser ends a download because the disk is full
+- **THEN** the file is an offer again with reason `interrupted`
 
-### Requirement: Browser without private storage
-When a page cannot write a test file into the private storage of the site at its start for any reason other than a lack of space, it SHALL keep received content in memory instead, with all other rules unchanged.
+### Requirement: No download again by itself
+The engine SHALL NOT pull a file again by itself after its download was interrupted or not begun by the browser. This holds for a returned and for a restarted peer, and with automatic download on: the content SHALL count as refused content of `file-transfer`. Only a pull by the user SHALL download it again, from the first byte.
 
-#### Scenario: Private window
-- **WHEN** a private window without storage receives a file of 100 MiB, and the link is lost and returns in the middle
-- **THEN** the download continues with the bytes in memory as `offset`, and the file is saved
+#### Scenario: Peer returns
+- **WHEN** the link is lost during a download and the peer returns
+- **THEN** no `pull` is sent for the file until the user asks for it
 
-#### Scenario: Reload in a private window
-- **WHEN** the page is reloaded in the middle of a file
-- **THEN** the file is offered with `held` 0
+#### Scenario: Automatic download on
+- **WHEN** automatic download is on, the user cancels a download in the browser, and the sender restarts and offers the file again
+- **THEN** the file is listed as an offer and is not pulled
 
-### Requirement: Limit of files in memory
-A page that keeps files in memory SHALL hold at most 536,870,912 bytes (512 MiB) over all files. Before each pull it SHALL add up the bytes it holds, with every pulled file at its full size. When the new file does not fit, it SHALL remove saved copies, the oldest first and only as many as needed. When all of them together would not be enough, it SHALL remove none and SHALL send `fail` with reason `space` instead of the `pull`.
+### Requirement: Lost link and pulled files
+When the link is lost, every file that was pulled and is not finished SHALL be an offer again with reason `interrupted`, also one whose download had not begun. When the last content of a download had already arrived, the download SHALL be completed instead. With automatic download on, files whose download had not begun SHALL be pulled when they are offered again.
 
-#### Scenario: File too large for memory
-- **WHEN** a file of 600 MiB is pulled in a private window without storage
-- **THEN** the item fails with reason `space` and no content is requested
+#### Scenario: Three files pulled
+- **WHEN** the link is lost while the first of three files, pulled one by one, is received
+- **THEN** its download fails in the browser, all three are offers with reason `interrupted`, and the user can pull each again after the peer returned
 
-#### Scenario: Two files at once
-- **WHEN** two files of 300 MiB are pulled with one command
-- **THEN** the first is received, and the second fails with reason `space` before any of its content is requested
+#### Scenario: Link lost after the last byte
+- **WHEN** the link is lost after all content of a file arrived and before the browser has taken it
+- **THEN** the download completes, the file is reported as finished, and the offer of the returned peer is answered with `ack`
 
-### Requirement: Files the browser already holds
-When an offer has the content identity of a finished file that is still stored and that the page owns or can take over, the engine SHALL reply `ack` without a pull, and SHALL report the item as `done` with a copy that can be saved. Before the reply it SHALL check that the copy still exists.
+### Requirement: Interrupted files across a new link
+An interrupted file SHALL stay in the list when the next link opens, and SHALL keep its reason when it is offered again. When a restarted sender offers it with a new `id`, the new item SHALL take its place. When `offersEnd` arrives and the file was not offered, it SHALL leave the list.
 
-#### Scenario: Receiver reloaded
-- **WHEN** a page received three of five files, is reloaded, and the peer offers all five again
-- **THEN** three are shown as done without a transfer, and two are shown as offers or pulled
+#### Scenario: Sender restarted
+- **WHEN** a download was interrupted and the restarted sender offers the same content with a new `id`
+- **THEN** the list shows the file once, as an offer with reason `interrupted`
 
-#### Scenario: Copy removed
-- **WHEN** the copy of a finished file was removed after 1 hour and the peer offers the file again
-- **THEN** it is shown as a new offer
+### Requirement: Files pulled without a link
+Files that one command pulls while there is no link SHALL be pulled together when the same peer has returned and its `offersEnd` has arrived, as one download of those that it offered again.
 
-### Requirement: Finished files that were never saved
-A finished file that was never saved SHALL stay stored until it is saved or dismissed, for at most 7 days, also after a reload and after `clear`. When a page starts, the engine SHALL take over such files of pages that are not open and list them as items with state `done`. After `clear` it SHALL list those of this page in the same way. For `file-transfer` all of them SHALL count as finished in an earlier run.
+#### Scenario: Pulled while reconnecting
+- **WHEN** the user pulls three offered files with one command while the session is reconnecting, and the peer returns without one of them
+- **THEN** one zip with the other two is downloaded
 
-#### Scenario: Tab closed by the system before saving
-- **WHEN** an iPhone ends the tab after a file was finished and before the user saved it, and the user opens Drop again without a peer
-- **THEN** the file is listed as done and can be saved
+### Requirement: Service worker that stops
+While a download is open the engine SHALL keep the service worker running, also when no content arrives for several minutes. When the worker stops all the same, the engine SHALL notice it within 40 seconds after content began to wait for it, SHALL end the download as interrupted with reason `incomplete`, and SHALL go on with the next pulled file.
 
-#### Scenario: Another tab is still receiving
-- **WHEN** a tab has finished two of five files pulled together and the user opens a second tab
-- **THEN** the second tab does not list the two files
+#### Scenario: Slow sender
+- **WHEN** a sender delivers no content for 5 minutes while the link stays open
+- **THEN** the download goes on afterwards and completes
 
-#### Scenario: Lists cleared
-- **WHEN** a session ended with one saved and one unsaved finished file, and the interface sends `clear`
-- **THEN** only the unsaved file is listed, as done and with a copy that can be saved
+#### Scenario: Worker ended by the browser
+- **WHEN** the browser ends the service worker in the middle of a file and shows the cut file as a finished download
+- **THEN** Drop reports the file as an offer with reason `incomplete`, and never as finished
 
-### Requirement: Confirmation before saving
-The engine SHALL send `ack` when a file is completely stored in the browser. It SHALL NOT wait until the file was saved, because the browser does not tell whether a download was accepted, blocked or cancelled.
+### Requirement: Download that stands still
+A download that takes nothing for 30 seconds while content waits for it SHALL end in the same way as one whose service worker stopped, so that the files behind it are not held up for ever.
 
-#### Scenario: Download blocked
-- **WHEN** the browser blocks the download of a finished file
-- **THEN** the sender shows the file as delivered, and the receiver can save it again
+#### Scenario: Paused by the user
+- **WHEN** the user pauses a download in the browser for 1 minute while another file is pulled
+- **THEN** the paused one ends with reason `incomplete`, and the other file is received
 
-### Requirement: Batches
-The files of one `pull` command SHALL form one batch. Files pulled by automatic download SHALL form one batch until `offersEnd` has arrived and nothing was pulled or running for 1 second. A file that is pulled again on a new link of the same session SHALL stay in its batch. The files that were pulled before a session began and continue in it SHALL form one new batch.
+### Requirement: Page that goes away during a download
+When the page is closed, reloaded, crashes or is ended by the system, its running downloads SHALL fail in the browser within 5 seconds. The browser SHALL NOT be left with a cut file that it shows as finished.
+
+#### Scenario: Reload in the middle of a file
+- **WHEN** a page is reloaded after 200 MiB of a file of 1 GiB
+- **THEN** the browser shows the download as failed or canceled, and the file is an offer when the peer offers it again
+
+#### Scenario: Tab crash
+- **WHEN** the tab crashes during a download
+- **THEN** the browser shows the download as failed or canceled
+
+### Requirement: Confirmation to the sender
+The engine SHALL send `ack` for a file when every byte of its download was handed to the browser, and for the files of a zip when this holds for the whole zip. It SHALL NOT wait for anything after that, because the browser does not tell what becomes of a download.
+
+#### Scenario: Zip not complete yet
+- **WHEN** two of three files of a zip have arrived
+- **THEN** the sender shows none of them as delivered
+
+#### Scenario: Zip complete
+- **WHEN** the end of a zip with three files was handed to the browser
+- **THEN** the sender shows all three as delivered
+
+### Requirement: One pull, one download
+The files of one `pull` command SHALL arrive as one download: a single file as itself, several as one zip that is written while they arrive. The entries of a zip SHALL be the files of the command, in its order, and SHALL NOT change afterwards. A file that is already being downloaded SHALL be left out of a new command.
 
 #### Scenario: Folder pulled
-- **WHEN** a user pulls a folder of 200 files with one command and 2 of them fail
-- **THEN** the other 198 are saved as one zip after the last one has ended
+- **WHEN** a user pulls a folder of 200 files with one command
+- **THEN** the browser shows one download of a zip from the first content on, and at its end the zip holds the 200 files
+
+#### Scenario: File added during the download
+- **WHEN** a watched folder of the sender gets a new file while its zip is downloaded
+- **THEN** the file is a new offer and not part of that zip
+
+### Requirement: Zip that fails
+When a file of a zip fails, is withdrawn, stopped or dismissed, or when its download is interrupted, the whole zip SHALL fail, also when it had not begun. The file that caused it SHALL get its own state and reason. Every other file of the zip SHALL count as interrupted, also one that had arrived completely. Files that the user stopped SHALL be offers without a reason.
+
+#### Scenario: Unreadable file in a folder
+- **WHEN** the sender cannot read the 50th of 200 files that were pulled together
+- **THEN** the download fails in the browser, that file is failed with reason `read`, and the other 199 are offers with reason `interrupted`
+
+#### Scenario: Link lost during a zip
+- **WHEN** the link is lost after 50 of 200 files arrived
+- **THEN** the download fails in the browser, no zip that can be opened is shown as finished, and the returned peer offers all 200 files
+
+#### Scenario: Whole folder stopped
+- **WHEN** the user stops all files of a running zip with one command
+- **THEN** all of them are offers without a reason
+
+### Requirement: Automatic download as one pull
+With automatic download on, the engine SHALL pull offered files together, as if by one command, once `offersEnd` has arrived and no further offer came for 1 second. Files offered later SHALL form the next pull.
 
 #### Scenario: Automatic download of many small files
 - **WHEN** automatic download is on and a peer offers 100 small files one after the other within 2 seconds
-- **THEN** one zip is saved and not 100 files
+- **THEN** one zip with 100 files is downloaded
 
-#### Scenario: Link lost during a batch
-- **WHEN** the link is lost after 50 of 200 files and returns
-- **THEN** nothing is saved until the other 150 files have ended, and then one zip is saved
+#### Scenario: Files offered during the download
+- **WHEN** two more files are offered while that zip is running
+- **THEN** they are downloaded after it as a zip of their own
 
-### Requirement: End of a batch
-A batch SHALL end when none of its files is waiting, running or interrupted, and at the latest when the session ends or a link with another device opens. The engine SHALL then save the finished files of the batch without a further command, except where files leave only through a tap. It SHALL leave out files that were already saved with `save`.
+### Requirement: Downloads without a service worker
+When no service worker of Drop runs 10 seconds after the start of the page, the engine SHALL keep the content of a file or a zip in memory until it is complete and SHALL then hand it to the browser whole. All other rules SHALL stay the same.
 
-#### Scenario: Session ends during a batch
-- **WHEN** the session ends with outcome `lost` after 50 of 200 files pulled together were finished
-- **THEN** the 50 files are saved as one zip
+#### Scenario: Private window
+- **WHEN** a private window without a service worker receives a file of 100 MiB
+- **THEN** the browser saves the whole file at its end
 
-#### Scenario: One file saved earlier
-- **WHEN** the user saves one of three files with `save` while the other two are running
-- **THEN** the zip saved at the end holds only the other two
+#### Scenario: Link lost
+- **WHEN** the link is lost in the middle of such a file
+- **THEN** nothing is saved, and the file is an offer with reason `interrupted`
 
-#### Scenario: All files saved earlier
-- **WHEN** the user saved each finished file of a batch before the batch ended
-- **THEN** nothing is saved at its end
+### Requirement: Limit without a service worker
+Without a service worker one download SHALL have at most 536,870,912 bytes (512 MiB), a zip with everything it holds. A `pull` of more SHALL be refused as a whole with `commandFailed` and reason `fileLimit` before any content is requested. The peer SHALL be sent nothing, and the files SHALL stay as they were. Automatic download SHALL leave such files to the user.
 
-### Requirement: Pace of automatic saves
-The engine SHALL start the saves of ended batches one at a time, each at least 200 ms after the last save it started, also one by `save`, because a browser can drop downloads that start too fast without reporting it. Until its save starts, a file SHALL stay `ready`. `save` SHALL NOT be delayed and SHALL take its files out of the waiting saves. Dismissing a file SHALL drop it from the waiting saves without a download.
+#### Scenario: File too large for memory
+- **WHEN** a file of 600 MiB is pulled in a private window without a service worker
+- **THEN** the command is refused with reason `fileLimit`, and the file stays an offer on both sides
 
-#### Scenario: Thirteen files finish together
-- **WHEN** thirteen separately pulled files finish within one second
-- **THEN** the browser receives thirteen downloads, and each file is reported `saved` only when its own download started
+#### Scenario: Files too large together
+- **WHEN** three files of 200 MiB are pulled with one command there, and then each by its own command
+- **THEN** the first command is refused, and each of the three files is then received
 
-### Requirement: Waiting saves at the end of a session
-When the session ends, the engine SHALL at once save all files that still wait for their automatic save as one save (one file as itself, several as one zip), before it carries out a `clear`. A reload or close of the page SHALL drop the waiting saves, and their files are listed as unsaved finished files at the next visit.
+### Requirement: Files finished in this session
+The tab SHALL remember the content identity of each file that it downloaded completely, until `clear`, and across a reload for as long as it keeps the session. It SHALL NOT keep names or content for this. An offer of such content SHALL be answered with `ack` without a pull and reported as `done`, and SHALL NOT be pulled by automatic download. For `file-transfer` the content SHALL count as finished and still held.
 
-#### Scenario: Session ends while files wait
-- **WHEN** five separately pulled files finish together and the session ends 100 ms later
-- **THEN** the first file was saved by itself at once, the other four arrive as one zip at the end of the session, and all five are reported `saved`
+#### Scenario: Receiver reloaded
+- **WHEN** a page downloaded three of five files, is reloaded, and the peer offers all five again
+- **THEN** three are shown as done without a transfer, and two are shown as offers or pulled
 
-#### Scenario: Page closed while files wait
-- **WHEN** thirteen files finish together and the page is closed one second later
-- **THEN** the files whose save had not started are listed as unsaved finished files at the next visit
+#### Scenario: Lists cleared
+- **WHEN** a session ended after a file was downloaded, the interface sends `clear`, and the same device offers the file in the next session
+- **THEN** it is shown as a new offer
 
-### Requirement: Saving one file
-A batch or `save` command with one file SHALL save that file as itself, under the last segment of its cleaned name. The page SHALL hand it to the browser as a download without reading its content.
+### Requirement: Finished file of a restarted sender
+When a restarted sender offers content that the tab remembers and still lists as finished, the new item SHALL take the place of the listed one, so that the file can be downloaded again under its new `id`. When the user had dismissed the finished file, the new item SHALL stay hidden.
+
+#### Scenario: Sender restarted
+- **WHEN** a file was downloaded and the restarted sender offers it with a new `id`
+- **THEN** the list shows it once, as done and available to be downloaded again
+
+### Requirement: Downloading a finished file again
+A finished file SHALL be available for another `pull` while the present link has offered it and the sender has not withdrawn it. Such a pull SHALL transfer the whole file into a new download. When the link is lost or the file is withdrawn, the file SHALL stay finished and this SHALL end.
+
+#### Scenario: Download deleted by mistake
+- **WHEN** a user deletes a downloaded file and pulls it again while the sender is connected
+- **THEN** the file is transferred again and saved as a new download
+
+#### Scenario: After a reconnect
+- **WHEN** the link is lost after a file was finished, and the same peer returns
+- **THEN** the file stays finished and cannot be pulled again
+
+#### Scenario: Withdrawn by the sender
+- **WHEN** the sender removes a delivered file from its list
+- **THEN** the file stays finished at the receiver and cannot be pulled again
+
+### Requirement: Second download that ends early
+When a second download of a finished file does not complete for any reason, the file SHALL stay finished, because the first download is whole, and SHALL carry a reason as `session-feed` states. It SHALL NOT wait for its peer, and SHALL stay in the list when the peer returns without offering it.
+
+#### Scenario: Link lost during the second download
+- **WHEN** the link is lost while a finished file is downloaded again, and the same peer returns
+- **THEN** the second download fails in the browser, and the file stays in the list as done, after `offersEnd` too
+
+#### Scenario: Withdrawn during the second download
+- **WHEN** the sender removes the file while it is downloaded again
+- **THEN** the second download fails in the browser, and the file stays done and cannot be pulled again
+
+### Requirement: Name of a single file
+A single file SHALL be downloaded under the last segment of its cleaned name. Characters that the browser does not accept MAY be replaced by it.
 
 #### Scenario: File from a folder
 - **WHEN** a user pulls only `photos/2026/a.jpg`
 - **THEN** the browser saves `a.jpg`
 
+#### Scenario: Accents and emoji
+- **WHEN** a user pulls `Relatório 📈.pdf`
+- **THEN** the browser saves a file with this name
+
 ### Requirement: No peer content on the site
-The engine SHALL hand a received file to the browser only as type `application/octet-stream`, and SHALL NOT open, render or run it under the address of Drop.
+The engine SHALL hand a received file to the browser only as a download of type `application/octet-stream`, and SHALL NOT open, render or run it under the address of Drop.
 
 #### Scenario: HTML file with a script
-- **WHEN** a peer sends `invoice.html` with a script and the user saves it
+- **WHEN** a peer sends `invoice.html` with a script and the user downloads it
 - **THEN** the browser downloads the file and the script does not run
 
-### Requirement: Saving several files as a zip
-Several files SHALL be saved as one zip without compression, put together from the stored files without copying their content. The zip SHALL state the CRC-32, size and modification time of each file, with the time in the time zone of the browser. It SHALL use the 64-bit form only for what needs it: a size or position of 4,294,967,295 bytes or more, or 65,535 files or more.
+### Requirement: Content of a zip
+A zip SHALL hold its files without compression, with the CRC-32, size and modification time of each, and with the time in the time zone of the browser. It SHALL use the 64-bit form only for what needs it: a size or position of 4,294,967,295 bytes or more, or 65,535 files or more. Programs that read a zip from its start to its end without jumping SHALL be able to unpack it.
 
 #### Scenario: Usual zip
-- **WHEN** three files of together 100 MB are saved
+- **WHEN** three files of together 100 MB are downloaded as a zip
 - **THEN** the zip needs no 64-bit records and other programs unpack three files that equal their sources
 
 #### Scenario: Large zip
-- **WHEN** one file of 5 GiB and one after it are saved together
+- **WHEN** one file of 5 GiB and one after it are downloaded together
 - **THEN** both are unpacked unchanged by a program that supports 64-bit zips
+
+#### Scenario: Names with accents
+- **WHEN** a zip with `férias/praia é.jpg` is unpacked on Linux with the program `unzip`
+- **THEN** the file has this name
 
 ### Requirement: Names inside a zip
 The entries of a zip SHALL have the cleaned names with their folders, in UTF-8 and marked as such. When a name is already used by another entry, compared without regard to case, or by a folder of another entry, the entry SHALL get the first free name of the form `name (n).ext`, as for files stored by name.
 
 #### Scenario: Equal names
-- **WHEN** `a.txt` and `A.txt` are saved together
+- **WHEN** `a.txt` and `A.txt` are downloaded together
 - **THEN** the zip holds `a.txt` and `A (1).txt`
 
 #### Scenario: Path traversal
@@ -348,40 +373,15 @@ The entries of a zip SHALL have the cleaned names with their folders, in UTF-8 a
 - **THEN** the offer is rejected as in `file-transfer`, and no zip can hold that name
 
 ### Requirement: Name of a zip
-When all names of a zip begin with the same folder, the zip SHALL be named after it, for example `photos.zip`. Otherwise it SHALL be named `Drop-<year>-<month>-<day>-<hour><minute>.zip` in the time of the browser.
+When all names of a zip begin with the same folder, the zip SHALL be named after it, for example `photos.zip`. Otherwise it SHALL be named `Drop-<year>-<month>-<day>-<hour><minute>.zip` with the time of the pull in the time zone of the browser.
 
 #### Scenario: One folder
-- **WHEN** `photos/a.jpg` and `photos/trip/b.jpg` are saved together
+- **WHEN** `photos/a.jpg` and `photos/trip/b.jpg` are downloaded together
 - **THEN** the zip is named `photos.zip` and holds both files under `photos/`
 
 #### Scenario: Loose files
-- **WHEN** `a.jpg` and `notes.txt` are saved together on 25 December 2026 at 15:30
+- **WHEN** `a.jpg` and `notes.txt` are downloaded together on 25 December 2026 at 15:30
 - **THEN** the zip is named `Drop-2026-12-25-1530.zip`
-
-### Requirement: Saving in an iOS home-screen app
-In an app opened from the iOS home screen the engine SHALL save nothing by itself, because a download there leaves the user in a preview without a way back. It SHALL report `saveByTap`, and SHALL open the share sheet with the file or the zip when it receives `save`. A share sheet that the user closes SHALL leave the copy as it was.
-
-#### Scenario: File finished
-- **WHEN** a file is finished in a home-screen app
-- **THEN** its copy is reported as ready, nothing is opened, and `save` opens the share sheet
-
-#### Scenario: Share sheet closed
-- **WHEN** the user closes the share sheet without a choice
-- **THEN** the copy stays ready and `save` works again
-
-### Requirement: Share sheet refused
-When the browser cannot share the file or refuses to open the share sheet in an iOS home-screen app, the engine SHALL leave the copy as it was and answer the `save` with `commandFailed` and reason `share`. It SHALL NOT start a normal download instead.
-
-#### Scenario: File that cannot be shared
-- **WHEN** the browser states that it cannot share a finished zip and the interface sends `save`
-- **THEN** the feed sends `commandFailed` with command `save` and reason `share`, the copy stays ready, and no download starts
-
-### Requirement: Saving again
-A copy SHALL stay stored for 1 hour after it was last handed to the browser, and `save` SHALL hand it over again during that time, unless its space was needed for another file.
-
-#### Scenario: Download deleted by mistake
-- **WHEN** a user deletes a saved file and asks to save it again after 30 minutes
-- **THEN** the browser downloads it again without the peer
 
 ### Requirement: Offers of chosen files
 The engine SHALL offer a file under its name, or under its path when it came with a folder, with the modification time that the browser states. It SHALL read only the first 65,536 bytes before the offer. Offers SHALL follow the order in which the files were added.
@@ -428,7 +428,7 @@ When the page becomes visible, is resumed, or the browser reports that it is onl
 
 #### Scenario: Phone unlocked after 2 minutes
 - **WHEN** a phone is unlocked after 2 minutes and both connections are dead
-- **THEN** the engine begins to connect again within 6 seconds, and the interrupted transfer continues from the recorded bytes
+- **THEN** the engine begins to connect again within 6 seconds, a file that the page was sending to a native client continues, and an interrupted download waits for the user
 
 #### Scenario: Phone unlocked after 12 minutes
 - **WHEN** a guest loses its link, its phone is locked a few seconds later, and is unlocked after 12 minutes
@@ -464,12 +464,12 @@ When the page is closed or reloaded, the engine SHALL close its link and its sig
 - **THEN** the guest reports that it is reconnecting and its session does not end
 
 ### Requirement: Differences from native clients
-The browser client SHALL meet all requirements of `file-transfer` except those stated for native clients. A single saved file SHALL get the time of its download instead of the `mtime` of its offer. The browser client SHALL NOT look for received files in the download folder of the user, and SHALL leave free names there to the browser.
+The browser client SHALL meet all requirements of `file-transfer` except those stated for native clients and where this capability says otherwise. A single file SHALL get the time of its download instead of the `mtime` of its offer. The browser client SHALL NOT look for received files in the download folder of the user, and SHALL leave free names there to the browser.
 
 #### Scenario: Old photo
-- **WHEN** a single photo with an `mtime` in 2019 is received and saved
-- **THEN** the saved file has the time of the download, while the same photo inside a zip has its time of 2019
+- **WHEN** a single photo with an `mtime` in 2019 is received
+- **THEN** the downloaded file has the time of the download, while the same photo inside a zip has its time of 2019
 
-#### Scenario: File saved last week
-- **WHEN** a peer offers a file that the user received and saved a week ago
+#### Scenario: File downloaded last week
+- **WHEN** a peer offers a file that the user downloaded a week ago in an earlier session
 - **THEN** it is shown as a new offer

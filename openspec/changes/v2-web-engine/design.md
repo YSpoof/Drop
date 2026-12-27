@@ -203,7 +203,7 @@ A user can have deleted the file, and the browser does not tell. For that the ro
 - The CRC-32 of each file follows its content in a data descriptor. The entries are deflate streams of stored blocks, which readers that do not seek accept too (Java, Android). The headers say that the zip was made on Unix with a regular file mode, because the old `unzip` of Linux ignores the UTF-8 mark otherwise.
 - No file of it is acknowledged before the whole zip is closed. An acknowledged file is not offered again after a lost link, so an early `ack` would leave the user with a cut zip and no way to repeat it. Until then its files are `receiving` with all their bytes, and `sent` at the sender.
 
-**What fails a zip:** a file of it fails at either side, is withdrawn, stopped or dismissed, the link is lost, or the download itself ends. The whole download is then aborted, also when it had not begun. The file that caused it gets its own state and reason, and all others are offered again with the note `interrupted`. When the user stopped or dismissed files, those get no note. A zip without the missing file would look whole, and version 1 made just that.
+**What fails a zip:** a file of it fails at either side, is withdrawn, stopped or dismissed, the link is lost, or the download itself ends. The whole download is then aborted, also when it had not begun. The file that caused it gets its own state and reason, and all others are offered again with the note `interrupted`. Files that the user stopped or dismissed get no note, and files that were finished before stay finished. A zip without the missing file would look whole, and version 1 made just that.
 
 A file that is in a running download is left out of a new pull. Each pull given without a link is sent when the link is back and `offersEnd` has arrived, as one download of those of its files that were offered again; the others are gone.
 
@@ -291,6 +291,7 @@ Why the feed has more than D12:
 
 - An interrupted download is `available` with a reason and not `failed`: nothing is wrong with the file, the sender shows it as offered, and the action is the ordinary one. `interrupted` stays a state of native engines, whose downloads continue by themselves; the browser engine never sends it.
 - Such an item does not leave the list when the next link opens, as other offers do. It stays until `offersEnd`, like a failed one, and keeps its reason when it is offered again under the same `id`, or in its place under a new one (`replaces`).
+- For automatic download, the content of an interrupted file counts as refused (change 2, "Refused content"), with one exception: a file whose download had not begun when the link was lost is pulled when it is offered again. The user asked for nothing in particular there, and nothing was cut.
 - With `done`, the reason belongs to a second download: the file of the first one is whole. A failure that the peer reports for a second download is `interrupted` there too.
 - `incomplete` says more than `interrupted`: the browser may show the cut file as finished.
 - `transfersEnded` counts an interrupted download as `failed`, because nothing goes on by itself. A native engine still counts its interrupted files as running.

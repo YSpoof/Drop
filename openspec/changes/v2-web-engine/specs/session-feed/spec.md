@@ -80,10 +80,10 @@ The feed SHALL report own items with `ownItem {id, addedId, kind, name, size, te
 - **THEN** the feed sends `ownState` with `state` `delivered`
 
 ### Requirement: Events of received items
-The feed SHALL report received items with `offerReceived {id, kind, name, size, held, text, replaces}`, `receivedState {id, state, reason, savedAs}` and `offerRemoved {id}`. `name` SHALL be the cleaned name. `held` SHALL be the bytes already stored. `replaces` SHALL be the `id` of the listed item whose place the new item takes, as `file-transfer` states. `state` SHALL be `available`, `pulled`, `receiving`, `interrupted`, `done`, `failed` or `dismissed`.
+The feed SHALL report received items with `offerReceived {id, kind, name, size, held, text, replaces}`, `receivedState {id, state, reason, savedAs, again}` and `offerRemoved {id}`. `name` SHALL be the cleaned name. `held` SHALL be the bytes already stored, always 0 in a browser. `replaces` SHALL be the `id` of the listed item whose place the new item takes, as `file-transfer` states. `state` SHALL be `available`, `pulled`, `receiving`, `interrupted`, `done`, `failed` or `dismissed`.
 
 #### Scenario: Offer with stored bytes
-- **WHEN** a peer offers a file of which 300 MiB are stored
+- **WHEN** a peer offers a file of which a native engine stored 300 MiB
 - **THEN** `offerReceived` carries `held` 314572800
 
 #### Scenario: Interrupted item offered again by a restarted peer
@@ -94,23 +94,63 @@ The feed SHALL report received items with `offerReceived {id, kind, name, size, 
 - **WHEN** the peer sends a text
 - **THEN** the feed sends `offerReceived` with `kind` `text` and the text, and as the next event `receivedState` with `state` `done`
 
+### Requirement: Interrupted downloads in a browser
+The browser engine SHALL NOT send the state `interrupted`, because its downloads do not continue. It SHALL report an interrupted download with `available`, or with `done` when an earlier download of the file was whole, and with a `reason`: `interrupted`; `incomplete` when the browser may show the cut file as finished; or `refused` when the browser did not begin the download. The next state of the file SHALL end the reason.
+
+#### Scenario: Link lost during a download
+- **WHEN** the link is lost while the browser engine receives a file
+- **THEN** the feed sends `receivedState` with `state` `available` and `reason` `interrupted`
+
+#### Scenario: Pulled again
+- **WHEN** the interface sends `pull` for this file on the next link
+- **THEN** the feed sends `receivedState` with `state` `pulled` and no `reason`
+
+#### Scenario: Service worker already gone
+- **WHEN** the link is lost and the service worker does not confirm within 10 seconds that it ended the download
+- **THEN** the feed sends `receivedState` again with `available` and `reason` `incomplete`
+
+### Requirement: Finished files that can be pulled again
+`again` SHALL be `true` in a `receivedState` with `done` while the present link offers the file, and SHALL be absent otherwise. When this changes, the feed SHALL send `receivedState` with `done` again. `pull` SHALL accept an item in this state. Only the browser engine SHALL send `again`.
+
+#### Scenario: File finished
+- **WHEN** a download has completed while the link is open
+- **THEN** the feed sends `receivedState` with `state` `done` and `again` true
+
+#### Scenario: Offer gone
+- **WHEN** the link is lost, or the sender withdraws the file
+- **THEN** the feed sends `receivedState` with `state` `done` without `again`, no `offerRemoved`, and a later `pull` of the file has no effect
+
 ### Requirement: Reasons
-`reason` of a failed item SHALL be a failure reason of `file-transfer`, or `unknown` for any other string from the peer. A received item that was stopped by the end of the session SHALL have the reason `sessionEnded`, which no peer sends. The feed SHALL carry codes and data, never sentences for the user.
+`reason` of an item with the state `failed` SHALL be a failure reason of `file-transfer`, or `unknown` for any other string from the peer. A received item that was stopped by the end of the session SHALL have the reason `sessionEnded`, which no peer sends. The feed SHALL carry codes and data, never sentences for the user.
 
 #### Scenario: Unknown reason
 - **WHEN** the peer sends `fail` with reason `diskOnFire`
 - **THEN** the event carries `reason` `unknown`
 
 #### Scenario: Session ends during a download
-- **WHEN** a session ends with outcome `lost` while one file is interrupted
+- **WHEN** a session ends with outcome `lost` while the native engine has one interrupted file
 - **THEN** the feed sends `receivedState` with `state` `failed` and `reason` `sessionEnded` for it, and then `sessionEnded`
+
+### Requirement: Files of a zip that is not complete
+A file that a browser engine receives as part of a zip SHALL stay `receiving` until the whole zip is complete, with all its bytes in its last `progress`. All files of the zip SHALL then become `done` one after the other.
+
+#### Scenario: Two of three files arrived
+- **WHEN** two of three files of a zip have arrived and the third one is running
+- **THEN** no `receivedState` with `done` was sent for any of them
 
 ### Requirement: Progress events
 The feed SHALL report running transfers with `progress {id, own, bytes, size}`, where `own` is true for a sent item and `bytes` includes the bytes of earlier attempts that were kept. It SHALL send at most 10 per second and item.
 
 #### Scenario: Resumed download
-- **WHEN** a file of 1 GiB is pulled with an offset of 300 MiB
+- **WHEN** a native engine pulls a file of 1 GiB with an offset of 300 MiB
 - **THEN** its first `progress` carries `bytes` of at least 314572800
+
+### Requirement: Progress of a download in a browser
+In the browser engine `bytes` of a received file SHALL be the bytes that the browser's download has taken in this attempt. It SHALL begin at 0 with each pull.
+
+#### Scenario: Second attempt
+- **WHEN** a download was interrupted at 300 MiB and the file is pulled again
+- **THEN** its first `progress` counts only bytes of the second attempt
 
 ### Requirement: Problems with added files
 The feed SHALL report a problem with an added file or folder with `addedProblem {addedId, path, reason}`. `reason` SHALL be `read` when a file cannot be read, `name` for a name that is too long as `file-transfer` states, and `watch` when a folder cannot be watched and is scanned every 2 seconds instead. With `read` and `name` the file is not offered and gets no `ownItem`. Only a native engine SHALL send `watch`.
@@ -193,11 +233,15 @@ A dismissed item, finished or not, SHALL get `receivedState` with `dismissed` as
 - **THEN** the first gets `receivedState` `dismissed`, and no event for the later one mentions the item
 
 ### Requirement: Refused commands
-The feed SHALL answer a command it cannot carry out with `commandFailed {command, reason}`, where `command` is the type of the command. `reason` SHALL be `state` when the session does not allow it, `text` when a text is empty or longer than 16,384 bytes, `unsupported` when the program cannot run a session, `share` when the share sheet cannot be used for a `save`, and `invalid` for an unknown type or a missing or wrong field. A refused command SHALL change nothing.
+The feed SHALL answer a command it cannot carry out with `commandFailed {command, reason}`, where `command` is the type of the command. `reason` SHALL be `state` when the session does not allow it, `text` when a text is empty or longer than 16,384 bytes, `unsupported` when the program cannot run a session, `fileLimit` when a `pull` asks for more than `browserInfo.fileLimit`, and `invalid` for an unknown type or a missing or wrong field. A refused command SHALL change nothing.
 
 #### Scenario: Text too long
 - **WHEN** the interface sends `addText` with a text of 20,000 bytes
 - **THEN** the feed sends `commandFailed` with command `addText` and reason `text`, and no `ownItem`
+
+#### Scenario: Download too large for this window
+- **WHEN** `browserInfo` carries `fileLimit` 536870912 and the interface sends `pull` for a file of 600 MiB
+- **THEN** the feed sends `commandFailed` with command `pull` and reason `fileLimit`, and the state of the file does not change
 
 #### Scenario: Wrong field
 - **WHEN** the interface sends `join` with `code` `"48"`
@@ -223,14 +267,14 @@ Items SHALL stay in the lists when a session ends, with the states that `file-tr
 - **THEN** it receives both items, one as `delivered` and one as `offered`
 
 ### Requirement: Clearing the lists
-`clear {}` SHALL remove all items of both lists, forget all session events, and start with an empty state and a new `sessionId`. The feed SHALL then send `reset`, the current state and `resetEnd` to every listener, and no event for each removed item. `clear` SHALL be refused with reason `state` during a session. Finished files that a browser has not saved yet are listed again as `browser-transfer` states.
+`clear {}` SHALL remove all items of both lists, forget all session events, and start with an empty state and a new `sessionId`. The feed SHALL then send `reset`, the current state and `resetEnd` to every listener, and no event for each removed item. `clear` SHALL be refused with reason `state` during a session. A browser SHALL also forget which files it has finished.
 
 #### Scenario: Next session with another device
 - **WHEN** a session has ended and the interface sends `clear` and then `host`
 - **THEN** the next guest receives no offer from the earlier session
 
 #### Scenario: Interface after clearing
-- **WHEN** a session has ended with ten items, all received files saved, and the interface sends `clear`
+- **WHEN** a session has ended with ten items and the interface sends `clear`
 - **THEN** every listener receives `reset`, `settings` and `resetEnd` with no item and no session event between them
 
 ### Requirement: Settings
@@ -256,14 +300,14 @@ While the user has stored no name, the engine SHALL send the default name that t
 - **THEN** `settings` carries `name` `""`, and the next signaling connection sends the default name
 
 ### Requirement: End of all transfers
-When the last running or waiting transfer of both directions has ended and none started for 1 second, the feed SHALL send `transfersEnded {received, delivered, failed}` with the number of files that ended in each way since the last such event. A file whose transfer has not ended when the session ends, or when a link with another device opens, SHALL count as `failed`, whatever its state is. Until then an interrupted file SHALL count as running. A text SHALL NOT cause the event.
+When the last running or waiting transfer of both directions has ended and none started for 1 second, the feed SHALL send `transfersEnded {received, delivered, failed}` with the number of files that ended in each way since the last such event. A file whose transfer has not ended when the session ends, or when a link with another device opens, SHALL count as `failed`, whatever its state is. Until then a file with the state `interrupted` SHALL count as running. A text SHALL NOT cause the event.
 
 #### Scenario: Mixed end
 - **WHEN** four files were received, one was delivered and one failed, and nothing runs for 1 second
 - **THEN** the feed sends `transfersEnded` with `received` 4, `delivered` 1 and `failed` 1
 
 #### Scenario: Link lost in between
-- **WHEN** the link is lost during a download
+- **WHEN** the native engine loses the link during a download
 - **THEN** no `transfersEnded` is sent while the session is reconnecting
 
 #### Scenario: Session ends with unfinished files
@@ -275,40 +319,41 @@ When the last running or waiting transfer of both directions has ended and none 
 - **THEN** no `transfersEnded` is sent
 
 ### Requirement: Counting of ended transfers
-A running or waiting download whose offer is removed SHALL count as `failed`. Files that were stopped, declined or removed by their own side SHALL NOT count, so the event MAY carry three zeros. `clear` SHALL drop an event that is still waiting for its quiet second.
+A running or waiting download whose offer is removed, and a download that a browser engine reports with `interrupted`, `incomplete` or `refused`, SHALL count as `failed`. Files that were stopped, declined or removed by their own side SHALL NOT count, so the event MAY carry three zeros. `clear` SHALL drop an event that is still waiting for its quiet second.
 
 #### Scenario: Sender reloads during a download
 - **WHEN** a sender reloads during a download and no longer offers the file on the next link
 - **THEN** `transfersEnded` counts this file as `failed`
+
+#### Scenario: Link lost during a download in a browser
+- **WHEN** the browser engine loses the link while one file is received and nothing else runs
+- **THEN** after 1 second the feed sends `transfersEnded` with `failed` 1, also while the session is reconnecting
 
 #### Scenario: Only stopped files
 - **WHEN** the user stops the only running download and nothing else runs
 - **THEN** the feed sends `transfersEnded` with `received` 0, `delivered` 0 and `failed` 0
 
 ### Requirement: Browser parts of the feed
-`browserInfo`, `sessionSaved`, `copyState`, the command `save` and the adding of files as browser objects SHALL exist only in the browser engine. Another engine SHALL send none of these events and SHALL answer `save` with `commandFailed` and reason `invalid`. An interface SHALL recognize the browser engine by `browserInfo`, which the browser engine sends first after each `reset`.
+`browserInfo`, `sessionSaved`, the field `again`, the reasons of "Interrupted downloads in a browser", the reason `fileLimit` and the adding of files as browser objects SHALL exist only in the browser engine. Another engine SHALL send none of them. An interface SHALL recognize the browser engine by `browserInfo`, which the browser engine sends first after each `reset`.
 
 #### Scenario: Native engine
 - **WHEN** an interface attaches to the native engine
-- **THEN** it receives no `browserInfo` between `reset` and `resetEnd` and offers no action to save
+- **THEN** it receives no `browserInfo` between `reset` and `resetEnd` and offers no action to download a finished file again
 
 ### Requirement: Browser information
-The browser engine SHALL send `browserInfo {storage, fileLimit, saveByTap, missing}`. `storage` SHALL be `disk` or `memory`. `fileLimit` SHALL be the most bytes it can hold and present only with `memory`. `saveByTap` SHALL be true when files leave only through a tap of the user. `missing` SHALL list what the browser lacks to run a session: `secureContext`, `webRtc` or `language`. When `missing` is not empty, `host` and `join` SHALL be refused with reason `unsupported`.
+The browser engine SHALL send `browserInfo {fileLimit, missing}`. `fileLimit` SHALL be the most bytes of one download, and present only while the engine has to keep downloads in memory. When it comes or goes, the engine SHALL send `browserInfo` again. `missing` SHALL list what the browser lacks to run a session: `secureContext`, `webRtc` or `language`. When `missing` is not empty, `host` and `join` SHALL be refused with reason `unsupported`.
 
-#### Scenario: Private window without storage
-- **WHEN** the page runs where the private storage of the site cannot be used
-- **THEN** `browserInfo` carries `storage` `memory` and `fileLimit` 536870912
+#### Scenario: Private window without a service worker
+- **WHEN** a page finds no service worker within 10 seconds after its start
+- **THEN** it sends `browserInfo` with `fileLimit` 536870912
+
+#### Scenario: First visit
+- **WHEN** the service worker is installed 3 seconds after the page was opened for the first time
+- **THEN** no `browserInfo` with a `fileLimit` is sent
 
 #### Scenario: Page without a secure context
 - **WHEN** the page is opened as `http://192.168.0.10:4321/`
 - **THEN** `missing` holds `secureContext`, and `host` is answered with `commandFailed` and reason `unsupported`
-
-### Requirement: Storage that cannot start
-When the storage of the browser engine cannot start at all, not even in memory, `missing` SHALL also hold `storage`. The feed SHALL still send `reset` and `resetEnd`, and SHALL accept the two settings commands.
-
-#### Scenario: Storage worker blocked
-- **WHEN** the browser refuses to load the storage worker
-- **THEN** the interface receives `browserInfo` with `storage` in `missing`, and `host` is refused with reason `unsupported`
 
 ### Requirement: Session kept by the tab
 When a page was loaded and its tab holds the session of an earlier page, the browser engine SHALL send `sessionSaved {role, code, ownItems}` before the first `resetEnd`. `ownItems` SHALL be the number of own files that were not delivered and are gone from the list. The interface continues that session by sending `host`, or `join` with the same code. The event SHALL be sent on later attaching only while no session was started on this page.
@@ -331,25 +376,3 @@ The browser engine SHALL accept files as a list of `File` objects, and as the da
 #### Scenario: Two files and a folder dropped
 - **WHEN** a user drops two files and one folder with three files
 - **THEN** five `ownItem` events with three different `addedId` arrive
-
-### Requirement: Stored copies in a browser
-The browser engine SHALL report the stored copy of finished files with `copyState {ids, state, name}`. `state` SHALL be `ready` when the copy can be saved, `saved` when it was handed to the browser, with `name` as the name of the saved file, and `gone` when it was removed and cannot be saved any more. `saved` SHALL NOT claim that the download succeeded, because a browser does not report it. The last `copyState` of an item SHALL be part of the state on attaching.
-
-#### Scenario: Three files saved as one zip
-- **WHEN** three files pulled together are finished and handed to the browser as `photos.zip`
-- **THEN** each got `copyState` `ready`, and then one `copyState` with `saved`, their three ids and `name` `photos.zip` arrives
-
-#### Scenario: Saved before a reload
-- **WHEN** a file was saved, the page is loaded again and the copy still exists
-- **THEN** the feed reports `copyState` `saved` for it without `name`
-
-### Requirement: Save command
-The browser engine SHALL accept `save {ids}` for items whose copy is `ready` or `saved`: one item is saved as itself, several as one zip. Items without a copy SHALL be left out and reported with `copyState` `gone`. The command SHALL work within the tap that caused it, without waiting for anything first.
-
-#### Scenario: Save again
-- **WHEN** a file was saved 10 minutes ago and the interface sends `save` with its id
-- **THEN** the file is handed to the browser again and `copyState` `saved` is sent
-
-#### Scenario: Copy removed
-- **WHEN** the interface sends `save` with two ids and the copy of one is gone
-- **THEN** the other file is saved as itself, and `copyState` `gone` is sent for the first
