@@ -77,6 +77,8 @@ export function createTrayView({
   // The row under the pointer when it was pressed, and the button of the last click.
   let pressedKey;
   let lastButton;
+  // The element in a tray that has the focus, or lost it because its tray was hidden.
+  let focused;
 
   function newChanges() {
     const none = () => ({levels: new Set(), rows: new Set()});
@@ -284,6 +286,25 @@ export function createTrayView({
     views[side].tab.focus();
   });
 
+  const isShown = (element) => element.checkVisibility({visibilityProperty: true});
+
+  trays.addEventListener("focusin", ({target}) => {
+    focused = target;
+  });
+
+  trays.addEventListener("focusout", ({target}) => {
+    if (isShown(target)) focused = undefined;
+  });
+
+  // A window that became narrow shows the tray in which the user works. The browser
+  // can take the focus from the hidden one before the page knows of the new size.
+  function followFocus(side) {
+    if (side === openSide || !focused || !views[side].tray.contains(focused) || isShown(focused)) return;
+    const element = focused;
+    show(side);
+    element.focus(quiet);
+  }
+
   for (const side of sides) {
     const {tray, list, parts} = views[side];
     const redraw = () => {
@@ -293,8 +314,7 @@ export function createTrayView({
     parts.scroller.addEventListener("scroll", redraw, {passive: true});
     let width = 0;
     const observer = new ResizeObserver(() => {
-      // A window that became narrow shows the tray in which the user works.
-      if (side !== openSide && tray.contains(document.activeElement)) show(side);
+      followFocus(side);
       if (tray.clientWidth !== width) list.resize();
       width = tray.clientWidth;
       redraw();

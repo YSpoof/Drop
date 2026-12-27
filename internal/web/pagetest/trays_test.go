@@ -131,6 +131,14 @@ func TestWindowMadeWider(t *testing.T) {
 	p.do(`document.querySelector("#receivedTray [data-part=scroller]").scrollTop = 0`)
 	p.wantText(row("received", 1)+" [data-part=detail]", "768,0 KB de 1,0 MB")
 	p.wantNoCommand()
+
+	// Without the focus in a tray, the one that was opened last stays.
+	p.resize(1200)
+	p.do(`feed.view.show("own"); document.activeElement.blur()`)
+	p.resize(600)
+	p.do("")
+	p.wantVisible("#ownTray", true)
+	p.wantVisible("#receivedTray", false)
 }
 
 func TestTraySummary(t *testing.T) {
