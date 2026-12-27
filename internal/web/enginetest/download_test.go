@@ -65,7 +65,13 @@ func newDownloadSite(t *testing.T) *downloadSite {
 
 func (s *downloadSite) load(t *testing.T, d downloader) downloadTab {
 	t.Helper()
-	tab := d.open(t, s.URL+AssetPath+"test/download.html")
+	return s.loadAt(t, d, "")
+}
+
+// loadAt loads the page with a query, "?memory" for the way without a worker.
+func (s *downloadSite) loadAt(t *testing.T, d downloader, query string) downloadTab {
+	t.Helper()
+	tab := d.open(t, s.URL+AssetPath+"test/download.html"+query)
 	waitUntil(t, "the service worker", defaultTimeout, func() bool { return tab.eval(t, "globalThis.ready") == "true" })
 	return tab
 }
@@ -226,6 +232,44 @@ func TestDownloadArrives(t *testing.T) {
 			checkContent(t, d, name, 6*mib)
 		}
 		checkMode(t, tab, "stream")
+	})
+}
+
+// Chrome takes ten clicks on <a download> within a second and drops the others
+// without a word, so files from memory come one at a time. It does not count the
+// frames of the streams, which all open at once.
+func TestManyDownloadsAtOnce(t *testing.T) {
+	inBrowsers(t, func(t *testing.T, d downloader) {
+		for mode, query := range map[string]string{"memory": "?memory", "stream": ""} {
+			t.Run(mode, func(t *testing.T) {
+				tab := newDownloadSite(t).loadAt(t, d, query)
+				var names []string
+				for i := range 13 {
+					name := fmt.Sprintf("%s%d.bin", mode, i)
+					names = append(names, name)
+					send(t, tab, file{ID: name, Name: name, Size: 1 << 10, Hold: true})
+				}
+				waitUntil(t, "the content of all files", defaultTimeout, func() bool {
+					return tab.eval(t, "Object.keys(sent).length") == fmt.Sprint(len(names))
+				})
+				checkMode(t, tab, mode)
+				tab.eval(t, "void Object.keys(sent).forEach((id) => endFile(id))")
+				for _, name := range names {
+					waitForSink(t, tab, name, "done", defaultTimeout)
+				}
+				time.Sleep(2 * time.Second) // a late one would still count
+				arrived := 0
+				for _, name := range names {
+					if stateOf(t, d, name) == "completed" {
+						arrived++
+						checkContent(t, d, name, 1<<10)
+					}
+				}
+				if arrived != len(names) {
+					t.Errorf("%d of %d files arrived: %v", arrived, len(names), d.list(t))
+				}
+			})
+		}
 	})
 }
 

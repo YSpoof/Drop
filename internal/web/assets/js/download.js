@@ -27,6 +27,9 @@ const maxUnanswered = 2;
 const frameTime = 600_000;
 // How long after its click the browser can still need an object URL.
 const clickTime = 60_000;
+// Chrome takes ten clicks of a page within a second and drops the others without a
+// word (measured). The frames of the streams do not count.
+const clickPause = 200;
 
 /**
  * Why a download failed. `canceled`: the user or the browser ended it.
@@ -112,6 +115,9 @@ export function createDownloads({
   const {setTimeout, clearTimeout} = timers;
   /** The open downloads. */
   const sinks = new Set();
+  /** What hands over the files that are complete in memory, in the order of their ends. */
+  const handOvers = new Set();
+  let handOverTimer; // runs for a pause after each click
   /** @type {DownloadMode | undefined} */
   let mode;
   let closed = false;
@@ -343,18 +349,45 @@ export function createDownloads({
     return null;
   }
 
+  function handNextOver() {
+    const [handOver] = handOvers;
+    if (!handOver || handOverTimer !== undefined) return;
+    handOvers.delete(handOver);
+    handOverTimer = setTimeout(() => {
+      handOverTimer = undefined;
+      handNextOver();
+    }, clickPause);
+    handOver();
+  }
+
   function createMemory({name, size}) {
     let parts = [];
     let held = 0;
     let error = null;
     let ended = false;
+    const done = Promise.withResolvers();
     const closed = Promise.withResolvers();
+    done.promise.catch(() => {}); // the caller may never call end
 
     function fail(reason) {
       if (!sinks.delete(sink)) return;
+      handOvers.delete(handOver);
       parts = [];
       error = new DownloadError(reason);
+      done.reject(error);
       closed.resolve(reason);
+    }
+
+    function handOver() {
+      sinks.delete(sink);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob(parts, {type: "application/octet-stream"}));
+      link.download = name;
+      link.click();
+      parts = [];
+      setTimeout(() => URL.revokeObjectURL(link.href), clickTime);
+      done.resolve();
+      closed.resolve();
     }
 
     const sink = {
@@ -371,17 +404,12 @@ export function createDownloads({
       },
       async end() {
         if (held < size) fail("size");
-        if (error) throw error;
-        if (ended) return;
-        ended = true;
-        sinks.delete(sink);
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(new Blob(parts, {type: "application/octet-stream"}));
-        link.download = name;
-        link.click();
-        parts = [];
-        setTimeout(() => URL.revokeObjectURL(link.href), clickTime);
-        closed.resolve();
+        if (!error && !ended) {
+          ended = true;
+          handOvers.add(handOver);
+          handNextOver();
+        }
+        await done.promise;
       },
       abort: () => fail("aborted"),
       closed: closed.promise,

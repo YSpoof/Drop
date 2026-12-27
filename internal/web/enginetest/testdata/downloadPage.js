@@ -3,7 +3,8 @@
 import {createDownloads} from "../js/download.js";
 import {content, kib, pause} from "./downloadDoubles.js";
 
-const downloads = createDownloads();
+// The address chooses the way without a service worker.
+const downloads = createDownloads(location.search === "?memory" ? {serviceWorker: null} : {});
 const sinks = new Map();
 
 /** How each file ended, by its id: "done" or the reason of the failure. */

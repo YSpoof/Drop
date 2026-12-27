@@ -61,6 +61,16 @@ async function failsWith(reason, cause) {
   equal(held.filter(({name}) => name.startsWith("dropDownload")), []);
 }
 
+// A page without a worker, and sinks that hold all of their content.
+async function openInMemory(count) {
+  const page = createPage(null);
+  const opening = Array.from({length: count}, (_, i) => page.downloads.open({name: `${i}.bin`, size: 8}));
+  await page.pass(10_000);
+  const sinks = await Promise.all(opening);
+  for (const sink of sinks) await sink.write(content(0, 8));
+  return {page, sinks, clicked: () => page.links.map(({download}) => Number.parseInt(download))};
+}
+
 // What the user would get from the memory path.
 async function handedOver({href}) {
   return new Uint8Array(await (await fetch(href)).arrayBuffer());
@@ -509,6 +519,65 @@ export const tests = {
     Object.assign(URL, {revokeObjectURL});
     equal(revoked, [link.href]);
     await throws(() => sink.write(chunk), /TypeError/);
+  },
+
+  // Chrome takes ten clicks within a second and drops the others without a word.
+  async memoryHandsOverOneAtATime() {
+    const {page, sinks, clicked} = await openInMemory(13);
+    const ends = sinks.map((sink) => watch(sink.end()));
+    const closed = sinks.map((sink) => watch(sink.closed));
+    const seen = (list) => list.filter(({state}) => state === "done").length;
+    for (let count = 1; count <= 13; count++) {
+      await pause();
+      equal([clicked().length, seen(ends), seen(closed)], [count, count, count]);
+      await page.pass(199);
+      equal([clicked().length, seen(ends), seen(closed)], [count, count, count]);
+      await page.pass(1);
+    }
+    equal(clicked(), sinks.map((_, i) => i));
+    for (const link of page.links) equal(await handedOver(link), content(0, 8));
+    equal(await Promise.all(sinks.map((sink) => sink.closed)), sinks.map(() => undefined));
+  },
+
+  async memoryPauseAfterTheLastClick() {
+    const {page, sinks: [first, second, third], clicked} = await openInMemory(3);
+    await first.end();
+    await page.pass(150);
+    const end = watch(second.end());
+    await page.pass(49);
+    equal([clicked(), end.state], [[0], "pending"]);
+    await page.pass(1);
+    equal([clicked(), end.state], [[0, 1], "done"]);
+    await page.pass(200);
+    void third.end();
+    equal(clicked(), [0, 1, 2]); // nothing was handed over for 200 ms
+  },
+
+  async abortInTheQueue() {
+    const {page, sinks, clicked} = await openInMemory(4);
+    const ends = sinks.map((sink) => watch(sink.end()));
+    const again = watch(sinks[1].end());
+    sinks[1].abort();
+    sinks[0].abort(); // it was handed over
+    equal(await sinks[1].closed, "aborted");
+    await pause();
+    equal([again, ends[1]], Array(2).fill({state: "aborted", ends: 1}));
+    equal((await throws(() => sinks[1].end())).reason, "aborted");
+    await page.pass(200);
+    equal(clicked(), [0, 2]); // the next one does not wait for the gap
+    await page.pass(200);
+    equal([clicked(), ends.map(({state}) => state)], [[0, 2, 3], ["done", "aborted", "done", "done"]]);
+  },
+
+  async closeWithAQueue() {
+    for (const act of [(page) => page.downloads.close(), (page) => page.hide()]) {
+      const {page, sinks, clicked} = await openInMemory(3);
+      const ends = sinks.map((sink) => watch(sink.end()));
+      act(page);
+      equal(await Promise.all(sinks.map((sink) => sink.closed)), [undefined, "aborted", "aborted"]);
+      await page.pass(1000);
+      equal([clicked(), ends.map(({state}) => state)], [[0], ["done", "aborted", "aborted"]]);
+    }
   },
 
   async memoryOfAnEmptyFile() {
