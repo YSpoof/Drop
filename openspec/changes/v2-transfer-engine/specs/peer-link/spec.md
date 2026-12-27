@@ -246,6 +246,13 @@ From its first `paired` on, a guest that receives `paired` with a `peer.deviceId
 - **WHEN** a guest is paired and no link has opened, the server restarts, another host gets the same code, and the guest joins again
 - **THEN** the guest sends `leave`, offers nothing to that host, and its session ends with outcome `lost`
 
+### Requirement: Host of a guest across a restart
+A guest that keeps a session SHALL also keep the `deviceId` of its host from the first `paired` on. A session restored with it and without a peer SHALL take it as that of the first `paired` of its session, and SHALL still count as one that never had an open link.
+
+#### Scenario: Guest reloaded before its first link, code given to another host
+- **WHEN** such a guest is restored and `paired` names another `deviceId`
+- **THEN** it sends `leave`, opens no link, and its session ends with outcome `lost` and reason `invalid`
+
 ### Requirement: Reconnect time limit
 The guest SHALL stop reconnecting and end the session with outcome `lost` when no new link opened within 10 minutes after the link was lost. Only time in which the client could run SHALL count. A client that was suspended SHALL go on with the count it had before. A host SHALL have no such limit.
 
