@@ -120,23 +120,34 @@ The engine SHALL end a download of the browser as complete only when every annou
 - **THEN** the browser shows its download as failed or canceled, and Drop shows the file as an offer
 
 #### Scenario: Session ends during a download
-- **WHEN** the session ends while a file is being received
+- **WHEN** the session ends while a file is being received, or before the browser has taken the last of it
 - **THEN** the browser shows its download as failed or canceled, and the file is reported as failed with reason `sessionEnded`
 
+### Requirement: Ending a download on request
+A stop, a dismissal and the end of the session SHALL end a download at any moment before the browser has taken the last of it, also when all of its content has arrived. A `withdraw` or a lost link SHALL NOT end it once all content has arrived. While the link is open, the engine SHALL send `stop` for the files of a stopped download, also after the end-of-stream frame.
+
+#### Scenario: Small file behind a dialog
+- **WHEN** all content of a file has arrived, a dialog of the browser keeps it from being taken, and the user stops it
+- **THEN** within 1 second the file is an offer again, the sender shows it as offered, and the next pulled file is received
+
 ### Requirement: Beginning of a download
-A download of the browser SHALL begin when the first content of its file or zip arrives, for empty files at their end, and SHALL need no tap. When the browser has not begun it 60 seconds later, for example because it does not allow several downloads, the engine SHALL end it as interrupted with reason `refused` and go on with the next pulled file.
+A download of the browser SHALL begin when the first content of its file or zip arrives, for empty files at their end, and SHALL need no tap. When the browser has not begun it 60 seconds later, the engine SHALL end it as interrupted with reason `refused` and go on with the next pulled file.
 
 #### Scenario: File in the queue
 - **WHEN** a user pulls two files one after the other
 - **THEN** the browser lists the download of the second one only when its first content arrives
 
 #### Scenario: Several downloads not allowed
-- **WHEN** the browser refuses the second download that no user action preceded
+- **WHEN** the browser does not allow a second download without a user action and never asks for its content
 - **THEN** the file is an offer again with reason `refused`, and the sender does not show it as failed
 
 #### Scenario: Empty file
 - **WHEN** a user pulls a file of 0 bytes
 - **THEN** the browser saves an empty file with its name
+
+#### Scenario: Empty file that the browser never asks for
+- **WHEN** the browser does not begin the download of a file of 0 bytes
+- **THEN** the file is not reported as finished, and is an offer with reason `refused` after 60 seconds
 
 ### Requirement: Interrupted download
 A download SHALL count as interrupted when it ends before it is complete because the link was lost, or because the browser, its user or the service worker ended it. The file SHALL be an offer again at once, with a reason as `session-feed` states. The engine SHALL send `stop` for it while the link is open, and SHALL NOT send `fail`.
@@ -150,7 +161,7 @@ A download SHALL count as interrupted when it ends before it is complete because
 - **THEN** the file is an offer again with reason `interrupted`
 
 ### Requirement: No download again by itself
-The engine SHALL NOT pull a file again by itself after its download was interrupted or not begun by the browser. This holds for a returned and for a restarted peer, and with automatic download on: the content SHALL count as refused content of `file-transfer`. Only a pull by the user SHALL download it again, from the first byte.
+The engine SHALL NOT pull a file again by itself after it was pulled and its download was interrupted, begun or not. This holds for a returned and for a restarted peer, and with automatic download on: the content SHALL count as refused content of `file-transfer`. Only a pull by the user SHALL download it again, from the first byte.
 
 #### Scenario: Peer returns
 - **WHEN** the link is lost during a download and the peer returns
@@ -161,11 +172,11 @@ The engine SHALL NOT pull a file again by itself after its download was interrup
 - **THEN** the file is listed as an offer and is not pulled
 
 ### Requirement: Lost link and pulled files
-When the link is lost, every file that was pulled and is not finished SHALL be an offer again with reason `interrupted`, also one whose download had not begun. When the last content of a download had already arrived, the download SHALL be completed instead. With automatic download on, files whose download had not begun SHALL be pulled when they are offered again.
+When the link is lost, every file that was pulled and is not finished SHALL be an offer again with reason `interrupted`, also one whose download had not begun. When the last content of a download had already arrived, the download SHALL be completed instead.
 
 #### Scenario: Three files pulled
 - **WHEN** the link is lost while the first of three files, pulled one by one, is received
-- **THEN** its download fails in the browser, all three are offers with reason `interrupted`, and the user can pull each again after the peer returned
+- **THEN** its download fails in the browser, all three are offers with reason `interrupted`, and each is pulled again only when the user asks, also with automatic download on
 
 #### Scenario: Link lost after the last byte
 - **WHEN** the link is lost after all content of a file arrived and before the browser has taken it
@@ -186,11 +197,15 @@ Files that one command pulls while there is no link SHALL be pulled together whe
 - **THEN** one zip with the other two is downloaded
 
 ### Requirement: Service worker that stops
-While a download is open the engine SHALL keep the service worker running, also when no content arrives for several minutes. When the worker stops all the same, the engine SHALL notice it within 40 seconds, SHALL end the download as interrupted, and SHALL go on with the next pulled file.
+While a download is open the engine SHALL keep the service worker running, also when no content arrives for several minutes. When the worker stops all the same, the engine SHALL notice it within 40 seconds while the page is visible, and in a hidden page as soon as its timers run, SHALL end the download as interrupted, and SHALL go on with the next pulled file.
 
 #### Scenario: Slow sender
 - **WHEN** a sender delivers no content for 5 minutes while the link stays open
 - **THEN** the download goes on afterwards and completes
+
+#### Scenario: Hidden page with late timers
+- **WHEN** the timers of a hidden page run once a minute while its service worker runs
+- **THEN** no download is ended for this reason
 
 #### Scenario: Worker ended by the browser
 - **WHEN** the browser ends the service worker in the middle of a file and shows the cut file as a finished download
@@ -237,7 +252,7 @@ The files of one `pull` command SHALL arrive as one download: a single file as i
 - **THEN** the file is a new offer and not part of that zip
 
 ### Requirement: Zip that fails
-When a file of a zip fails, is withdrawn, stopped or dismissed, or when its download is interrupted, the whole zip SHALL fail, also when it had not begun. The file that caused it SHALL get its own state and reason. Every other file of the zip SHALL count as interrupted, also one that had arrived completely. Files that the user stopped SHALL be offers without a reason.
+When a file of a zip fails, is withdrawn, stopped or dismissed, or when its download is interrupted, the whole zip SHALL fail, also when it had not begun. The file that caused it SHALL get its own state and reason. Every other file of the zip SHALL count as interrupted, also one that had arrived completely. Files that the user stopped SHALL be offers without a reason, or finished as "Second download that ends early" states.
 
 #### Scenario: Unreadable file in a folder
 - **WHEN** the sender cannot read the 50th of 200 files that were pulled together
@@ -274,7 +289,7 @@ When no service worker of Drop runs 10 seconds after the start of the page, the 
 - **THEN** nothing is saved, and the file is an offer with reason `interrupted`
 
 ### Requirement: Limit without a service worker
-Without a service worker one download SHALL have at most 536,870,912 bytes (512 MiB), a zip with everything it holds. A `pull` of more SHALL be refused as a whole with `commandFailed` and reason `fileLimit` before any content is requested. The peer SHALL be sent nothing, and the files SHALL stay as they were. Automatic download SHALL leave such files to the user.
+Without a service worker one download SHALL have at most 536,870,912 bytes (512 MiB), a zip with everything it holds. A `pull` of more SHALL be refused as a whole with `commandFailed` before any content is requested, with reason `fileLimit` for one file and `zipLimit` for several. The peer SHALL be sent nothing, and the files SHALL stay as they were. Automatic download SHALL leave such files to the user.
 
 #### Scenario: File too large for memory
 - **WHEN** a file of 600 MiB is pulled in a private window without a service worker
@@ -282,7 +297,14 @@ Without a service worker one download SHALL have at most 536,870,912 bytes (512 
 
 #### Scenario: Files too large together
 - **WHEN** three files of 200 MiB are pulled with one command there, and then each by its own command
-- **THEN** the first command is refused, and each of the three files is then received
+- **THEN** the first command is refused with reason `zipLimit`, and each of the three files is then received
+
+### Requirement: Service worker that does not answer
+When a pulled file arrives, the service worker does not answer, and the download is above the limit of a page without one, the engine SHALL send `stop` for its files, SHALL report them as they were before the pull, without a reason, and SHALL send `commandFailed` as for a refused `pull`. It SHALL then send the new `browserInfo`, and SHALL do the same with every waiting pull above the limit. Files of automatic download SHALL cause no `commandFailed`.
+
+#### Scenario: Worker silent at the first content
+- **WHEN** a user pulled a file of 2 GiB and then one of 1 MiB, and the service worker does not answer when the first content arrives
+- **THEN** the first file is an offer again, the feed sends `commandFailed` with reason `fileLimit` and `browserInfo` with a `fileLimit`, and the second file is received
 
 ### Requirement: Files finished in this session
 The tab SHALL remember the content identity of each file that it downloaded completely, until `clear`, and across a reload for as long as it keeps the session. It SHALL NOT keep names or content for this. An offer of such content SHALL be answered with `ack` without a pull and reported as `done`, and SHALL NOT be pulled by automatic download. For `file-transfer` the content SHALL count as finished and still held.
@@ -318,7 +340,7 @@ A finished file SHALL be available for another `pull` while the present link has
 - **THEN** the file stays finished at the receiver and cannot be pulled again
 
 ### Requirement: Second download that ends early
-When a second download of a finished file does not complete for any reason, the file SHALL stay finished, because the first download is whole, and SHALL carry a reason as `session-feed` states. It SHALL NOT wait for its peer, and SHALL stay in the list when the peer returns without offering it.
+When a second download of a finished file does not complete for any reason, a stop by the user included, the file SHALL stay finished, because the first download is whole, and SHALL carry a reason as `session-feed` states. It SHALL NOT wait for its peer, and SHALL stay in the list when the peer returns without offering it.
 
 #### Scenario: Link lost during the second download
 - **WHEN** the link is lost while a finished file is downloaded again, and the same peer returns

@@ -95,7 +95,7 @@ The feed SHALL report received items with `offerReceived {id, kind, name, size, 
 - **THEN** the feed sends `offerReceived` with `kind` `text` and the text, and as the next event `receivedState` with `state` `done`
 
 ### Requirement: Interrupted downloads in a browser
-The browser engine SHALL NOT send the state `interrupted`, because its downloads do not continue. It SHALL report a download that ended early with `available`, or with `done` when an earlier download of the file was whole, and with a `reason`: `refused` when the browser did not begin the download, and `interrupted` in every other case. The next state of the file SHALL end the reason.
+The browser engine SHALL NOT send the state `interrupted`, because its downloads do not continue. It SHALL report a download that ended early with `available`, or with `done` when an earlier download of the file was whole, and with a `reason`: `refused` when the browser did not begin the download, and `interrupted` in every other case.
 
 #### Scenario: Link lost during a download
 - **WHEN** the link is lost while the browser engine receives a file
@@ -104,6 +104,17 @@ The browser engine SHALL NOT send the state `interrupted`, because its downloads
 #### Scenario: Pulled again
 - **WHEN** the interface sends `pull` for this file on the next link
 - **THEN** the feed sends `receivedState` with `state` `pulled` and no `reason`
+
+### Requirement: Life of the reason of a download
+The reason SHALL stay with the file until its next `receivedState` with another `state`. A repeat that only changes `again`, or the same state of a file offered again, SHALL carry it too. A first download that the user stopped SHALL have no reason. A stopped second download of a finished file SHALL be `done` with the reason `interrupted`, so that an interface can tell it from a complete one.
+
+#### Scenario: Link lost after a cut second download
+- **WHEN** a second download of a finished file was cancelled in the browser and the link is lost later
+- **THEN** the feed sends `receivedState` with `done` and `reason` `interrupted` and without `again`
+
+#### Scenario: Second download stopped
+- **WHEN** the interface sends `stop` for a finished file that is downloaded again
+- **THEN** the feed sends `receivedState` with `done`, `again` true and `reason` `interrupted`
 
 ### Requirement: Finished files that can be pulled again
 `again` SHALL be `true` in a `receivedState` with `done` while the present link offers the file, and SHALL be absent otherwise. When this changes, the feed SHALL send `receivedState` with `done` again. `pull` SHALL accept an item in this state. Only the browser engine SHALL send `again`.
@@ -229,15 +240,11 @@ A dismissed item, finished or not, SHALL get `receivedState` with `dismissed` as
 - **THEN** the first gets `receivedState` `dismissed`, and no event for the later one mentions the item
 
 ### Requirement: Refused commands
-The feed SHALL answer a command it cannot carry out with `commandFailed {command, reason}`, where `command` is the type of the command. `reason` SHALL be `state` when the session does not allow it, `text` when a text is empty or longer than 16,384 bytes, `unsupported` when the program cannot run a session, `fileLimit` when a `pull` asks for more than `browserInfo.fileLimit`, and `invalid` for an unknown type or a missing or wrong field. A refused command SHALL change nothing.
+The feed SHALL answer a command it cannot carry out with `commandFailed {command, reason}`, where `command` is the type of the command. `reason` SHALL be `state` when the session does not allow it, `text` when a text is empty or longer than 16,384 bytes, `unsupported` when the program cannot run a session, and `invalid` for an unknown type or a missing or wrong field. A refused command SHALL change nothing.
 
 #### Scenario: Text too long
 - **WHEN** the interface sends `addText` with a text of 20,000 bytes
 - **THEN** the feed sends `commandFailed` with command `addText` and reason `text`, and no `ownItem`
-
-#### Scenario: Download too large for this window
-- **WHEN** `browserInfo` carries `fileLimit` 536870912 and the interface sends `pull` for a file of 600 MiB
-- **THEN** the feed sends `commandFailed` with command `pull` and reason `fileLimit`, and the state of the file does not change
 
 #### Scenario: Wrong field
 - **WHEN** the interface sends `join` with `code` `"48"`
@@ -250,6 +257,17 @@ The feed SHALL answer a command it cannot carry out with `commandFailed {command
 #### Scenario: Message without a type
 - **WHEN** the feed receives a message whose `type` is absent or not a string
 - **THEN** it answers `commandFailed` with `command` `""` and reason `invalid`
+
+### Requirement: Pull above the limit
+A browser engine SHALL refuse a `pull` above `browserInfo.fileLimit` with `commandFailed` and reason `fileLimit` when it asks for one file, and `zipLimit` when it asks for several that are too large together. The files SHALL stay as they were. When the engine learns only during the download that there is a limit, the answer comes late, as "Service worker that does not answer" of `browser-transfer` states.
+
+#### Scenario: Download too large for this window
+- **WHEN** `browserInfo` carries `fileLimit` 536870912 and the interface sends `pull` for a file of 600 MiB
+- **THEN** the feed sends `commandFailed` with command `pull` and reason `fileLimit`, and the state of the file does not change
+
+#### Scenario: Several files too large together
+- **WHEN** the interface sends there `pull` for three files of 200 MiB
+- **THEN** the feed sends `commandFailed` with reason `zipLimit`
 
 ### Requirement: Items outlive a session
 Items SHALL stay in the lists when a session ends, with the states that `file-transfer` gives them at the end of a session, until `clear`.
@@ -315,7 +333,7 @@ When the last running or waiting transfer of both directions has ended and none 
 - **THEN** no `transfersEnded` is sent
 
 ### Requirement: Counting of ended transfers
-A running or waiting download whose offer is removed, and a download that a browser engine reports with the reason `interrupted` or `refused`, SHALL count as `failed`. Files that were stopped, declined or removed by their own side SHALL NOT count, so the event MAY carry three zeros. `clear` SHALL drop an event that is still waiting for its quiet second.
+A running or waiting download whose offer is removed, and a download that a browser engine reports with the reason `interrupted` or `refused`, SHALL count as `failed`. Files that were stopped, declined or removed by their own side SHALL NOT count, whatever reason they carry, so the event MAY carry three zeros. `clear` SHALL drop an event that is still waiting for its quiet second.
 
 #### Scenario: Sender reloads during a download
 - **WHEN** a sender reloads during a download and no longer offers the file on the next link
@@ -329,8 +347,15 @@ A running or waiting download whose offer is removed, and a download that a brow
 - **WHEN** the user stops the only running download and nothing else runs
 - **THEN** the feed sends `transfersEnded` with `received` 0, `delivered` 0 and `failed` 0
 
+### Requirement: Own files that are pulled again
+An own file that its peer has acknowledged SHALL NOT count in `transfersEnded` again when the same peer pulls it another time, however that transfer ends.
+
+#### Scenario: Second pull stopped
+- **WHEN** the peer pulls a delivered file again and stops it, and nothing else runs
+- **THEN** the feed reports the file as `delivered`, and sends `transfersEnded` with `delivered` 0 and `failed` 0
+
 ### Requirement: Browser parts of the feed
-`browserInfo`, `sessionSaved`, the field `again`, the reasons of "Interrupted downloads in a browser", the reason `fileLimit` and the adding of files as browser objects SHALL exist only in the browser engine. Another engine SHALL send none of them. An interface SHALL recognize the browser engine by `browserInfo`, which the browser engine sends first after each `reset`.
+`browserInfo`, `sessionSaved`, the field `again`, the reasons of "Interrupted downloads in a browser", the reasons `fileLimit` and `zipLimit` and the adding of files as browser objects SHALL exist only in the browser engine. Another engine SHALL send none of them. An interface SHALL recognize the browser engine by `browserInfo`, which the browser engine sends first after each `reset`.
 
 #### Scenario: Native engine
 - **WHEN** an interface attaches to the native engine
