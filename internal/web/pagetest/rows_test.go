@@ -163,7 +163,7 @@ func TestInterruptedDownloads(t *testing.T) {
 
 	page.atEachWidth(t, "Link lost during a download", func(p *feedPage, wide bool) {
 		p.push(append(begin, offer("r1", "a.pdf", mib), received("r1", "receiving"), progress("r1", false, mib/2, mib))...)
-		want(p, "· recebendo", "", "Cancelar: a.pdf")
+		want(p, "· baixando", "", "Cancelar: a.pdf")
 		p.push(linkState("reconnecting"), because(received("r1", "available"), "interrupted"))
 		want(p, "· disponível", first, "Baixar: a.pdf", "Remover: a.pdf")
 		p.wantText(row("received", 1)+" [data-part=detail]", "1,0 MB")
@@ -194,7 +194,7 @@ func TestInterruptedDownloads(t *testing.T) {
 		p.click(row("received", 1) + " [data-action=downloadAgain]")
 		p.wantCommand("pull", "r1")
 		p.push(received("r1", "pulled"), received("r1", "receiving"))
-		want(p, "· recebendo", "", "Cancelar: a.pdf")
+		want(p, "· baixando", "", "Cancelar: a.pdf")
 		if !p.is(`document.activeElement.dataset.action === "cancel"`) {
 			p.t.Error("the focus has left the row")
 		}

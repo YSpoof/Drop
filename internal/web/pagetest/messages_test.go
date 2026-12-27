@@ -215,10 +215,11 @@ func TestInterruptedMessage(t *testing.T) {
 
 	page.atEachSize(t, "Folder interrupted", "/", func(p *feedPage, wide bool) {
 		p.connectedGuest(append(folder, inState("receiving", ids)...)...)
-		p.push(linkState("reconnecting"))
+		lost := []event{linkState("reconnecting")}
 		for _, id := range ids {
-			p.push(because(received(id, "available"), "interrupted"))
+			lost = append(lost, because(received(id, "available"), "interrupted"))
 		}
+		p.push(lost...)
 		p.pass(1000)
 		p.wantToasts(interruptedMessage)
 		p.wantText(row("received", 1)+" [data-part=word]", "· disponível")
