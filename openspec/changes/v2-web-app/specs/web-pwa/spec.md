@@ -147,7 +147,7 @@ When the files of a share could not be stored, or a share reaches the server bec
 - **THEN** the server answers 303 to `/?shared=failed`, and the page shows the same message
 
 ### Requirement: Finish notification
-When notifications are on and the feed sends `transfersEnded` while the page is hidden, the app SHALL show one system notification with the numbers of that event: how many files arrived, how many were delivered and how many failed. It SHALL show none while the page is visible, while transfers wait for a lost connection, or when all three numbers are 0. A later notification SHALL replace the earlier one.
+When notifications are on and the feed sends `transfersEnded` while the page is hidden, the app SHALL show one system notification with the numbers of that event: how many files arrived, how many were delivered and how many failed. It SHALL show none while the page is visible, while transfers that continue by themselves wait for a lost connection, or when all three numbers are 0. A later notification SHALL replace the earlier one.
 
 #### Scenario: Large download in the background
 - **WHEN** a user starts the download of 12 files, switches to another tab, and all 12 arrive
@@ -158,8 +158,12 @@ When notifications are on and the feed sends `transfersEnded` while the page is 
 - **THEN** no system notification appears
 
 #### Scenario: Connection lost
-- **WHEN** the connection drops while the page is hidden and a file is half received
+- **WHEN** the connection drops while the page is hidden and a file is half sent
 - **THEN** no notification says that the transfers have finished
+
+#### Scenario: Download interrupted
+- **WHEN** the connection drops while the page is hidden and the browser engine was receiving one file
+- **THEN** the notification says that 1 file failed, because its download does not continue by itself
 
 ### Requirement: Notification content
 A notification SHALL NOT contain the names of files, the content of texts, the name of the other device or the code.
