@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -383,7 +382,12 @@ return selectedBrowser.browsingContext.currentWindowGlobal.osPid;`)
 	if _, ours := memoryBelow(p.browser.pid(t))[pid]; !ours {
 		t.Fatalf("%d is no process of this browser", pid)
 	}
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+	// Kill by the process found, so that the file also builds for Windows.
+	process, err := os.FindProcess(pid)
+	if err == nil {
+		err = process.Kill()
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 }
