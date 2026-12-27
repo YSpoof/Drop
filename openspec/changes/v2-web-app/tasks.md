@@ -9,7 +9,7 @@ Every command that builds, generates or tests goes through `scripts/run.sh`, dir
 - [x] 1.1 Pin `github.com/yspoof/templstack` as module and tool to the newest commit on its main branch (task 4.0 raises this pin, once), and `github.com/a-h/templ` to the version it asks for; add `make generate`; ignore `.templstack-*.tmp`; verify that `go tool templstack generate internal/web` runs, that library and tool have the same version in `go.mod`, and that `go mod download` succeeds in a new `golang:1.27-alpine` container with an empty module cache and no credentials; if it does not, use `go mod vendor` as `design.md` D12 states
 - [x] 1.2 Add `internal/web` with layout, one page and an error page in pt-BR, `styles/app.css`, daisyUI through `templstack daisyui`, the two themes with the colours of the mockup, the breakpoint and the font with weights 400 to 700; verify with `ui/uitest` for "Unknown addresses" of the page part, and with a Go test that computes the contrast of the theme pairs for "Readable text"
 - [x] 1.3 Add the kept element of the trays and beside it, outside of it, one row in a `<template>`; verify in a browser that the runtime starts without a console message, that a script that looks the template up by its `id` can clone the row, also after the template was replaced by a new element, and that a change of a signal around the kept element leaves it and its rows untouched
-- [x] 1.4 Add `assets/assets.go` with the file set, `media/` (icon sprite from the mockup, favicon and app icons of v1, preview image) and the entry script; verify that `internal/web` does not import `internal/downloads`, and "Versioned files" with tests on two sets that differ in one file, including a relative import and the storage worker address
+- [x] 1.4 Add `assets/assets.go` with the file set, `media/` (icon sprite from the mockup, favicon and app icons of v1, preview image) and the entry script; verify that `internal/web` does not import `internal/downloads`, and "Versioned files" with tests on two sets that differ in one file, including a relative import and the storage worker address (the storage worker address is superseded by group 10)
 - [x] 1.5 Extend `make vet` with the check of generated files and add `make dev`; verify "Generated files match their sources" by changing a template without generating, "Build without other toolchains" by running `make build` with a `PATH` that holds only Go, Git and the system tools, and "Local development" by an edit and a syntax error while `make dev` runs
 - [x] 1.6 Describe `make generate`, `make dev`, the Tailwind download and `TEMPLSTACK_DEV_HOSTS` in `README.md`; verify that each command shown runs as written
 
@@ -46,7 +46,7 @@ Every command that builds, generates or tests goes through `scripts/run.sh`, dir
 - [x] 5.2 Add `trayView.js` with rows for files, folders and texts, and `rate.js` of `v2-web-engine`; verify "Progress of a running item", "Folders", "Text items" and "Foreign text" with names and texts that hold markup, direction controls and 16 KiB
 - [x] 5.3 Add the actions of rows and folders and the buttons at the bottom; verify "Downloading", "Cancelling" and "Removing from the list" with the commands that reach the scripted feed
 - [x] 5.4 Connect `rowWindow.js`; verify "Long lists stay fast" with 5,000 items as `design.md` D15 states: `Emulation.setCPUThrottlingRate` 4, no long task above 100 ms, at most 101 rows, and the focus
-- [x] 5.5 Add saving and limited storage; verify "Saving received files", "Limited storage" and "Items on the home screen" with `copyState` and `browserInfo` from the scripted feed, that `save` is sent within the click, that `commandFailed` with reason `share` shows its message, and that each of the two discard actions sends one command after the second activation
+- [x] 5.5 Add saving and limited storage; verify "Saving received files", "Limited storage" and "Items on the home screen" with `copyState` and `browserInfo` from the scripted feed, that `save` is sent within the click, that `commandFailed` with reason `share` shows its message, and that each of the two discard actions sends one command after the second activation (superseded by group 10, except for the action that discards the items to send)
 
 ## 6. Adding
 
@@ -63,7 +63,7 @@ Every command that builds, generates or tests goes through `scripts/run.sh`, dir
 
 ## 8. Installed app and service workers
 
-- [x] 8.1 Add `worker/serviceWorker.js` with files and update; verify "Cached files", "Update of the service worker" and "Without a service worker" with two builds served one after the other on one address
+- [x] 8.1 Add `worker/serviceWorker.js` with files and update; verify "Cached files", "Update of the service worker" and "Without a service worker" with two builds served one after the other on one address (superseded by group 10 for "Update of the service worker")
 - [x] 8.2 Add the share target to the worker, the route on the server and `shared.js`; verify "Android share target", "Share target address", "Limit of a share" and "Failed share" with a form that posts three files and one of 200 MiB, a form of another origin, 501 files, a store that refuses, and a request without a worker, and that shared files are added in each start case of `design.md` D4 except the first; note in `design.md` D8 whether a file stays readable after its entry was deleted
 - [x] 8.3 Add `notify.js`, the click in the worker and the setting; verify "Finish notification", "Notification content", "Notification permission" and "Activating a notification" with two open tabs, permission granted and denied through the DevTools protocol, and with no worker and with `leaveV1.js` as the registered worker, where the notification appears after at most 1 second
 - [x] 8.4 Add `install.js` and the install sheet; verify "Install sheet" and "Installation without a browser prompt" with an injected prompt event, an iPhone user agent, display mode `standalone`, and all combinations of missing downloads
@@ -79,6 +79,35 @@ Every command that builds, generates or tests goes through `scripts/run.sh`, dir
 - [ ] 9.5 Check by hand on an Android phone with Chrome: number pad, code from the keyboard, QR code with the camera app, share target, installation, notification, and one transfer with the phone on mobile data and the other device on another network without a shared VPN; note the result in this file
 - [x] 9.6 Rewrite `README.md` for v2 in pt-BR (functions, install, downloads, development) with the deployment notes: tunnel only, one instance, environment variables, analytics setting, way back to v1; verify every command shown
 - [x] 9.7 Verify the whole change: `make vet`, `make test` and `make test-web` exit 0, and `openspec validate v2-web-app --strict` passes
+
+## 10. Streamed downloads
+
+The interface and the server for group 9 of `v2-web-engine`. Design D3, D5, D6, D8 and D9 are the reference.
+
+Order: 10.1, 10.2 and 10.3 in parallel, at any time after 9.1. 10.4 needs the words of 10.3 and the examples of 9.8. 10.5 follows 10.4. 10.6 needs 10.5 and 9.9. 10.7 at any time after 10.3.
+
+(e) Server and worker
+
+- [ ] 10.1 Add `frame-src 'self'` to the policy, and the answer 404 with `no-store` below `/__download__/`; verify "Content Security Policy" and "Download addresses of the service worker" with Go tests, and that the policy of the desktop app is unchanged (`headers.go` is edited in 9.1 already when that unit needed it: then only check it)
+- [ ] 10.2 Verify the worker of 9.1 as part of the page, in `worker_test.go`: "Addresses of running downloads", "Cached files", "Without a service worker", and "Update of the service worker" with two builds served one after the other, once during a download in a second tab and once without one, in Chrome and in Firefox; a page loaded with a forced reload downloads through the worker
+
+(d) Interface
+
+- [ ] 10.3 Change `internal/text`: add the sentences of `web-ui` and design.md D5, and change the limit of a window and the advice for `inUse`; the words that go stay until 10.5, because templates still use them; verify with the tests of the package that every reason of `feed.json` has words
+- [ ] 10.4 Change `trayModel.js` and `rowTexts.js`: `again`, reasons with `available` and `done`, `Baixar de novo` for a file and a folder, `Baixar` on a folder without its failed files, files of a zip that have arrived, no `copyState`; verify in `trayModel_test.js` for "Interrupted download in a row", "Interrupted second download in a row", "Interrupted downloads in a folder", "Files of a running zip", "Downloading", "Downloading everything", "Downloading a file again", "Cancelling" and "Statistics"
+- [ ] 10.5 Change the templates and the other scripts: `rows.templ`, `trays.templ`, `waitingitems.templ`, `strip.templ`, `shell.go` (`Counts` without `Unsaved`), `trayView.js`, `publisher.js`, `shell.js`, `start.js`, `sessionState.js`, `desktop.js` where it names a removed part; remove the words for saving again, unsaved files, the share sheet and missing storage from `internal/text`; generate; verify that nothing says `Salvar de novo`, and "Reconnecting" on both engines, "Items on the home screen", "Window that receives only small files" with a `browserInfo` that comes late and goes again, "Download that is too large for the window" and "Closing the page" with the scripted feed, and that a row with the longest new sentence fits at 320 pixels and at 200 percent text
+
+(f) Page tests
+
+- [ ] 10.6 Rewrite the page tests that saved files: `TestSaving` and `TestSavingOnThePage` go, `TestEndToEndReceiveFile`, `TestEndToEndReceiveFolder`, `TestEndToEndDownloadAll`, `TestEndToEndCancelDownload`, `TestEndToEndLostLink`, `TestEndToEndReloadOfHost`, `TestEndToEndReloadOfGuest` and `TestEndToEndInFirefox` expect streamed downloads; add `Baixar de novo`, a download cancelled in the browser, and leaving during a zip; all with the real worker and the real policy at both sizes; verify that the browser reports no violation of the policy, and take the pictures of the new states for a check by eye
+
+(g) Documentation
+
+- [ ] 10.7 Change `README.md`: the rows `Guardar o que chegou` and `Salvar outra vez`, what a reload and a lost connection mean for a download, several files as one zip that fails as a whole, the limit of a private window, and `Permitir vários downloads` for automatic download; verify every sentence against `browser-transfer` and `web-ui`
+
+(h) Whole change
+
+- [ ] 10.8 Verify the whole change once, together with 9.12 of `v2-web-engine`: `make vet`, `make test` and `make test-web` exit 0, `openspec validate v2-web-app --strict` passes, and the image of 9.1 builds and serves the worker with its module
 
 ## Workflow follow-up
 
