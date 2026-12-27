@@ -188,6 +188,69 @@ export const tests = {
     await page.pass(30_000);
   }),
 
+  // While the sender is silent, nothing else would tell of the end.
+  async closedWithoutACall() {
+    for (const [reason, cause] of [
+      ["canceled", ({worker}) => worker.say({failed: "canceled"})],
+      ["refused", ({worker}) => worker.say({failed: "refused"})],
+      ["size", ({worker}) => worker.say({failed: "size"})],
+      ["worker", ({page}) => page.control(new ScriptWorker())],
+      ["worker", async ({worker, page}) => {
+        worker.alive = false;
+        await page.pass(30_000);
+      }],
+      ["aborted", ({page}) => page.hide()],
+    ]) {
+      const stream = await openStream(8);
+      await stream.sink.write(content(0, 4));
+      const closed = watch(stream.sink.closed);
+      await pause(20);
+      equal(closed.state, "pending");
+      await cause(stream);
+      equal(await stream.sink.closed, reason);
+      equal(closed, {state: "done", ends: 1});
+    }
+  },
+
+  async closedAfterTheEnd() {
+    const {worker, sink} = await openStream(4);
+    await sink.write(content(0, 4));
+    const end = watch(sink.end());
+    const closed = watch(sink.closed);
+    await pause(20);
+    equal(closed.state, "pending");
+    worker.say("done");
+    equal(await sink.closed, undefined);
+    sink.abort();
+    await pause(20);
+    equal([await sink.closed, end.state], [undefined, "done"]);
+  },
+
+  async closedByTheFirstReason() {
+    const {worker, sink} = await openStream(8);
+    worker.say({failed: "canceled"});
+    sink.abort();
+    await pause(20);
+    equal(await sink.closed, "aborted"); // the message was still on its way
+    const other = await openStream(8);
+    other.worker.say({failed: "canceled"});
+    await pause(20);
+    other.sink.abort();
+    equal(await other.sink.closed, "canceled");
+  },
+
+  async closedInMemory() {
+    const downloads = createDownloads({serviceWorker: null, document: {createElement: () => ({click() {}})}});
+    const open = () => downloads.open(file(8));
+    const [whole, aborted, long, short] = [await open(), await open(), await open(), await open()];
+    await whole.write(content(0, 8));
+    await whole.end();
+    aborted.abort();
+    await Promise.allSettled([long.write(content(0, 12)), short.end()]);
+    equal(await Promise.all([whole, aborted, long, short].map(({closed}) => closed)), [undefined, "aborted", "size", "size"]);
+    downloads.close();
+  },
+
   async abortReachesTheWorker() {
     const {sink, received} = await openStream(8);
     await sink.write(content(0, 4));

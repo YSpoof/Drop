@@ -9,10 +9,14 @@ const sinks = new Map();
 /** How each file ended, by its id: "done" or the reason of the failure. */
 globalThis.ends = {};
 globalThis.sent = {};
+/** What the promise closed of each file said, by its id: null for a whole file. */
+globalThis.closedAs = {};
 /** How often another worker took over this page. */
 globalThis.takeovers = 0;
 globalThis.modeOf = () => downloads.mode;
 globalThis.abortFile = (id) => sinks.get(id).abort();
+/** Sends some more of a file that was sent with `hold`. */
+globalThis.sendMore = (id) => sinks.get(id).write(content(0, 256 * kib));
 /** Ends a file that was sent with `hold`, and notes its end. */
 globalThis.endFile = (id) => note(id, sinks.get(id).end());
 
@@ -50,6 +54,7 @@ globalThis.sendFile = async ({id, name, size, bytes = size, hold = false, every 
   try {
     sink = await downloads.open({name, size});
     sinks.set(id, sink);
+    void sink.closed.then((reason) => (globalThis.closedAs[id] = reason ?? null));
     for (let at = 0; at < bytes; at += 256 * kib) {
       const to = Math.min(at + 256 * kib, bytes);
       await sink.write(content(at, to));

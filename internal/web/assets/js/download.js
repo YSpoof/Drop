@@ -68,6 +68,10 @@ export class DownloadError extends Error {
  * @property {() => Promise<void>} end resolves when the browser has taken the
  *   whole file. No write may follow.
  * @property {() => void} abort ends the download as failed; nothing after its end
+ * @property {Promise<DownloadFailure | undefined>} closed settles once and never
+ *   rejects, also while no call is pending: with undefined when the download is
+ *   complete, and with the reason when it ends early. Firefox tells of a cancel by
+ *   its user only when it gets the next bytes.
  */
 
 /**
@@ -161,6 +165,7 @@ export function createDownloads({
     const {port1: port, port2} = new MessageChannel();
     const opened = Promise.withResolvers();
     const done = Promise.withResolvers();
+    const closed = Promise.withResolvers();
     const released = Promise.withResolvers();
     let timer = setTimeout(() => fail("worker"), announceTime);
     let worker = null;
@@ -190,6 +195,7 @@ export function createDownloads({
       opened.reject(error);
       room?.reject(error);
       done.reject(error);
+      closed.resolve(reason);
     }
 
     // Resolves when the page holds the lock, which it does until the end.
@@ -244,6 +250,7 @@ export function createDownloads({
         finish();
         setTimeout(() => frame.remove(), frameTime);
         done.resolve();
+        closed.resolve();
       } else if (data.address) {
         address = data.address;
         clearTimeout(timer);
@@ -290,6 +297,7 @@ export function createDownloads({
         await done.promise;
       },
       abort: () => fail("aborted"),
+      closed: closed.promise,
       checkWorker() {
         if (worker && serviceWorker.controller !== worker) fail("worker");
       },
@@ -326,11 +334,13 @@ export function createDownloads({
     let held = 0;
     let error = null;
     let ended = false;
+    const closed = Promise.withResolvers();
 
     function fail(reason) {
       if (!sinks.delete(sink)) return;
       parts = [];
       error = new DownloadError(reason);
+      closed.resolve(reason);
     }
 
     const sink = {
@@ -357,8 +367,10 @@ export function createDownloads({
         link.click();
         parts = [];
         setTimeout(() => URL.revokeObjectURL(link.href), clickTime);
+        closed.resolve();
       },
       abort: () => fail("aborted"),
+      closed: closed.promise,
     };
     sinks.add(sink);
     return sink;

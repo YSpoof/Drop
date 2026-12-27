@@ -232,7 +232,7 @@ func TestDownloadThatFails(t *testing.T) {
 		underway := func(t *testing.T, name string) {
 			t.Helper()
 			waitUntil(t, "some of "+name, defaultTimeout, func() bool {
-				return stateOf(t, d, name) == "inProgress" && tab.eval(t, fmt.Sprintf("sent[%q] > %d", name, 2*mib)) == "true"
+				return stateOf(t, d, name) == "inProgress" && tab.eval(t, fmt.Sprintf("sent[%q] >= %d", name, 2*mib)) == "true"
 			})
 		}
 
@@ -265,6 +265,25 @@ func TestDownloadThatFails(t *testing.T) {
 			waitForSink(t, tab, "canceled.bin", "canceled", 5*time.Second)
 			waitForState(t, d, "canceled.bin", "canceled", 2*time.Second)
 			checkNothingWhole(t, d, "canceled.bin")
+		})
+		// Nothing is written, so only the promise closed can tell the page.
+		t.Run("canceled while nothing comes", func(t *testing.T) {
+			some := int64(2 * mib)
+			send(t, tab, file{ID: "idle.bin", Name: "idle.bin", Size: 64 * mib, Bytes: &some, Hold: true})
+			underway(t, "idle.bin")
+			time.Sleep(300 * time.Millisecond) // the browser reads it
+			d.cancel(t, "idle.bin")
+			start := time.Now()
+			closed := func() bool { return tab.eval(t, `closedAs["idle.bin"]`) == `"canceled"` }
+			if isFirefox {
+				// It tells the worker only with the next part of the file.
+				time.Sleep(time.Second)
+				t.Logf("closed after 1 s without a part: %t", closed())
+				tab.eval(t, `void sendMore("idle.bin").catch(() => {})`)
+			}
+			waitUntil(t, "the promise closed", 5*time.Second, closed)
+			t.Logf("closed %v after the cancel", time.Since(start))
+			checkNothingWhole(t, d, "idle.bin")
 		})
 		// Firefox tells the worker of it only with the next part of the file.
 		t.Run("canceled before the end", func(t *testing.T) {
