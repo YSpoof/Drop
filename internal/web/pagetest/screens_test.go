@@ -132,7 +132,7 @@ func allScreens() []screen {
 		{"settings", "#settingsSheet:modal", nil, sheet("settings")},
 		{"settingsBlocked", "#settingsSheet:modal #notifyBlocked", nil, blockNotifications + ";" + sheet("settings")},
 		{"stats", "#statsSheet:modal", nil, sheet("stats")},
-		{"statsConfirm", "#statsSheet:modal #resetStats.bg-error-soft", nil, `feed.store.countFile(true, 1_395_864_371); feed.store.countFile(false, 88_000);` + sheet("stats") +
+		{"statsConfirm", "#statsSheet:modal #resetStats.bg-error-soft", nil, `feed.store.countFiles(true, 1_395_864_371); feed.store.countFiles(false, 88_000);` + sheet("stats") +
 			`await feed.drawn(); document.querySelector("#resetStats").click();`},
 		{"install", "#installSheet:modal", nil, sheet("install")},
 		{"installPrompt", "#installSheet:modal #installNow", nil, offerInstall + ";" + sheet("install")},

@@ -31,12 +31,12 @@ export function start(...first) {
     timers: clock.timers,
     send: (command) => sent.push(command),
     onChange: () => notices++,
-    onFinished: (side, bytes) => finished.push([side, bytes]),
+    onFinished: (side, bytes, files) => finished.push(files === 1 ? [side, bytes] : [side, bytes, files]),
   });
   const test = {
     clock,
     finished,
-    /** The files for the statistics, after the events so far. */
+    /** The files for the statistics, after the events so far: side, size, and their number above 1. */
     async counted() {
       await null;
       return finished;

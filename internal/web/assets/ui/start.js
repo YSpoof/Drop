@@ -123,7 +123,7 @@ export async function start({feed, store, host, clock}) {
     send,
     toasts,
     add: (kind) => adder.add(kind),
-    onFinished: (side, bytes) => store.countFile(side === "own", bytes),
+    onFinished: (side, bytes, files) => store.countFiles(side === "own", bytes, files),
     onChange: publisher.itemsChanged,
     ...clock,
   });

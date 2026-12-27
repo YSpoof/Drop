@@ -319,7 +319,7 @@ func TestShellActions(t *testing.T) {
 	}
 	ask("discardAll", "null")
 	p.wantCommand("remove", "added-o1", "added-o2")
-	p.do(`feed.store.countFile(true, 5)`)
+	p.do(`feed.store.countFiles(true, 5)`)
 	ask("resetStats", "null")
 	if p.is("feed.store.values().sentFiles > 0") {
 		t.Error("the statistics were not reset")

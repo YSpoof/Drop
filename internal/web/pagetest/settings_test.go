@@ -352,7 +352,7 @@ func TestStatistics(t *testing.T) {
 
 	page.atEachSize(t, "Reset", "/", func(p *feedPage, wide bool) {
 		const reset = "#resetStats"
-		p.do(`feed.store.resetStats(); feed.store.countFile(true, 5)`)
+		p.do(`feed.store.resetStats(); feed.store.countFiles(true, 5)`)
 		p.attach()
 		p.openMenu(statsSheet)
 		p.wantText(reset, "Zerar estatísticas")

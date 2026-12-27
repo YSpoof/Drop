@@ -192,8 +192,9 @@ const newChanges = () => ({all: false, own: newSideChanges(), received: newSideC
  * @param {(command: FeedCommand) => void} config.send
  * @param {() => void} config.onChange called at the first change after `takeChanges`, while the
  *   model still works: the view reads it later, in its next frame
- * @param {(side: Side, bytes: number) => void} config.onFinished a file for the statistics. A
- *   received one is told in a microtask after its event
+ * @param {(side: Side, bytes: number, files: number) => void} config.onFinished files for the
+ *   statistics, with their size in total. Received ones are told in a microtask after their events:
+ *   a zip finishes all of its files at once
  */
 export function createTrayModel({timers, send, onChange, onFinished}) {
   const {setTimeout, clearTimeout} = timers;
@@ -313,10 +314,14 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
   function countReceived(item, moved) {
     received.push({item, moved});
     queueMicrotask(() => {
-      for (const each of received.splice(0)) {
+      const finished = received.splice(0);
+      if (finished.length === 0) return;
+      let bytes = 0;
+      for (const each of finished) {
         count(each.item, each.moved);
-        onFinished("received", each.item.size);
+        bytes += each.item.size;
       }
+      onFinished("received", bytes, finished.length);
     });
   }
 
@@ -342,7 +347,7 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
           countReceived(item, rest);
         } else {
           moved = rest;
-          if (item.kind === "file" && !draft) onFinished("own", item.size);
+          if (item.kind === "file" && !draft) onFinished("own", item.size, 1);
         }
       }
       item.transferred = false;

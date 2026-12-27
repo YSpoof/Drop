@@ -36,9 +36,9 @@ func TestStoreTwoTabsKeepEachOthersChanges(t *testing.T) {
 	first.Wait(t, "store.values().visits === 2")
 	change(first, second, `store.save({developer: true})`, "developer")
 	change(second, first, `store.save({notify: true})`, "notify")
-	change(first, second, `store.countFile(true, 100)`, "sentFiles === 1")
-	change(second, first, `store.countFile(true, 20)`, "sentFiles === 2")
-	change(second, first, `store.countFile(false, 3)`, "receivedFiles === 1")
+	change(first, second, `store.countFiles(true, 100)`, "sentFiles === 1")
+	change(second, first, `store.countFiles(true, 20)`, "sentFiles === 2")
+	change(second, first, `store.countFiles(false, 3)`, "receivedFiles === 1")
 
 	for _, p := range []*enginetest.Page{first, second} {
 		got := enginetest.Eval[string](t, p, `(({developer, notify, visits, sentFiles, sentBytes, receivedBytes}) =>

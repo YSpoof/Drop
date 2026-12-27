@@ -2,6 +2,7 @@ package pagetest
 
 import (
 	"encoding/json/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -186,6 +187,51 @@ func (p *feedPage) scrollLargeFolder(clock *taskClock) float64 {
 		p.t.Errorf("at the end of the list: %s, %s", got.Last, got.Position)
 	}
 	return work
+}
+
+// finishLargeZip lets a zip of 5,000 files finish, all of them in one task as the
+// engine does, and returns the processor time of the longest task. Each write to
+// the storage of the browser holds up the page, so there is one for all of them.
+func (p *feedPage) finishLargeZip(clock *taskClock) float64 {
+	p.t.Helper()
+	p.do(`feed.store.resetStats()`)
+	events, ids := files("fotos", 5000)
+	p.connectedGuest(append(events, inState("receiving", ids)...)...)
+	p.do(`{
+		window.writes = 0;
+		window.told = 0;
+		const {setItem} = Storage.prototype;
+		Storage.prototype.setItem = function (...entry) { writes++; setItem.apply(this, entry); };
+		for (const name of ["drop:settings", "drop:stats"]) addEventListener(name, () => told++);
+	}`)
+	clock.start()
+	p.push(inState("done", ids)...)
+	work := clock.stop()
+	p.t.Logf("longest task: %.0f ms of the processor", work)
+	if got := enginetest.Eval[[]int](p.t, p.Page, "[writes, told]"); !slices.Equal(got, []int{1, 2}) {
+		p.t.Errorf("%d writes to the storage and %d events of the store, want 1 and 2", got[0], got[1])
+	}
+	p.openMenu(statsSheet)
+	p.wantText("#receivedFiles", "5000 arquivos")
+	p.wantText("#receivedSize", "4,9 GB")
+	return work
+}
+
+func TestManyFilesFinishAtOnce(t *testing.T) {
+	page := openShell(t, "/")
+	page.Page.Timeout *= 2
+	page.atEachSize(t, "Large zip", "/", func(p *feedPage, wide bool) {
+		clock := newTaskClock(p)
+		work := p.finishLargeZip(clock)
+		if work > maxWork {
+			p.visit("/")
+			p.Wait(p.t, started)
+			work = p.finishLargeZip(clock)
+		}
+		if work > maxWork {
+			p.t.Errorf("a task takes %.0f ms of the processor in both tries, want at most %d", work, maxWork)
+		}
+	})
 }
 
 func TestLongLists(t *testing.T) {

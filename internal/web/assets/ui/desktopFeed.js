@@ -408,7 +408,7 @@ export function createDesktopFeed({url = `${location.origin.replace(/^http/, "ws
         const names = Object.keys(changed).filter((name) => changed[name] !== before[name]);
         change(...names.map((key) => ({type: "setPageValue", key, value: String(changed[key])})));
       },
-      countFile() {}, // The app counts.
+      countFiles() {}, // The app counts.
       resetStats: () => change({type: "resetStats"}),
       closeDonation: () => change({type: "closeReminder"}),
     },

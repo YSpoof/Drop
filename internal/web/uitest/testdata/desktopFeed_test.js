@@ -546,7 +546,7 @@ export const tests = {
       const {sentFiles, sentBytes, receivedFiles, receivedBytes} = page.store.values();
       return [sentFiles, sentBytes, receivedFiles, receivedBytes];
     };
-    page.store.countFile(true, 100);
+    page.store.countFiles(true, 100);
     equal(totals(), [3, 3000, 1, 10]);
     page.app.say({...stats, uploadFiles: 4, uploadBytes: 3100});
     equal([totals(), page.take()], [[4, 3100, 1, 10], []]);

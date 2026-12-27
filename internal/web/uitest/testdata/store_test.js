@@ -47,7 +47,7 @@ const fresh = {
 
 // What holds for a store whose values end with the page.
 function memoryOnly(store) {
-  store.countFile(false, 7);
+  store.countFiles(false, 7);
   store.save({developer: true});
   const {developer, receivedFiles} = store.values();
   equal([developer, receivedFiles, store.firstRunDue()], [true, 1, false]);
@@ -97,10 +97,10 @@ export const tests = {
   statisticsCountAndReset() {
     const storage = memory();
     const store = load(storage);
-    store.countFile(true, 100);
-    store.countFile(true, 20);
-    store.countFile(false, 3);
-    store.countFile(false, 0);
+    store.countFiles(true, 100);
+    store.countFiles(true, 20);
+    store.countFiles(false, 3);
+    store.countFiles(false, 0);
     const counted = {...fresh, sentFiles: 2, sentBytes: 120, receivedFiles: 2, receivedBytes: 3};
     equal(store.values(), counted);
     equal(load(storage).values(), {...counted, visits: 2});
@@ -113,7 +113,7 @@ export const tests = {
     const seen = [];
     const stop = store.subscribe((values) => seen.push(values));
     store.save({notify: true});
-    store.countFile(true, 5);
+    store.countFiles(true, 5);
     equal(seen.map(({notify, sentFiles}) => [notify, sentFiles]), [[true, 0], [true, 1]]);
     // What a listener gets is its own copy.
     seen.at(-1).notify = false;
@@ -146,8 +146,8 @@ export const tests = {
     const second = load(storage);
     first.save({developer: true});
     second.save({notify: true});
-    first.countFile(true, 1);
-    second.countFile(true, 2);
+    first.countFiles(true, 1);
+    second.countFiles(true, 2);
     const {developer, notify, sentFiles, sentBytes, visits} = stored(storage);
     equal([developer, notify, sentFiles, sentBytes, visits], [true, true, 2, 3, 2]);
   },
@@ -165,7 +165,7 @@ export const tests = {
   newerVersionWhileThePageIsOpen() {
     const storage = memory();
     const store = load(storage);
-    store.countFile(true, 4);
+    store.countFiles(true, 4);
     const newer = JSON.stringify({version: 2});
     storage.items.set("interface", newer);
     memoryOnly(store);
@@ -190,7 +190,7 @@ export const tests = {
     memoryOnly(store);
     // Once refused, the storage no longer replaces what the page holds.
     storage.refuses.clear();
-    store.countFile(false, 1);
+    store.countFiles(false, 1);
     equal(store.values().receivedFiles, 2);
     equal(stored(storage).visits, 40);
   },

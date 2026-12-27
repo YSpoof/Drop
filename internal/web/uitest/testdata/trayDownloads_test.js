@@ -202,6 +202,7 @@ export const tests = {
   // "Downloading a file again"
   async deletedByMistake() {
     const test = startBrowser(offer("r1", "a", 7), ...running("r1"), done("r1"));
+    await test.counted();
     equal(test.actions("r1"), ["downloadAgain", "remove"]);
     test.model.act("received", "r1", "downloadAgain");
     test.sent({type: "pull", ids: ["r1"]});
@@ -298,11 +299,11 @@ export const tests = {
     const list = ids(3);
     const test = startBrowser(offer("r0", "f/r0", 0), offer("r1", "f/r1"), offer("r2", "f/r2"), offer("x", "x", 7),
       ...list.flatMap(running), ...list.map(done));
-    equal((await test.counted()).length, 3);
+    equal(await test.counted(), [["received", 200, 3]]);
     test.apply(...running("x"), done("x"));
     await test.counted();
     test.apply(...running("r0"), ...running("r1"), received("r2", "pulled"), ...list.map(done), refusedPull("zipLimit"));
-    equal((await test.counted()).slice(3), [["received", 7]]);
+    equal((await test.counted()).slice(1), [["received", 7]]);
   },
   async statisticsOfAnEmptyFile() {
     const test = startBrowser(offer("r1", "a", 0), ...running("r1"), done("r1"));
@@ -340,7 +341,7 @@ export const tests = {
   async reloadDuringASession() {
     const list = ids(3);
     const first = start(...list.flatMap((id) => [offer(id, id), received(id, "receiving"), received(id, "done")]));
-    equal((await first.counted()).length, 3);
+    equal(await first.counted(), [["received", 300, 3]]);
     const second = start(reset, ...list.flatMap((id) => [offer(id, id), received(id, "done")]), resetEnd, session,
       ...list.flatMap((id) => [offer(`new-${id}`, id, 100, {replaces: id}), received(`new-${id}`, "done")]));
     equal([await second.counted(), second.keys()], [[], list]);

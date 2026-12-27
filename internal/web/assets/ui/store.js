@@ -132,12 +132,13 @@ export function createStore({storage, events = window} = {}) {
     /** @param {Partial<Pick<Values, "setupDone" | "notify" | "notifyOffered" | "developer">>} changed */
     save: (changed) => change(() => changed),
     /**
-     * @param {boolean} own the file was sent from here
-     * @param {number} bytes
+     * @param {boolean} own the files were sent from here
+     * @param {number} bytes of all of them
+     * @param {number} [count]
      */
-    countFile(own, bytes) {
+    countFiles(own, bytes, count = 1) {
       const [files, size] = own ? ["sentFiles", "sentBytes"] : ["receivedFiles", "receivedBytes"];
-      change((before) => ({[files]: before[files] + 1, [size]: before[size] + bytes}));
+      change((before) => ({[files]: before[files] + count, [size]: before[size] + bytes}));
     },
     resetStats: () => change(() => noTotals),
     closeDonation: () => change(({visits}) => ({donationAnchor: visits})),
