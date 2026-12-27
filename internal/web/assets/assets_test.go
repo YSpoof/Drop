@@ -56,9 +56,9 @@ func TestEveryFileIsVersioned(t *testing.T) {
 func TestBuildsDoNotMix(t *testing.T) {
 	build := func(worker string) *ui.FileSet {
 		return ui.Files(Path, fstest.MapFS{
-			"ui/web.js":         {Data: []byte(`import "../js/feed.js";`)},
-			"js/feed.js":        {Data: []byte(`new Worker(new URL("./storeWorker.js", import.meta.url));`)},
-			"js/storeWorker.js": {Data: []byte(worker)},
+			"ui/web.js":    {Data: []byte(`import "../js/feed.js";`)},
+			"js/feed.js":   {Data: []byte(`new Worker(new URL("./worker.js", import.meta.url));`)},
+			"js/worker.js": {Data: []byte(worker)},
 		})
 	}
 	older, newer := build("older"), build("newer")
@@ -75,8 +75,8 @@ func TestBuildsDoNotMix(t *testing.T) {
 	}
 
 	feed := resolve(older.URL("ui/web.js"), "../js/feed.js")
-	worker := resolve(feed, "./storeWorker.js")
-	if feed != older.URL("js/feed.js") || worker != older.URL("js/storeWorker.js") {
+	worker := resolve(feed, "./worker.js")
+	if feed != older.URL("js/feed.js") || worker != older.URL("js/worker.js") {
 		t.Errorf("relative addresses leave the build: %s, %s", feed, worker)
 	}
 	if feed == newer.URL("js/feed.js") {

@@ -410,7 +410,9 @@ function isFolder(paths, name) {
 }
 
 // The names inside a zip: a name that another entry or a folder has, without
-// regard to case, gets the first free number, as freeName of names.js gives it.
+// regard to case, gets the first free number, as "name (n).ext". The extension
+// begins at the last dot of the last segment, unless that dot is its first
+// character.
 function entryNames(names) {
   const paths = names.map((name) => name.toLowerCase()).sort();
   const taken = new Set();

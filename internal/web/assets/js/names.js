@@ -1,5 +1,5 @@
-// The names of received files, as CleanName and FreeName of the Go package
-// transfer handle them.
+// The names of received files, as CleanName of the Go package transfer handles
+// them.
 
 const maxNameBytes = 1024;
 const driveSegment = /^[A-Za-z]:$/;
@@ -33,26 +33,4 @@ export function cleanName(name) {
   const segments = name.split("/");
   if (driveSegment.test(segments[0]) || segments.some((segment) => ["", ".", ".."].includes(segment))) return null;
   return segments.map(cleanSegment).join("/");
-}
-
-/**
- * Returns name, a cleaned name, when exists reports that it is free, and
- * otherwise the first free name of the form "name (n).ext" in the same
- * directory, with n from 1. The extension begins at the last dot of the last
- * segment, unless that dot is its first character. An error of exists ends the
- * search.
- *
- * @param {string} name
- * @param {(candidate: string) => boolean | Promise<boolean>} exists
- * @returns {Promise<string>}
- */
-export async function freeName(name, exists) {
-  let dot = name.lastIndexOf(".");
-  // No dot in the last segment, or only one at its start.
-  if (dot <= name.lastIndexOf("/") + 1) dot = name.length;
-  let candidate = name;
-  for (let n = 1; await exists(candidate); n++) {
-    candidate = `${name.slice(0, dot)} (${n})${name.slice(dot)}`;
-  }
-  return candidate;
 }

@@ -50,7 +50,7 @@ All files are in `internal/web/assets/js/`. Each one is an ES module with relati
 | Module | Job | Lines | Pure |
 |---|---|---|---|
 | `wire.js` | Messages of `ctrl` and signaling: build, check, limits; data frames; splitting of long pulls | 200 | yes |
-| `names.js` | Check, clean, free name | 70 | yes |
+| `names.js` | Check and clean a name | 36 | yes |
 | `crc32.js` | CRC-32 that can be continued | 45 | yes |
 | `zipStream.js` | A zip as a stream while its files arrive, and its exact length before | 330 | yes |
 | `rate.js` | Speed and remaining time from `progress` events, for the interface | 35 | yes |
