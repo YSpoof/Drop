@@ -9,6 +9,7 @@ import {createInstall} from "./install.js";
 import {notify} from "./notify.js";
 import {start} from "./start.js";
 import {createStore} from "./store.js";
+import {reloadForStyles} from "./styles.js";
 
 const {build, shareLink, analytics} = document.documentElement.dataset;
 
@@ -34,4 +35,4 @@ async function startPage() {
 }
 
 // The error page loads this module too and has no trays.
-if (document.getElementById("trays")) startPage();
+if (document.getElementById("trays") && !(await reloadForStyles())) startPage();
