@@ -84,7 +84,7 @@ Every command that builds, generates or tests goes through `scripts/run.sh`, dir
 
 The interface and the server for group 9 of `v2-web-engine`. Design D3, D5, D6, D8 and D9 are the reference.
 
-Order: 10.1, 10.2 and 10.3 in parallel, at any time after 9.1. 10.4 needs the words of 10.3 and the examples of 9.8. 10.5 follows 10.4. 10.6 needs 10.5 and 9.9. 10.7 at any time after 10.3.
+Order: 10.1 after 9.1, 10.3 and 10.3a at any time. 10.4 needs the words of 10.3a and the examples of 9.8. 10.5 follows 10.4. 10.2 follows 10.5, because it needs a page that downloads. 10.6 needs 10.5 and 9.9. State on 2026-12-27: 10.3 is done; 10.7 is written and waits to be merged with the build.
 
 (e) Server and worker
 
@@ -93,8 +93,9 @@ Order: 10.1, 10.2 and 10.3 in parallel, at any time after 9.1. 10.4 needs the wo
 
 (d) Interface
 
-- [x] 10.3 Change `internal/text`: add the sentences of `web-ui` and design.md D5, and change the limit of a window and the advice for `inUse`; the words that go stay until 10.5, because templates still use them; verify with the tests of the package that every reason of `feed.json` has words
-- [ ] 10.4 Change `trayModel.js` and `rowTexts.js`: `again`, reasons with `available` and `done`, `Baixar de novo` for a file and a folder, `Baixar` on a folder without its failed files, files of a zip that have arrived, no `copyState`; verify in `trayModel_test.js` for "Interrupted download in a row", "Interrupted second download in a row", "Interrupted downloads in a folder", "Files of a running zip", "Downloading", "Downloading everything", "Downloading a file again", "Cancelling" and "Statistics"
+- [x] 10.3 Change `internal/text`: add the sentences of `web-ui` and design.md D5, and change the limit of a window and the advice for `inUse`; the words that go stay until 10.5, because templates still use them; verify with the tests of the package that every reason of `feed.json` has words (done before 9.8: the reasons are those of the specs)
+- [ ] 10.3a Change four texts of `internal/text`: `OfferedNote` for `interrupted` and `refused` (and `DoneNote("refused")` with it), `TrayTexts.MemoryLimit`, `CommandFailed("fileLimit")`, and add `CommandFailed("zipLimit")` to it and to the reasons in `ScriptTexts`; verify with `web_scripts_test.go` that they are the sentences of "Interrupted download in a row", "Window that receives only small files" and "Download that is too large for the window"
+- [ ] 10.4 Change `trayModel.js` and `rowTexts.js`: `again`, reasons with `available` and `done`, `Baixar de novo` for a file and a folder, `Baixar` on a folder without its failed files, files of a zip that have arrived, a withdrawn offer that keeps its reason, statistics without a `done` that has a reason and with one count for a sent file, no `copyState`; verify in `trayModel_test.js` for "Interrupted download in a row", "Interrupted second download in a row", "Interrupted downloads in a folder", "Files that are no longer offered", "Files of a running zip", "Downloading", "Downloading everything", "Downloading a file again", "Cancelling" and "Statistics"
 - [ ] 10.5 Change the templates and the other scripts: `rows.templ`, `trays.templ`, `waitingitems.templ`, `strip.templ`, `shell.go` (`Counts` without `Unsaved`), `trayView.js`, `publisher.js`, `shell.js`, `start.js`, `sessionState.js`, `desktop.js` where it names a removed part; remove the words for saving again, unsaved files, the share sheet and missing storage from `internal/text`; generate; verify that nothing says `Salvar de novo`, and "Reconnecting" on both engines, "Items on the home screen", "Window that receives only small files" with a `browserInfo` that comes late and goes again, "Download that is too large for the window" and "Closing the page" with the scripted feed, and that a row with the longest new sentence fits at 320 pixels and at 200 percent text
 
 (f) Page tests
@@ -103,7 +104,7 @@ Order: 10.1, 10.2 and 10.3 in parallel, at any time after 9.1. 10.4 needs the wo
 
 (g) Documentation
 
-- [ ] 10.7 Change `README.md`: the rows `Guardar o que chegou` and `Salvar outra vez`, what a reload and a lost connection mean for a download, several files as one zip that fails as a whole, the limit of a private window, and `Permitir vários downloads` for automatic download; verify every sentence against `browser-transfer` and `web-ui`
+- [ ] 10.7 (written, waits to be merged with the build) Change `README.md`: the rows `Guardar o que chegou` and `Salvar outra vez`, what a reload and a lost connection mean for a download, several files as one zip that fails as a whole, the limit of a private window (`512 MB`, as the page shows it, and a normal window of an up-to-date browser as the way out), and `Permitir vários downloads` for automatic download; verify every sentence against `browser-transfer` and `web-ui`
 
 (h) Whole change
 
