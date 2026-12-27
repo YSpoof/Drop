@@ -364,6 +364,7 @@ func (d *desktopPage) wantMenuPlacesKept() {
 		d.tell(linuxInfo(event{"menuEntry": true}))
 
 		d.wantVisible("#removeFromMenu", true)
+		d.wantFits(screen)
 		after := enginetest.Eval[[]float64](d.t, d.Page, fmt.Sprintf(`(({left, top, right, bottom}) => [left, top, right, bottom, %s])(%s)`, height, box))
 		if !slices.Equal(before, after) {
 			d.t.Errorf("%s: the button and the height of the section were %v and are %v", screen, before, after)
