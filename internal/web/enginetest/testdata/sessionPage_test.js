@@ -4,8 +4,8 @@
 
 import {equal} from "../harness/assert.js";
 import {
-  away, code, connected, connecting, ended, guest, host, hostAgain, join, joinFailed, leave, linkState, minute,
-  other, reconnecting, reconnectingGuest, second, serverDown, serverUp, Tab, TabStorage, waiting,
+  away, code, connected, connecting, ended, guest, host, hostAgain, invalid, join, joinFailed, leave, linkState,
+  minute, other, reconnecting, reconnectingGuest, second, serverDown, serverUp, Tab, TabStorage, waiting,
 } from "./sessionDoubles.js";
 
 export const timeout = 60_000;
@@ -28,7 +28,8 @@ const keptSession = {
     const next = tab.reload();
     equal(next.session.saved(), {role: "guest", code, ownItems: 3});
     equal(tab.storage.kept, {
-      role: "guest", code, token: "token-1", peerDeviceId: "host-device", ownItems: 3, time: tab.clock.now(),
+      role: "guest", code, token: "token-1", peerDeviceId: "host-device", hostDeviceId: "host-device", ownItems: 3,
+      time: tab.clock.now(),
     });
   },
 
@@ -210,6 +211,41 @@ const restored = {
     next.expect(reconnecting({deviceId: "host-device"}), serverUp, ended("lost", {reason: "invalid"}));
     next.expectSent(leave);
     equal(next.links.length, 0);
+  },
+
+  async guestReloadedBeforeItsFirstLinkCodeGivenToAnotherHost() {
+    const tab = new Tab();
+    await tab.joined();
+    const next = await reloaded(tab);
+    await next.server.welcome();
+    next.server.take();
+    await next.paired(other, "token-2");
+    next.expect(serverUp, ended("lost", {reason: "invalid"}));
+    next.expectSent(leave);
+    equal(next.links.length, 0);
+  },
+
+  async guestReloadedBeforeItsFirstLinkSameHost() {
+    const tab = new Tab();
+    await tab.joined();
+    const next = await reloaded(tab);
+    await next.server.welcome();
+    next.server.take();
+    await next.paired(host, "token-2");
+    next.expect(serverUp, connecting(host));
+    next.expectSent();
+    equal(next.links.length, 1);
+  },
+
+  async guestReloadedBeforeItsFirstLinkCountsAsNeverLinked() {
+    const tab = new Tab();
+    await tab.joined();
+    const next = await reloaded(tab);
+    next.session.hidden();
+    equal([next.storage.kept.hostDeviceId, next.storage.kept.peerDeviceId], ["host-device", undefined]);
+    await next.server.welcome();
+    await next.server.receive(invalid);
+    next.expect(serverUp, joinFailed("invalid"), ended("joinFailed", {reason: "invalid"}));
   },
 
   async noFreeCode() {

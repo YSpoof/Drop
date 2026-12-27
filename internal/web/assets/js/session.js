@@ -41,6 +41,7 @@ const entryLimit = 10 * minute;
  * @property {string} code
  * @property {string} [token] of the code or, for a guest, of its last pairing
  * @property {string} [peerDeviceId] the peer of the last open link
+ * @property {string} [hostDeviceId] of a guest, its host from the first paired on, also without a link so far
  * @property {number} ownItems the number of own files that are not delivered
  * @property {number} time when it was written, or that of the entry it continues
  *   while the server has not answered
@@ -214,7 +215,8 @@ function run(config, kept, {write, holds}, onOver) {
   let isCodeGone = false; // so it does not join
   let joinPause = shortAskPause; // before the next repeat when it joins again
   let hasHostLeft = false; // between two links; the next join tells why
-  let hostId = lastPeer; // or, without one, that of the first pairing
+  // That of the first pairing. An entry can have the peer alone.
+  let hostId = isHost ? undefined : (kept.hostDeviceId ?? lastPeer);
   let counted = 0;
   let lastTick = 0;
 
@@ -229,7 +231,7 @@ function run(config, kept, {write, holds}, onOver) {
   function save() {
     if (end || isEntryGone()) return;
     const time = wasAnswered || !kept.time ? now() : kept.time;
-    stored = write({role: kept.role, code, token, peerDeviceId: lastPeer, time});
+    stored = write({role: kept.role, code, token, peerDeviceId: lastPeer, hostDeviceId: hostId, time});
     entryTimer.start(entryInterval, save);
   }
 
