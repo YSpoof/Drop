@@ -34,6 +34,8 @@ type foxPage struct {
 	wide bool
 	// told are the lines of the console that the test has seen.
 	told map[string]bool
+	// allowed is a part of the messages that the test expects.
+	allowed string
 	// saved are the names in the download folder that the test has looked at.
 	saved []string
 }
@@ -315,7 +317,7 @@ func (p *foxPage) report() {
 		}
 		p.told[line] = true
 		// A warning, such as one of the style sheet, breaks nothing.
-		if strings.HasPrefix(line, "warning: ") {
+		if strings.HasPrefix(line, "warning: ") || p.allowed != "" && strings.Contains(line, p.allowed) {
 			p.t.Log(line)
 		} else {
 			p.t.Errorf("console of Firefox: %s", line)

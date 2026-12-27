@@ -36,14 +36,21 @@ type liveSite struct {
 	rate   atomic.Int64 // bytes of content per second and direction, 0 without a limit
 	isDown atomic.Bool
 
-	ctx     context.Context
-	mu      sync.Mutex
-	sockets []*net.UDPConn
-	closed  bool
-	running sync.WaitGroup
+	ctx      context.Context
+	mu       sync.Mutex
+	pages    http.Handler // the web app, which a test can deploy again
+	requests []string     // the paths that reached the server
+	sockets  []*net.UDPConn
+	closed   bool
+	running  sync.WaitGroup
 }
 
 func newLiveSite(t *testing.T) *liveSite {
+	t.Helper()
+	return newLiveSiteOf(t, web.Config{ServiceWorker: true, Manifest: true})
+}
+
+func newLiveSiteOf(t *testing.T, cfg web.Config) *liveSite {
 	t.Helper()
 	ctx, stop := context.WithCancel(context.Background())
 	s := &liveSite{t: t, ctx: ctx, server: signaling.NewServer(signaling.NewHub(signaling.HubConfig{
@@ -59,7 +66,8 @@ func newLiveSite(t *testing.T) *liveSite {
 		s.server.Run(ctx)
 	}()
 
-	cfg := web.Config{Downloads: downloads.New(nil).Available(), ServiceWorker: true, Manifest: true}
+	cfg.Downloads = downloads.New(nil).Available()
+	s.pages = web.New(cfg)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", func(w http.ResponseWriter, r *http.Request) {
 		if s.relays.Load() {
@@ -69,7 +77,13 @@ func newLiveSite(t *testing.T) *liveSite {
 		s.server.ServeHTTP(w, r)
 	})
 	mux.Handle("GET /behindProxy", s.server)
-	mux.Handle("/", web.New(cfg))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.requests = append(s.requests, r.URL.Path)
+		pages := s.pages
+		s.mu.Unlock()
+		pages.ServeHTTP(w, r)
+	})
 	served := httptest.NewServer(web.Headers(cfg, mux))
 	s.url = served.URL
 	t.Cleanup(func() {
@@ -86,6 +100,26 @@ func newLiveSite(t *testing.T) *liveSite {
 		served.Close()
 	})
 	return s
+}
+
+// deployNext serves the next build of the web app from now on.
+func (s *liveSite) deployNext() {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pages = nextBuild(s.t, s.pages)
+}
+
+// asked returns how many requests below a path reached the server.
+func (s *liveSite) asked(prefix string) (count int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, path := range s.requests {
+		if strings.HasPrefix(path, prefix) {
+			count++
+		}
+	}
+	return count
 }
 
 // slow lets the links of the clients that connect from now on carry so many
