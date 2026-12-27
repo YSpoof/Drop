@@ -444,9 +444,10 @@ func TestKilledBrowserIsStartedOnce(t *testing.T) {
 	if first == second || second.browser != first.browser {
 		t.Errorf("started %v after %v", second.browser, first.browser)
 	}
-	if got := pagesOf(t, second); !slices.Equal(got, []string{server.URL + "/"}) {
-		t.Errorf("pages %q", got)
-	}
+	// The browser reports the address of its page a moment after the load.
+	eventually(t, "the new browser shows only the page", func() bool {
+		return slices.Equal(pagesOf(t, second), []string{server.URL + "/"})
+	})
 	syscall.Kill(second.process.pid, syscall.SIGKILL)
 	s.expect(t, BrowserFailed)
 	s.end(t)
