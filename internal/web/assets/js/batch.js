@@ -19,12 +19,11 @@ const mime = "application/octet-stream";
  *
  * @typedef {object} Outcome
  * @property {string} id
- * @property {string} state `done` when the browser took the whole download, and
- *   otherwise `available`, or for the files that ended it what `abort` was given.
- *   A file with wrong content is `failed` without a call of `abort`
+ * @property {string} state `done` when the browser took the whole download. The
+ *   files that ended it get what `abort` or `fail` was given, and the others are
+ *   `available`. A file with wrong content is `failed` without such a call
  * @property {string} [reason] `interrupted` or `refused` for an `available` file
  *   that did not end the download itself
- * @property {boolean} begun whether the download was opened
  */
 
 /**
@@ -43,132 +42,160 @@ export function planDownload(files, now) {
   return {name, size: zipLength(entries), entries};
 }
 
-// One download, from its pull to its end. It is opened with the first content.
-function createDownload({files, open, now, onOver}) {
-  const {name, size, entries} = planDownload(files, now);
-  const zip = entries && createZip(entries);
-  // What the sink has not taken. It begins with the header of the first entry.
-  const queue = zip ? [{pieces: [zip.next()], answer() {}}] : [];
-  let sink = null;
-  let feeding = false;
-  let begun = false;
-  let over = false;
-  let current = 0; // the file whose content is next
-  let arrived = 0; // its bytes
-  let overtaken = false; // content of a later file came first
-  let finishing = null; // the last step, which nothing cancels
+const interrupted = {state: "available", reason: "interrupted"};
 
-  function end(outcomeOf) {
-    over = true;
-    for (const {answer} of queue.splice(0)) answer(false);
-    onOver(files.map(({id}) => ({id, ...outcomeOf(id), begun})));
-    finishing?.resolve();
+// The files of a download that the browser or the service worker ended. With
+// `memory` it was too large to begin, so nothing was interrupted.
+function endedEarly(cause) {
+  switch (cause) {
+    case "refused":
+      return {state: "available", reason: "refused"};
+    case "memory":
+      return {state: "available"};
+    default:
+      return interrupted;
+  }
+}
+
+// One download, from its pull to its end. `turn` is fulfilled when the ones
+// before it are over.
+function createDownload({files: pulled, open, now, turn, onOver}) {
+  const {name, size, entries} = planDownload(pulled, now);
+  const zip = entries && createZip(entries);
+  // With the content that the sink has not taken. It is taken file after file, so
+  // content that comes before its turn waits here.
+  const files = pulled.map((file) => ({id: file.id, size: file.size, arrived: 0, ended: false, chunks: []}));
+  const over = Promise.withResolvers();
+  let isOver = false;
+  let begun = false;
+  let sink = null;
+  let missing = files.length; // the files whose content has not all arrived
+  let wake = () => {};
+
+  function end(outcomeOf, cause) {
+    if (isOver) return;
+    isOver = true;
+    over.resolve();
+    for (const {chunks} of files) {
+      for (const {answer} of chunks.splice(0)) answer(false);
+    }
+    onOver(files.map(({id}) => ({id, ...outcomeOf(id)})), cause);
   }
 
   function abort(ids, state, reason) {
-    if (over || finishing) return;
+    if (isOver) return;
     sink?.abort();
     const own = {state, ...(reason && {reason})};
-    end((id) => (ids.has(id) ? own : {state: "available", reason: "interrupted"}));
+    end((id) => (ids.has(id) ? own : interrupted));
   }
 
-  // One piece after the other, so what the sink has no room for stays in the page.
-  async function feed() {
-    if (feeding) return;
-    feeding = true;
-    let outcome = null;
-    try {
-      sink ??= await open({name, size, mime});
-      if (over) sink.abort();
-      while (queue.length > 0) {
-        const {pieces, answer} = queue[0];
-        for (const piece of pieces) await sink.write(piece);
-        if (over) return;
-        queue.shift();
-        answer(true);
-      }
-      if (finishing) {
-        await sink.end();
-        outcome = {state: "done"};
-      }
-    } catch (error) {
-      outcome = {state: "available", reason: error?.reason === "refused" ? "refused" : "interrupted"};
+  // The next content of a file, or undefined when all of it was taken.
+  async function contentOf(file) {
+    while (file.chunks.length === 0 && !file.ended) {
+      const arrival = Promise.withResolvers();
+      wake = arrival.resolve;
+      await arrival.promise;
     }
-    feeding = false;
-    if (outcome && !over) end(() => outcome);
+    return file.chunks[0];
   }
 
-  function hand(pieces, answer = () => {}) {
+  // Hands one piece after the other to the sink, so what it has no room for stays
+  // in the page. After an abort the sink rejects the next one.
+  async function run() {
+    await turn;
+    await contentOf(files[0]);
+    if (isOver) return;
     begun = true;
-    queue.push({pieces, answer});
-    void feed();
+    sink = await open({name, size, mime});
+    if (isOver) {
+      sink.abort();
+      return;
+    }
+    for (const file of files) {
+      if (zip) await sink.write(zip.next());
+      for (let next = await contentOf(file); next; next = await contentOf(file)) {
+        for (const piece of zip ? zip.content(next.chunk) : [next.chunk]) await sink.write(piece);
+        file.chunks.shift();
+        next.answer(true);
+      }
+      if (zip) await sink.write(zip.endEntry());
+    }
+    if (zip) await sink.write(zip.finish());
+    await sink.end();
   }
 
-  // Whether the content of a file is the next one. When the sender fails a file,
-  // content of later ones can come before the message: it is dropped, and the
-  // message ends the download. A file that goes on after that is an error.
-  function isNext(index) {
-    if (over || finishing) return false;
-    if (index > current) overtaken = true;
-    if (index !== current) return false;
-    if (overtaken) fail("protocol");
-    return !overtaken;
-  }
-
-  const fail = (reason) => abort(new Set([files[current].id]), "failed", reason);
+  run().then(
+    () => end(() => ({state: "done"})),
+    (error) => end(() => endedEarly(error?.reason), error?.reason),
+  );
 
   return {
+    over: over.promise,
     abort,
-    finishing: () => finishing?.promise,
+    hasAll: () => missing === 0,
 
     write(index, chunk) {
-      if (!isNext(index)) return Promise.resolve(false);
-      if (arrived + chunk.length > files[index].size) {
-        fail("size");
-        return Promise.resolve(false);
+      const file = files[index];
+      const {promise, resolve: answer} = Promise.withResolvers();
+      if (isOver || file.ended) {
+        answer(false);
+      } else if (file.arrived + chunk.length > file.size) {
+        answer(false);
+        abort(new Set([file.id]), "failed", "size");
+      } else {
+        file.arrived += chunk.length;
+        file.chunks.push({chunk, answer});
+        wake();
       }
-      arrived += chunk.length;
-      const {promise, resolve} = Promise.withResolvers();
-      hand(zip ? zip.content(chunk) : [chunk], resolve);
       return promise;
     },
 
     end(index) {
-      if (!isNext(index)) return;
-      if (arrived !== files[index].size) {
-        fail("size");
+      const file = files[index];
+      if (isOver || file.ended) return;
+      if (file.arrived !== file.size) {
+        abort(new Set([file.id]), "failed", "size");
         return;
       }
-      current++;
-      arrived = 0;
-      const isLast = current === files.length;
-      if (isLast) finishing = Promise.withResolvers();
-      hand(zip ? [zip.endEntry(), isLast ? zip.finish() : zip.next()] : []);
+      file.ended = true;
+      missing--;
+      wake();
+    },
+
+    limit(bytes) {
+      if (!begun && size > bytes) end(() => endedEarly("memory"), "memory");
     },
   };
 }
 
 /**
- * Receives the files of each pull as one download. A download ends as a whole:
- * all its files are done when the browser took the last byte, and none when
- * anything ends it earlier. From the end of its last file on, nothing but the
- * browser does.
+ * Receives the files of each pull as one download, one download after the other
+ * in the order of the pulls. A download ends as a whole: all its files are done
+ * when the browser took the last byte, and none when anything ends it earlier.
  *
  * @param {object} config
  * @param {(file: {name: string, size: number, mime: string}) => Promise<object>} config.open
  *   begins a download, as `open` of createDownloads
  * @param {() => number} config.now the time in milliseconds since 1970
- * @param {(outcomes: Outcome[]) => void} config.onEnd receives the files of a
- *   download that is over, in the order of their pull, also within a call of
- *   `write`, `end` or `abort`. They can be pulled again at once
+ * @param {(outcomes: Outcome[], cause?: string) => void} config.onEnd receives
+ *   the files of a download that is over, in the order of their pull, also within
+ *   a call that ends it. They can be pulled again at once. `cause` is the reason
+ *   of the sink when that ended the download
  */
 export function createPulls({open, now, onEnd}) {
   const running = new Map(); // the download and the place in it of each file, by id
+  let turn = Promise.resolve(); // fulfilled when all downloads so far are over
+
+  const downloadsOf = (ids) => new Set(ids.flatMap((id) => running.get(id)?.download ?? []));
 
   function abort(ids, state, reason) {
     const causes = new Set(ids);
-    const downloads = new Set(ids.map((id) => running.get(id)?.download));
-    for (const download of downloads) download?.abort(causes, state, reason);
+    for (const download of downloadsOf(ids)) download.abort(causes, state, reason);
+  }
+
+  // For what does not end a download any more that has all its content.
+  function abortIncomplete(ids, state, reason) {
+    abort(ids.filter((id) => running.get(id)?.download.hasAll() === false), state, reason);
   }
 
   return {
@@ -186,17 +213,19 @@ export function createPulls({open, now, onEnd}) {
       }
       const ids = [...fresh.keys()];
       if (ids.length === 0) return ids;
-      const onOver = (outcomes) => {
+      const onOver = (outcomes, cause) => {
         for (const id of ids) running.delete(id);
-        onEnd(outcomes);
+        onEnd(outcomes, cause);
       };
-      const download = createDownload({files: [...fresh.values()], open, now: now(), onOver});
+      const download = createDownload({files: [...fresh.values()], open, now: now(), turn, onOver});
+      turn = turn.then(() => download.over);
       ids.forEach((id, index) => running.set(id, {download, index}));
       return ids;
     },
 
     /**
-     * Takes the next content of a file. It must not change afterwards.
+     * Takes the next content of a file, which must not change afterwards. Content
+     * that comes before its turn is held.
      *
      * @param {string} id
      * @param {Uint8Array} chunk
@@ -220,35 +249,54 @@ export function createPulls({open, now, onEnd}) {
     },
 
     /**
-     * Ends the downloads of files, unless they are in their last step. These
-     * files get the given outcome, and the others are interrupted.
+     * Ends the downloads of files on request, at any moment before the browser
+     * took the last byte. These files get the given outcome, and the others are
+     * interrupted.
      *
      * @param {string[]} ids
-     * @param {string} state such as `failed`, or `available` for a stop
+     * @param {string} state such as `available` for a stop
      * @param {string} [reason]
      */
     abort,
 
     /**
-     * Ends every download that is not in its last step: the link is lost, or with
-     * other values the session has ended.
+     * The peer failed or withdrew a file. As abort, but without effect once all
+     * content of the download has arrived.
      *
-     * @param {string} [state]
+     * @param {string} id
+     * @param {string} state
      * @param {string} [reason]
      */
-    abortAll(state = "available", reason = "interrupted") {
-      abort([...running.keys()], state, reason);
+    fail: (id, state, reason) => abortIncomplete([id], state, reason),
+
+    /** The link is lost: what has not all its content is interrupted. */
+    linkLost: () => abortIncomplete([...running.keys()], interrupted.state, interrupted.reason),
+
+    /** The session has ended, and every download with it. */
+    sessionEnded: () => abort([...running.keys()], "failed", "sessionEnded"),
+
+    /**
+     * The service worker is gone: ends the downloads that have not begun and are
+     * larger, with the cause `memory`.
+     *
+     * @param {number} bytes the most that one download may have now
+     */
+    limit(bytes) {
+      for (const download of downloadsOf([...running.keys()])) download.limit(bytes);
     },
 
     /**
-     * The last step of the download of a file: everything has arrived, and the
-     * browser has not taken all of it yet.
+     * Whether nothing but the browser or a request ends the download of a file any
+     * more, because all its content has arrived.
      *
      * @param {string} id
-     * @returns {Promise<void> | undefined} fulfilled after `onEnd`, undefined when
-     *   this step has not begun
+     * @returns {Promise<void> | undefined} fulfilled after `onEnd`, or undefined
+     *   while content is missing
      */
-    finishing: (id) => running.get(id)?.download.finishing(),
+    finishing(id) {
+      const download = running.get(id)?.download;
+      return download?.hasAll() ? download.over : undefined;
+    },
   };
 }
 
