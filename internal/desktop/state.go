@@ -102,6 +102,9 @@ type item struct {
 	// moved is set while content was transferred, or is about to be, that has
 	// not counted in the totals yet. A peer can confirm a file without it.
 	moved bool
+	// delivered is set for an own file from its delivery until it is offered to
+	// another peer. The same one can pull it again, which does not count.
+	delivered bool
 
 	// savedAs is the path of a stored file inside dir, the download folder when
 	// it was pulled.
@@ -464,8 +467,13 @@ func (s *state) changeOwn(it *item) {
 	case transfer.StateQueued:
 		s.start(it)
 	case transfer.StateSending:
-		it.moved = true
+		it.moved = !it.delivered
 	case transfer.StateDelivered:
+		if it.delivered {
+			s.finish(it, "")
+			return
+		}
+		it.delivered = true
 		s.finishMoved(it)
 	case transfer.StateFailed:
 		it.moved = false
@@ -474,6 +482,7 @@ func (s *state) changeOwn(it *item) {
 		it.moved = false
 		s.finish(it, "")
 	case transfer.StateOffered:
+		it.delivered = false
 		// The peer stopped it. Without a link it is only interrupted.
 		if s.linked {
 			s.finish(it, "")

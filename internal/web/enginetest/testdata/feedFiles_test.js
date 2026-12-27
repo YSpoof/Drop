@@ -168,6 +168,24 @@ const endOfTransfers = {
     equal(await page.ui.take("transfersEnded"), [ended(0, 0, 0)]);
   },
 
+  // The peer has the file already, however its second pull ends.
+  async deliveredFileThatIsPulledAgain() {
+    const page = await offered([]);
+    const [own] = await page.add("own");
+    await page.peer.pull(own);
+    await page.peer.tell({type: "ack", id: own});
+    await page.pass(1000);
+    equal(await page.ui.take("transfersEnded"), [ended(0, 1, 0)]);
+    for (const type of ["ack", "stop"]) {
+      await page.peer.pull(own);
+      equal(page.isRunning, true);
+      await page.peer.tell({type, id: own});
+      equal(page.isRunning, false);
+      await page.pass(1000);
+      equal(await page.ui.take("transfersEnded"), [ended(0, 0, 0)]);
+    }
+  },
+
   async onlyStoppedFiles() {
     const [file] = filesOf("1");
     const page = await offered([file]);

@@ -184,6 +184,15 @@ func TestQuickCompletion(t *testing.T) {
 			done: true, err: oneUndelivered,
 		},
 		{
+			// It arrives with the delivery, before the program has ended.
+			name: "delivered file pulled again", files: oneFile,
+			batches: [][]tui.Event{
+				sending, slices.Concat(delivery, batch(ownState("1", tui.OwnQueued))),
+				batch(ownState("1", tui.OwnSending)), delivery,
+			},
+			done: true,
+		},
+		{
 			name: "second file without a result", files: []string{"a.txt", "c.txt"},
 			batches: [][]tui.Event{sending, delivery},
 		},

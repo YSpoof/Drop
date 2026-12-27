@@ -51,6 +51,7 @@
  * @property {"ready" | "saved" | "gone"} [copy]
  * @property {unknown} [removal] set while the row is hidden, only for the model
  * @property {boolean} [transferred] pulled and not finished yet, only for the model
+ * @property {boolean} [delivered] the peer has it, also while it pulls it again, only for the model
  * @property {boolean} [started] whether this attempt had a progress, only for the model
  */
 
@@ -278,13 +279,15 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
     if (status === "waiting") item.started = false;
     // The next receiver can hold less of the file, or nothing.
     if (state === "offered" || state === "queued") item.bytes = 0;
+    if (state === "offered") item.delivered = false;
     if (status === "finished") {
       // Without a transfer, the content was there before.
-      if (item.transferred) {
+      if (item.transferred && !item.delivered) {
         moved = item.size - item.bytes;
         if (item.kind === "file" && !draft) onFinished(item.side, item.size);
       }
       item.transferred = false;
+      item.delivered = state === "delivered";
       item.bytes = item.size;
     }
     count(item, moved);

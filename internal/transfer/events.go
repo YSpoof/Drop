@@ -87,7 +87,10 @@ type OwnItemRemoved struct {
 	AddedID string
 }
 
-// OwnState reports a new state of an own item. Reason is set for StateFailed.
+// OwnState reports a new state of an own item. Reason is set for StateFailed. A
+// peer can pull an item again after StateDelivered. The item then ends in
+// StateDelivered once more, however that pull ends, and this is no new delivery:
+// before one to a peer that does not have the item, StateOffered comes.
 type OwnState struct {
 	ID      string
 	AddedID string

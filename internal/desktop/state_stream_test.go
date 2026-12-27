@@ -163,6 +163,12 @@ type countFold struct {
 	quiet  time.Time         // when the event is due, or zero
 	linked bool
 	device string
+	// delivered has the own files that were not offered since their delivery.
+	delivered map[string]bool
+}
+
+func newCountFold() countFold {
+	return countFold{files: map[string]string{}, delivered: map[string]bool{}}
 }
 
 func (c *countFold) end(now time.Time, how string, ids ...string) {
@@ -179,7 +185,7 @@ func (c *countFold) all() []string { return slices.Collect(maps.Keys(c.files)) }
 func (c *countFold) apply(now time.Time, input any) {
 	switch e := input.(type) {
 	case resetEvent:
-		*c = countFold{files: map[string]string{}}
+		*c = newCountFold()
 	case transfer.LinkOpened:
 		if e.DeviceID != c.device {
 			c.end(now, "failed", c.all()...)
@@ -193,11 +199,19 @@ func (c *countFold) apply(now time.Time, input any) {
 		switch e.State {
 		case "queued":
 			c.files[e.ID] = "running"
-		case "delivered", "failed":
-			c.end(now, string(e.State), e.ID)
+		case "delivered":
+			how := "delivered"
+			if c.delivered[e.ID] {
+				how = "stopped" // The peer had it before this pull.
+			}
+			c.delivered[e.ID] = true
+			c.end(now, how, e.ID)
+		case "failed":
+			c.end(now, "failed", e.ID)
 		case "declined":
 			c.end(now, "stopped", e.ID)
 		case "offered":
+			delete(c.delivered, e.ID)
 			if c.linked {
 				c.end(now, "stopped", e.ID)
 			}
@@ -391,7 +405,7 @@ func TestStateOfManyConnections(t *testing.T) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			r := &randomStream{stateTest: newStateTest(t), rng: rand.New(rand.NewPCG(seed, 1))}
 			all, page := newPageFold(t), newPageFold(t)
-			counts := countFold{files: map[string]string{}}
+			counts := newCountFold()
 			first := r.attach()
 			all.apply(first)
 			page.apply(first)

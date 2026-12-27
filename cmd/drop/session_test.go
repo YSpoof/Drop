@@ -317,6 +317,10 @@ func TestSessionTotals(t *testing.T) {
 			ownItem("1", "a", "a.txt", 5), ownState("1", tui.OwnSending), ownState("1", tui.OwnDelivered),
 			ownState("1", tui.OwnOffered), ownState("1", tui.OwnSending), ownState("1", tui.OwnDelivered),
 		}, config.TransferStats{UploadBytes: 10, UploadFiles: 2}},
+		{"pulled again by the same peer", []tui.Event{
+			ownItem("1", "a", "a.txt", 5), ownState("1", tui.OwnSending), ownState("1", tui.OwnDelivered),
+			ownState("1", tui.OwnQueued), ownState("1", tui.OwnSending), ownState("1", tui.OwnSent), ownState("1", tui.OwnDelivered),
+		}, config.TransferStats{UploadBytes: 5, UploadFiles: 1}},
 		{"the peer has it", []tui.Event{ownItem("1", "a", "a.txt", 5), ownState("1", tui.OwnDelivered)}, config.TransferStats{}},
 		{"not sent", []tui.Event{
 			ownItem("1", "a", "a.txt", 5), ownState("1", tui.OwnSending), ownFailed("1", "read"),

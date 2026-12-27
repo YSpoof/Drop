@@ -207,6 +207,14 @@ func TestStateEndOfAllTransfers(t *testing.T) {
 		s.on(received("b", transfer.StatePulled), received("b", transfer.StateDone))
 		wantEnded(t, s.pass(quietTime), ended(1, 0, 0))
 	})
+	t.Run("Delivered file that is pulled again", func(t *testing.T) {
+		s := start(t)
+		delivered := ownState("own", transfer.StateDelivered)
+		s.on(append(pulled("own"), delivered)...)
+		wantEnded(t, s.pass(quietTime), ended(0, 1, 0))
+		s.on(append(pulled("own"), delivered)...)
+		wantEnded(t, s.pass(quietTime), ended(0, 0, 0))
+	})
 	t.Run("Without a page", func(t *testing.T) {
 		s := start(t)
 		s.on(downloaded("a")...)
@@ -266,6 +274,16 @@ func TestStateStatistics(t *testing.T) {
 		s.on(transfer.OfferReceived{ID: "a", Kind: transfer.KindText, Text: "Hi"}, transfer.ReceivedState{ID: "a", State: transfer.StateDone})
 		s.on(transfer.OwnItem{ID: "b", Kind: transfer.KindText, Text: "Hi"}, ownState("b", transfer.StateDelivered))
 		if s.totals != (config.TransferStats{}) {
+			t.Errorf("counted %v", s.totals)
+		}
+	})
+	t.Run("Pulled again by the same device", func(t *testing.T) {
+		s := newStateTest(t)
+		s.linkedGuest()
+		s.on(ownFile("own"))
+		s.on(append(pulled("own"), delivered)...)
+		s.on(append(pulled("own"), delivered)...)
+		if s.totals != (config.TransferStats{UploadFiles: 1, UploadBytes: 100}) {
 			t.Errorf("counted %v", s.totals)
 		}
 	})

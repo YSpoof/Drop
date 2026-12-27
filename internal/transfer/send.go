@@ -212,11 +212,29 @@ func (e *Engine) closeOut(item *ownItem) {
 	}
 }
 
+// endOwn ends the transfer of an own item, if one runs, with a new state. An
+// item that the peer has acknowledged stays delivered, however a later pull of
+// it ends.
+func (e *Engine) endOwn(item *ownItem, state State, reason string) {
+	e.closeOut(item)
+	if item.answers[e.conn.peer.DeviceID] == StateDelivered {
+		if item.state == StateDelivered {
+			return
+		}
+		state, reason = StateDelivered, ""
+	}
+	e.setOwnState(item, state, reason)
+}
+
 // failOwn ends the transfer of an own item with an error of this side.
 func (e *Engine) failOwn(item *ownItem, reason string, stream uint32) {
 	e.closeOut(item)
 	e.tell(Fail{ID: item.id, Reason: reason, Stream: stream})
-	e.setOwnState(item, StateFailed, reason)
+	if reason == ReasonChanged {
+		e.setOwnState(item, StateFailed, reason) // It leaves the list.
+		return
+	}
+	e.endOwn(item, StateFailed, reason)
 }
 
 func (e *Engine) onCredit(m Credit) {
@@ -243,20 +261,20 @@ func (e *Engine) onCredit(m Credit) {
 }
 
 // onAnswer takes an ack or a decline. The peer does not get the item again
-// while it keeps its state.
+// while it keeps its state. A decline does not take back an ack.
 func (e *Engine) onAnswer(id string, answer State) {
 	if item := e.offered(id); item != nil {
-		e.closeOut(item)
-		item.answers[e.conn.peer.DeviceID] = answer
-		e.setOwnState(item, answer, "")
+		if device := e.conn.peer.DeviceID; item.answers[device] != StateDelivered {
+			item.answers[device] = answer
+		}
+		e.endOwn(item, answer, "")
 	}
 }
 
 func (e *Engine) onStop(m Stop) {
 	if item := e.offered(m.ID); item != nil && item.stream != nil {
-		e.closeOut(item)
 		item.holder = ""
-		e.setOwnState(item, StateOffered, "")
+		e.endOwn(item, StateOffered, "")
 	}
 }
 
@@ -271,8 +289,7 @@ func (e *Engine) onOwnFail(item *ownItem, m Fail) {
 	if item.state == StateFailed && item.reason == reason {
 		return
 	}
-	e.closeOut(item)
-	e.setOwnState(item, StateFailed, reason)
+	e.endOwn(item, StateFailed, reason)
 }
 
 // knownReason returns the reason of the peer for an event.

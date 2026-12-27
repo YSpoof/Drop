@@ -175,6 +175,91 @@ export const tests = {
     }
   },
 
+  // What the peer has acknowledged stays delivered when a later pull of it ends
+  // without an ack, and a returned peer does not get it again.
+  async secondPullEndsEarly() {
+    const ends = {
+      stopped: (peer, id) => peer.tell({type: "stop", id}),
+      failed: (peer, id) => peer.tell(fail(id, "space", 2)),
+      failedWithoutAStream: (peer, id) => peer.tell({type: "fail", id, reason: "inUse"}),
+      declined: (peer, id) => peer.tell({type: "decline", id}),
+      linkLost: (peer) => peer.link.lose(),
+      sessionEnded: (peer) => peer.tell({type: "bye"}),
+    };
+    for (const [name, end] of Object.entries(ends)) {
+      const {subject, peer, ids: [id]} = await offering(file("a", bytes(10)));
+      peer.pull(id, 0, 1);
+      await settle();
+      peer.tell({type: "ack", id});
+      await settle();
+      peer.pull(id, 0, 2);
+      await subject.take();
+      end(peer, id);
+      equal([name, await subject.states(id)], [name, ["delivered"]]);
+      peer.link.lose();
+      const returned = await subject.handshake();
+      await returned.expect({type: "offersEnd"});
+      await subject.expect();
+      returned.link.lose();
+      const restarted = await subject.handshake("b");
+      equal((await restarted.take()).map(({type}) => type), ["offer", "offersEnd"]);
+      equal(await subject.states(id), ["offered"]);
+      restarted.pull(id, 0, 1);
+      restarted.tell({type: "stop", id});
+      equal((await subject.states(id)).at(-1), "offered");
+    }
+  },
+
+  async secondPullStoppedThenAcknowledged() {
+    const {subject, peer, ids: [id]} = await offering(file("a", bytes(10)));
+    peer.tell({type: "ack", id});
+    await subject.take();
+    peer.pull(id, 0, 1);
+    await subject.take();
+    peer.tell({type: "stop", id}, {type: "stop", id});
+    equal(await subject.states(id), ["delivered"]);
+    await peer.takeStreams();
+    peer.pull(id, 0, 2);
+    equalStreams(await peer.takeStreams(), [2, bytes(10)]);
+    peer.tell({type: "ack", id});
+    equal(await subject.states(id), ["queued", "sending", "sent", "delivered"]);
+    // Without a pull, nothing changes what the peer has.
+    peer.tell({type: "fail", id, reason: "space"}, {type: "decline", id}, {type: "ack", id});
+    await subject.expect();
+  },
+
+  async secondPullFailsAtTheSender() {
+    const good = file("a", bytes(10));
+    let isBroken = false;
+    const source = {name: "a", size: 10, lastModified: 1, slice(from, to) {
+      if (isBroken) throw new Error("broken");
+      return good.slice(from, to);
+    }};
+    const {subject, peer, ids: [id]} = await offering(source);
+    peer.tell({type: "ack", id});
+    await subject.take();
+    peer.pull(id, 0, 1);
+    await subject.take();
+    peer.pull(id, 0, 2);
+    await peer.expect(fail(id, "protocol", 2));
+    equal(await subject.states(id), ["delivered"]);
+    isBroken = true;
+    peer.pull(id, 0, 3);
+    await peer.expect(fail(id, "read", 3));
+    equal(await subject.states(id), ["queued", "sending", "delivered"]);
+  },
+
+  async firstPullStopped() {
+    const {subject, peer, ids: [id]} = await offering(file("a", bytes(10)));
+    peer.pull(id, 0, 1);
+    await subject.take();
+    peer.tell({type: "stop", id});
+    equal(await subject.states(id), ["offered"]);
+    peer.link.lose();
+    const returned = await subject.handshake();
+    equal((await returned.take()).map(({type}) => type), ["offer", "offersEnd"]);
+  },
+
   async pullFromAnOffset() {
     const data = bytes(100_000);
     const {peer, ids: [a, b]} = await offering(file("a", data), file("empty", bytes(0)));

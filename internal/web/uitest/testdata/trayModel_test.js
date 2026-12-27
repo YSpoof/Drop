@@ -483,6 +483,17 @@ export const tests = {
     test.apply(ownState("o2", "delivered"), ownState("o2", "delivered"));
     equal(test.finished, [["received", 7], ["own", 9]]);
   },
+  // A second pull of a delivered file does not count, however it ends.
+  statisticsOfASecondPull() {
+    const test = start();
+    const pull = ["queued", "sending", "sent", "delivered"].map((state) => ownState("o1", state));
+    test.apply(own("o1", "a", 9), ...pull, ...pull);
+    equal([test.finished, test.model.row("own", "").moved], [[["own", 9]], 9]);
+    test.totals({finished: 1, bytes: 9}, "", "own");
+    // Another peer gets it too.
+    test.apply(ownState("o1", "offered"), ...pull);
+    equal(test.finished, [["own", 9], ["own", 9]]);
+  },
   statisticsAfterAReload() {
     const ids = ["r1", "r2", "r3"];
     const first = start(...ids.flatMap((id) => [offer(id, id), received(id, "receiving"), received(id, "done")]));

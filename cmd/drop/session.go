@@ -219,6 +219,9 @@ type counted struct {
 	// moved is set when content was asked for since the file was last counted. A
 	// file that the receiver has already is done without that.
 	moved bool
+	// delivered is set for an own file from its delivery until it is offered to
+	// another peer. The same one can pull it again, which does not count.
+	delivered bool
 }
 
 // count returns what adds a file to the totals when e completes one, and nil
@@ -232,7 +235,18 @@ func (t totals) count(e tui.Event) (add func(*config.Store)) {
 	case tui.OwnItemRemovedEvent:
 		delete(t.own, e.ID)
 	case tui.OwnStateEvent:
-		if size, ok := t.own[e.ID].moves(e.State == tui.OwnSending, e.State == tui.OwnDelivered); ok {
+		file := t.own[e.ID]
+		if file == nil {
+			return nil
+		}
+		size, ok := file.moves(e.State == tui.OwnSending && !file.delivered, e.State == tui.OwnDelivered)
+		switch e.State {
+		case tui.OwnDelivered:
+			file.delivered = true
+		case tui.OwnOffered:
+			file.delivered = false
+		}
+		if ok {
 			return func(store *config.Store) { store.AddUpload(size) }
 		}
 	case tui.OfferReceivedEvent:

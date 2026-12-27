@@ -131,14 +131,24 @@ export function createSender({emit, tell, isBusy, progress, newId, hash}) {
     conn.wake?.resolve();
   }
 
+  // Ends the transfer of an item, if one runs, with a new state. An item that
+  // the peer has acknowledged stays delivered, however a later pull of it ends.
+  function end(item, state, reason) {
+    closeStream(item);
+    if (item.answers.get(conn.deviceId) !== "delivered") setState(item, state, reason);
+    else if (item.state !== "delivered") setState(item, "delivered");
+  }
+
   function fail(item, stream, reason) {
     closeStream(item);
     tell({type: "fail", id: item.id, reason, stream});
-    if (reason === failReasons.changed) {
-      tell({type: "withdraw", id: item.id});
-      item.gone = true;
-      item.conn = null;
+    if (reason !== failReasons.changed) {
+      end(item, "failed", reason);
+      return;
     }
+    tell({type: "withdraw", id: item.id});
+    item.gone = true;
+    item.conn = null;
     setState(item, "failed", reason);
   }
 
@@ -212,9 +222,9 @@ export function createSender({emit, tell, isBusy, progress, newId, hash}) {
   function answer(id, state) {
     const item = offered(id);
     if (!item) return;
-    closeStream(item);
-    item.answers.set(conn.deviceId, state);
-    setState(item, state);
+    // A decline does not take back an ack.
+    if (item.answers.get(conn.deviceId) !== "delivered") item.answers.set(conn.deviceId, state);
+    end(item, state);
   }
 
   function removeItem(item) {
@@ -321,9 +331,7 @@ export function createSender({emit, tell, isBusy, progress, newId, hash}) {
     /** The link has ended. */
     close() {
       for (const item of items.values()) {
-        if (!item.stream) continue;
-        closeStream(item);
-        setState(item, "offered");
+        if (item.stream) end(item, "offered");
       }
       conn = null;
     },
@@ -368,9 +376,7 @@ export function createSender({emit, tell, isBusy, progress, newId, hash}) {
 
       stop({id}) {
         const item = offered(id);
-        if (!item?.stream) return;
-        closeStream(item);
-        setState(item, "offered");
+        if (item?.stream) end(item, "offered");
       },
 
       // It has a stream only when it ends one. A returned peer repeats it, because
@@ -379,8 +385,7 @@ export function createSender({emit, tell, isBusy, progress, newId, hash}) {
         const item = offered(id);
         if (!item || (stream !== undefined && item.stream?.number !== stream)) return;
         if (item.state === "failed" && item.reason === reason) return;
-        closeStream(item);
-        setState(item, "failed", reason);
+        end(item, "failed", reason);
       },
     },
   };

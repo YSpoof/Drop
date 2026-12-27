@@ -459,7 +459,6 @@ func (e *Engine) endLink(reason error) {
 	if c == nil {
 		return
 	}
-	e.conn = nil
 	c.cancel()
 	c.pulled = nil
 	if c.greeted {
@@ -468,10 +467,10 @@ func (e *Engine) endLink(reason error) {
 	sessionOver := reason == nil || reason == ErrBye
 	for _, item := range inOrder(e.own) {
 		if item.stream != nil {
-			e.closeOut(item)
-			e.setOwnState(item, StateOffered, "")
+			e.endOwn(item, StateOffered, "")
 		}
 	}
+	e.conn = nil
 	for _, item := range inOrder(e.received) {
 		switch {
 		case item.state == "":

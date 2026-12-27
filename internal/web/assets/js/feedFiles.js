@@ -118,6 +118,9 @@ export function createFeedFiles({store, timers, inSession, emit, onCopies, onRun
         start(id);
         break;
       case "delivered":
+        // The peer can pull a file again that it has. That is no new delivery.
+        finish(id, undelivered.has(id) ? state : undefined);
+        break;
       case "failed":
         finish(id, state);
         break;
@@ -130,7 +133,7 @@ export function createFeedFiles({store, timers, inSession, emit, onCopies, onRun
         break;
     }
     if (state === "delivered") undelivered.delete(id);
-    else undelivered.add(id);
+    else if (state === "offered" || state === "failed") undelivered.add(id);
     onUndelivered(undelivered.size);
   }
 
