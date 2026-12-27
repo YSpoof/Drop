@@ -1,6 +1,8 @@
 // The page of the tests that interrupt a transfer: that of enginePage.js, which
-// also notes what goes over each connection and can cut the last one.
-import {seen} from "./enginePage.js";
+// also notes what goes over each connection, can cut the last one, and can hold the
+// last step of a download.
+import {createDownloads} from "../js/download.js";
+import {seen, startEngine as startPage} from "./enginePage.js";
 import {frameHeaderSize} from "../js/wire.js";
 
 export * from "./enginePage.js";
@@ -49,14 +51,6 @@ globalThis.RTCPeerConnection = class extends RTCPeerConnection {
   }
 };
 
-/** The names of the files that the page handed to the browser. */
-export const clicks = [];
-const {click} = HTMLAnchorElement.prototype;
-HTMLAnchorElement.prototype.click = function () {
-  clicks.push(this.download);
-  click.call(this);
-};
-
 /** The offsets of all pulls of a file, under any id that it had on this page. */
 export function offsets(name) {
   const isListed = ({type}) => type === "ownItem" || type === "offerReceived";
@@ -67,14 +61,56 @@ export function offsets(name) {
 /** Ends the last connection at once, without a word of the engine. */
 export const cutLink = () => links.at(-1).connection.close();
 
-/** The record that the storage has of an unfinished or finished file, or null. */
-export async function recordOf(name) {
-  const root = await navigator.storage.getDirectory();
-  const folder = await root.getDirectoryHandle("received", {create: true});
-  for await (const [entry, handle] of folder.entries()) {
-    if (!entry.endsWith(".json")) continue;
-    const record = JSON.parse(await (await handle.getFile()).text());
-    if (record.name === name) return record;
+/** For a failed test. */
+export const describeLinks = () => links.map(({connection, pulls, received, sent}) => (
+  {state: connection.connectionState, pulls, received, sent}
+));
+
+let gate = Promise.resolve();
+let openGate = () => {};
+
+/** The names of the downloads whose content has all arrived while they are held. */
+export const held = [];
+
+/** From now on no download ends: the browser does not get the last part of its file. */
+export function holdEnds() {
+  ({promise: gate, resolve: openGate} = Promise.withResolvers());
+}
+
+export const releaseEnds = () => openGate();
+
+function holdingDownloads(config) {
+  const downloads = createDownloads(config);
+  async function open(file) {
+    const sink = await downloads.open(file);
+    return {
+      ...sink,
+      async end() {
+        held.push(file.name);
+        await gate;
+        await sink.end();
+      },
+    };
   }
-  return null;
+  return Object.create(downloads, {open: {value: open}});
+}
+
+/** Starts the feed of this page. */
+export const startEngine = () => startPage({createDownloads: holdingDownloads});
+
+/** How often another service worker took over this page. */
+export let takeovers = 0;
+navigator.serviceWorker.addEventListener("controllerchange", () => takeovers++);
+
+/** Looks for a new version of the service worker. */
+export async function updateWorker() {
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  // Firefox fulfills it only after the installation.
+  void registration.update();
+}
+
+/** Whether a new service worker is there that does not control the page yet. */
+export async function hasNextWorker() {
+  const {installing, waiting} = await navigator.serviceWorker.getRegistration("/");
+  return (installing ?? waiting) !== null;
 }

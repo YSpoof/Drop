@@ -1,5 +1,3 @@
-//go:build ignore
-
 package enginetest_test
 
 import (
@@ -8,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,30 +14,22 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"drop/internal/transfer"
-	"drop/internal/web/enginetest"
 )
 
-const (
-	// reloadFile is the size of the download that a page leaves unfinished.
-	reloadFile = 300 << 20
-	// reloadRecorded is the least that the page has recorded after half of it:
-	// it does so every 64 MiB.
-	reloadRecorded = 128 << 20
-	// reloadDone is the size of the file that is finished before.
-	reloadDone = 1 << 20
-)
+// reloadDone is the size of the file that is finished before.
+const reloadDone = 1 << 20
 
 // reloadPage loads the page again in the same tab, which keeps the entry of its
 // session, and returns that entry.
 func (p *lossPair) reloadPage() (code string, ownItems int) {
 	p.t.Helper()
-	p.page.Reload(p.t)
+	p.page.(feedTab).Reload(p.t)
 	p.page.Wait(p.t, `globalThis.tab?.last("resetEnd")`)
 	type kept struct {
 		Role, Code string
 		OwnItems   int
 	}
-	saved := enginetest.Eval[*kept](p.t, p.page.Page, `tab.last("sessionSaved") ?? null`)
+	saved := value[*kept](p.t, p.page, `tab.last("sessionSaved") ?? null`)
 	if saved == nil {
 		p.t.Fatal("the page reports no saved session")
 	}
@@ -56,11 +47,14 @@ func (p *lossPair) reloadPage() (code string, ownItems int) {
 // offers its user to load the page again.
 func (p *lossPair) crashPage() {
 	p.t.Helper()
-	ctx, cancel := context.WithTimeout(p.page.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(p.page.(feedTab).Context(), time.Second)
 	defer cancel()
 	// A crashed tab never answers.
 	_, _ = chromedp.Call(ctx, page.Crash, struct{}{})
-	if got := p.browser.Problems(); !slices.Equal(got, []string{"page crashed"}) {
+	got := slices.DeleteFunc(p.browser.(*chromeBrowser).Problems(), func(problem string) bool {
+		return strings.HasPrefix(problem, "download canceled: ")
+	})
+	if !slices.Equal(got, []string{"page crashed"}) {
 		p.t.Errorf("problems of a crash: %q", got)
 	}
 }
@@ -81,9 +75,9 @@ func (p *lossPair) continueSession(browserIsHost bool, code string, at lossMark)
 	}
 }
 
-// A page is reloaded, or its tab crashes, in the middle of a large download.
-// Requirements "Continuing after a reload", "Durable bytes in a browser" and
-// "Files the browser already holds".
+// A page is reloaded, or its tab crashes, in the middle of a download.
+// Requirements "Page that goes away during a download", "Continuing after a
+// reload" and "Files finished in this session".
 func TestEndToEndReloadOfReceiver(t *testing.T) {
 	for name, crashes := range map[string]bool{"reload": false, "crash": true} {
 		t.Run(name, func(t *testing.T) {
@@ -93,83 +87,82 @@ func TestEndToEndReloadOfReceiver(t *testing.T) {
 }
 
 func testReloadOfReceiver(t *testing.T, browserIsHost, crashes bool) {
-	p := newLossPair(t)
+	p := newLossPair(t, startChrome(t))
 	code := p.connect(browserIsHost)
-	p.source("done.bin", reloadDone, goSeed)
-	done := p.addSource("done.bin")
-	p.pullInPage("done.bin")
+	done := p.source("done.bin", reloadDone)
+	p.pull("done.bin")
 	p.peer.waitOwn(done.ID, transfer.StateDelivered)
-	p.wantDownload("done.bin", reloadDone)
+	p.waitInPage("done.bin", "done")
+	wantContent(t, p.wantDownloads("done.bin completed"), reloadDone, goSeed)
 
-	p.net.quota.Store(reloadFile * 3 / 4)
-	p.source("go.bin", reloadFile, goSeed)
-	own := p.addSource("go.bin")
-	p.pullInPage("go.bin")
-	p.page.Wait(t, fmt.Sprintf(`tab.content.stored > %d`, reloadFile/2))
+	own := p.source("go.bin", lossFile)
+	p.startReceiving("go.bin")
 	at := lossMark{peer: p.peer.count()}
+	left := time.Now()
+	var saved string
+	var ownItems int
 	if crashes {
 		p.crashPage()
+	} else {
+		saved, ownItems = p.reloadPage()
 	}
-	saved, ownItems := p.reloadPage()
+	p.wantDownloads("go.bin cut")
+	took := time.Since(left)
+	t.Logf("the browser showed the end of the download within %v", took.Round(100*time.Millisecond))
+	if took > 5*time.Second {
+		t.Errorf("the download ended %v after the page", took)
+	}
+	if crashes {
+		saved, ownItems = p.reloadPage()
+	}
 	p.net.quota.Store(0)
 	if saved != code || ownItems != 0 {
 		t.Errorf("the saved session has the code %q and %d own items, want %q and none", saved, ownItems, code)
 	}
-	recorded := enginetest.Eval[int64](t, p.page.Page, `tab.recordOf("go.bin").then((record) => record?.stored ?? 0)`)
-	if recorded < reloadRecorded || recorded >= reloadFile {
-		t.Errorf("%d bytes are recorded, want at least %d of %d", recorded, reloadRecorded, reloadFile)
-	}
 	p.continueSession(browserIsHost, code, at)
 
 	// The finished file is confirmed, and the other one waits for the user.
-	p.waitInPage("done.bin", transfer.StateDone)
-	p.waitInPage("go.bin", transfer.StateAvailable)
-	p.page.want(`tab.last("offerReceived", {name: "go.bin"}).held`, strconv.FormatInt(recorded, 10))
-	lossWait(p.peer, at.peer, "done.bin as delivered again", func(e transfer.OwnState) bool {
+	p.waitInPage("done.bin", "done")
+	p.waitInPage("go.bin", "available")
+	waitEventFrom(p.peer, at.peer, "done.bin as delivered again", func(e transfer.OwnState) bool {
 		return e.ID == done.ID && e.State == transfer.StateDelivered
 	})
-	p.page.want(`tab.links.at(-1).received`, "0")
-	p.pullInPage("go.bin")
-	lossWait(p.peer, at.peer, "go.bin as delivered", func(e transfer.OwnState) bool {
+	p.stayQuiet()
+	p.wantOffsets("go.bin")
+	p.page.want(`tab.links.reduce((sum, {received}) => sum + received, 0)`, "0")
+	p.page.want(fmt.Sprintf(`tab.items()[%q].again`, done.ID), "true")
+
+	// Automatic download takes what the page does not remember, once.
+	p.page.run(`tab.send("setAutoDownload", {on: true})`)
+	waitEventFrom(p.peer, at.peer, "go.bin as delivered", func(e transfer.OwnState) bool {
 		return e.ID == own.ID && e.State == transfer.StateDelivered
 	})
-	p.wantDownload("go.bin", reloadFile)
-
-	// The new page has sent one pull, and only the rest of that file came. The
-	// pull starts at the record as it is when the file is opened: the worker of
-	// the page that is gone may still have written its last record after the
-	// new page read it, so the offset can be above what was read here.
-	offsets := enginetest.Eval[[]int64](t, p.page.Page, `tab.offsets("go.bin")`)
-	if len(offsets) != 1 || offsets[0] < recorded || offsets[0] >= reloadFile {
-		t.Fatalf("go.bin was pulled at %v, want once at %d or above", offsets, recorded)
+	p.waitInPage("go.bin", "done")
+	wantContent(t, p.wantDownloads("go.bin completed"), lossFile, goSeed)
+	p.stayQuiet()
+	p.wantOffsets("go.bin", 0)
+	p.wantOffsets("done.bin")
+	p.page.want(`tab.links.reduce((sum, {received}) => sum + received, 0)`, strconv.Itoa(lossFile))
+	p.peer.wantOwnHistory(done, at.peer, "offered", "delivered")
+	if history := p.peer.ownHistory(own.ID, 0); slices.ContainsFunc(history, func(state string) bool { return strings.HasPrefix(state, "failed") }) {
+		t.Errorf("the Go peer had go.bin as %q", history)
 	}
-	p.page.want(`tab.offsets("done.bin")`, "[]")
-	p.page.want(`tab.links.reduce((sum, {received}) => sum + received, 0)`, strconv.FormatInt(reloadFile-offsets[0], 10))
-	p.peer.mu.Lock()
-	for _, e := range p.peer.events[at.peer:] {
-		if state, ok := e.event.(transfer.OwnState); ok && state.ID == done.ID &&
-			state.State != transfer.StateOffered && state.State != transfer.StateDelivered {
-			t.Errorf("the Go peer reported done.bin as %s after the page was gone", state.State)
-		}
-	}
-	p.peer.mu.Unlock()
-	t.Logf("go.bin was pulled again at %d of %d, %d recorded at the start of the page", offsets[0], reloadFile, recorded)
-	p.wantOnce(nil, 2)
+	p.wantOnce(2)
 }
 
 // Requirement "Own items after a reload", with a page that is reloaded while it
 // sends.
 func TestEndToEndReloadOfSender(t *testing.T) {
 	roles(t, func(t *testing.T, browserIsHost bool) {
-		p := newLossPair(t)
+		p := newLossPair(t, startChrome(t))
 		code := p.connect(browserIsHost)
-		p.page.addGenerated("done.bin", reloadDone, browserSeed)
+		p.addInPage("done.bin", reloadDone, browserSeed)
 		p.peer.engine.Pull(p.peer.waitOffer("done.bin").ID)
-		p.waitInPage("done.bin", transfer.StateDelivered)
+		p.waitInPage("done.bin", "delivered")
 
 		p.net.quota.Store(lossFile * 5 / 8)
-		p.page.addGenerated("browser.bin", lossFile, browserSeed)
-		p.page.addGenerated("later.bin", reloadDone, browserSeed)
+		p.addInPage("browser.bin", lossFile, browserSeed)
+		p.addInPage("later.bin", reloadDone, browserSeed)
 		first := p.peer.waitOffer("browser.bin")
 		p.peer.waitOffer("later.bin")
 		p.peer.engine.Pull(first.ID)
@@ -184,27 +177,27 @@ func TestEndToEndReloadOfSender(t *testing.T) {
 		}
 		p.continueSession(browserIsHost, code, at)
 		// The page has nothing to offer any more.
-		lossWait(p.peer, at.peer, "browser.bin as gone", func(e transfer.OfferRemoved) bool { return e.ID == first.ID })
+		waitEventFrom(p.peer, at.peer, "browser.bin as gone", func(e transfer.OfferRemoved) bool { return e.ID == first.ID })
 
 		for name, size := range map[string]int64{"done.bin": reloadDone, "browser.bin": lossFile, "later.bin": reloadDone} {
-			p.page.addGenerated(name, size, browserSeed)
+			p.addInPage(name, size, browserSeed)
 		}
 		// The Go peer has the finished one, and says so without a pull.
-		p.waitInPage("done.bin", transfer.StateDelivered)
-		again := lossWait(p.peer, at.peer, "browser.bin again", func(e transfer.OfferReceived) bool { return e.Name == "browser.bin" })
+		p.waitInPage("done.bin", "delivered")
+		again := waitEventFrom(p.peer, at.peer, "browser.bin again", func(e transfer.OfferReceived) bool { return e.Name == "browser.bin" })
 		if again.ID == first.ID || again.Held <= 0 || again.Held >= lossFile {
 			t.Errorf("the file is offered again as %+v, want another id and a part of it as held", again)
 		}
-		later := lossWait(p.peer, at.peer, "later.bin again", func(e transfer.OfferReceived) bool { return e.Name == "later.bin" })
+		later := waitEventFrom(p.peer, at.peer, "later.bin again", func(e transfer.OfferReceived) bool { return e.Name == "later.bin" })
 		if later.Held != 0 {
 			t.Errorf("%d bytes of later.bin are held", later.Held)
 		}
 		p.page.want(`tab.links.at(-1).sent`, "0")
 		p.peer.engine.Pull(again.ID, later.ID)
-		p.waitInPage("browser.bin", transfer.StateDelivered)
-		p.waitInPage("later.bin", transfer.StateDelivered)
-		p.page.want(`tab.offsets("browser.bin")`, fmt.Sprintf("[%d]", again.Held))
-		p.page.want(`tab.offsets("done.bin")`, "[]")
+		p.waitInPage("browser.bin", "delivered")
+		p.waitInPage("later.bin", "delivered")
+		p.wantOffsets("browser.bin", again.Held)
+		p.wantOffsets("done.bin")
 		p.page.want(`tab.links.reduce((sum, {sent}) => sum + sent, 0)`, strconv.FormatInt(lossFile-again.Held+reloadDone, 10))
 		t.Logf("browser.bin was pulled again at %d of %d", again.Held, int64(lossFile))
 		for name, size := range map[string]int64{"done.bin": reloadDone, "browser.bin": lossFile, "later.bin": reloadDone} {

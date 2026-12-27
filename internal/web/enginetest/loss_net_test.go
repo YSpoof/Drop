@@ -3,6 +3,7 @@ package enginetest_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -32,6 +33,8 @@ type lossNet struct {
 	// for no limit. It holds a transfer in the middle, however fast the computer is.
 	// Repeated packets count too, so less of a file arrives.
 	quota atomic.Int64
+	// deployment is the version of the service worker.
+	deployment atomic.Int64
 
 	hub     atomic.Pointer[signaling.Server] // nil while the server is down
 	stopHub func()
@@ -51,6 +54,9 @@ func newLossNet(t *testing.T) *lossNet {
 	n.page = &lossProxy{net: n, conns: map[*lossConn]bool{}}
 	n.native = &lossProxy{net: n, conns: map[*lossConn]bool{}}
 	serveAddress(n.server)
+	n.server.Handle("/worker/serviceWorkerBuild.js", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `export const version = "build%d", buildFiles = [], publicFiles = [];`, n.deployment.Load())
+	}))
 	n.server.Handle("/ws", n.page)
 	n.server.Handle("/native", n.native)
 	n.server.Handle("/hub", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +84,8 @@ func newLossNet(t *testing.T) *lossNet {
 func newLossHub() *signaling.Hub {
 	return signaling.NewHub(signaling.HubConfig{
 		Version: "server-1", ClientVersion: 7,
-		ICEServers: []signaling.ICEServer{{URLs: []string{"stun:127.0.0.1:9"}}},
+		// It answers nobody, on a port that Firefox does not refuse, as in feedServer.
+		ICEServers: []signaling.ICEServer{{URLs: []string{"stun:127.0.0.1:2"}}},
 	})
 }
 

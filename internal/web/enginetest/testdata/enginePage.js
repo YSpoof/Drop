@@ -36,10 +36,14 @@ async function useWorker() {
   if (!serviceWorker.controller) await controlled.promise;
 }
 
-/** Starts the feed of this page. With "?withoutWorker" it has no service worker. */
-export async function startEngine() {
+/**
+ * Starts the feed of this page. With "?withoutWorker" it has no service worker.
+ *
+ * @param {object} [parts] as in the configuration of the feed
+ */
+export async function startEngine(parts) {
   if (!new URLSearchParams(location.search).has("withoutWorker")) await useWorker();
-  start({defaultName: "Browser", parts: {createLink: countingLink}});
+  start({defaultName: "Browser", parts: {createLink: countingLink, ...parts}});
 }
 
 /**
