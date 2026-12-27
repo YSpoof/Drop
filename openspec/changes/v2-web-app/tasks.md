@@ -88,7 +88,7 @@ Order: 10.1 after 9.1, 10.3 and 10.3a at any time. 10.4 needs the words of 10.3a
 
 (e) Server and worker
 
-- [ ] 10.1 Add `frame-src 'self'` to the policy, and the answer 404 with `no-store` below `/__download__/`; verify "Content Security Policy" and "Download addresses of the service worker" with Go tests, and that the policy of the desktop app is unchanged (`headers.go` is edited in 9.1 already when that unit needed it: then only check it)
+- [x] 10.1 Add `frame-src 'self'` to the policy, and the answer 404 with `no-store` below `/__download__/`; verify "Content Security Policy" and "Download addresses of the service worker" with Go tests, and that the policy of the desktop app is unchanged (`headers.go` is edited in 9.1 already when that unit needed it: then only check it)
 - [ ] 10.2 Verify the worker of 9.1 as part of the page, in `worker_test.go`: "Addresses of running downloads", "Cached files", "Without a service worker", and "Update of the service worker" with two builds served one after the other, once during a download in a second tab and once without one, in Chrome and in Firefox; a page loaded with a forced reload downloads through the worker
 
 (d) Interface
