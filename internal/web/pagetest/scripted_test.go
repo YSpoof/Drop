@@ -326,10 +326,6 @@ func again(id string) event {
 	return event{"type": "receivedState", "id": id, "state": "done", "again": true}
 }
 
-func copies(state string, ids ...string) event {
-	return event{"type": "copyState", "ids": ids, "state": state}
-}
-
 // because adds the reason of a failure.
 func because(state event, reason string) event {
 	state["reason"] = reason

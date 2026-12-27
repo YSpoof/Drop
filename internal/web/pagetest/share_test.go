@@ -267,5 +267,5 @@ func TestShareOnTheHomeScreen(t *testing.T) {
 	enginetest.Eval[any](t, p.Page, discard+".click()")
 	p.until(t, discard+`.dataset.armed === "true"`)
 	enginetest.Eval[any](t, p.Page, discard+".click()")
-	p.until(t, `document.querySelector("#toSend").hidden && document.querySelector("#setupSheet").open`)
+	p.until(t, `document.querySelector("#waitingItems").hidden && document.querySelector("#setupSheet").open`)
 }

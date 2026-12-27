@@ -1,7 +1,6 @@
 package pagetest
 
 import (
-	"archive/zip"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,50 +28,72 @@ import (
 type livePage struct {
 	*feedPage
 	browser *enginetest.Browser
+	folder  string // of the downloads
 	site    *liveSite
 	wide    bool
 
+	inMemory bool     // the page has no service worker for its downloads
+	taken    []string // the finished downloads that the test looked at
+	allowed  string   // part of the messages in the console that the test expects
+
 	mu    sync.Mutex
 	asked int // how often the browser asked before the page was closed
+	begun []begunDownload
 }
 
 // atBothSizes runs a scenario for a visitor who was never here, in windows of
 // both sizes, each with a server and a browser of its own.
 func atBothSizes(t *testing.T, scenario func(p *livePage)) {
 	for _, width := range widths {
-		t.Run(strconv.FormatInt(width, 10), func(t *testing.T) {
-			site := newLiveSite(t)
-			chrome := enginetest.NewProfile(t).Start(t)
-			p := &livePage{
-				feedPage: &feedPage{chrome.Open(t, "about:blank"), t},
-				browser:  chrome, site: site, wide: width >= 900,
+		t.Run(strconv.FormatInt(width, 10), func(t *testing.T) { onSite(t, newLiveSite(t), width, scenario) })
+	}
+}
+
+// onSite is atBothSizes with one size and the given server.
+func onSite(t *testing.T, site *liveSite, width int64, scenario func(p *livePage)) {
+	t.Helper()
+	profile := enginetest.NewProfile(t)
+	p := (&livePage{feedPage: &feedPage{t: t}, browser: profile.Start(t), folder: profile.Downloads, site: site, wide: width >= 900}).tab(width)
+	p.watchDownloads()
+	defer func() { // Before the cleanups end the session.
+		if t.Failed() {
+			p.shoot()
+		}
+	}()
+	scenario(p)
+	p.wantOnlySaved()
+}
+
+// tab opens another tab in the browser of p.
+func (p *livePage) tab(width int64) *livePage {
+	p.t.Helper()
+	next := &livePage{
+		feedPage: &feedPage{p.browser.Open(p.t, "about:blank"), p.t},
+		browser:  p.browser, folder: p.folder, site: p.site, wide: p.wide,
+	}
+	next.Timeout = liveTimeout
+	next.resize(width)
+	next.watch()
+	stubAddressService(next.t, next.Page)
+	// The helpers of feedPage wait for the frames after each step.
+	next.onEachLoad(`globalThis.feed = {
+		async drawn() {
+			for (let frame = 0; frame < 4; frame++) {
+				const {promise, resolve} = Promise.withResolvers();
+				requestAnimationFrame(resolve);
+				await promise;
 			}
-			p.Timeout = liveTimeout
-			p.resize(width)
-			p.watch()
-			stubAddressService(t, p.Page)
-			// The helpers of feedPage wait for the frames after each step.
-			_, err := chromedp.Call(p.Context(), page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
-				Source: `globalThis.feed = {
-					async drawn() {
-						for (let frame = 0; frame < 4; frame++) {
-							const {promise, resolve} = Promise.withResolvers();
-							requestAnimationFrame(resolve);
-							await promise;
-						}
-					},
-				}`,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { // Before the cleanups end the session.
-				if t.Failed() {
-					p.shoot()
-				}
-			}()
-			scenario(p)
-		})
+		},
+	}`)
+	return next
+}
+
+// onEachLoad runs a script in each document of the tab before those of the page.
+func (p *livePage) onEachLoad(script string) {
+	p.t.Helper()
+	params := page.AddScriptToEvaluateOnNewDocumentParams{Source: script}
+	if _, err := chromedp.Call(p.Context(), page.AddScriptToEvaluateOnNewDocument, params); err != nil {
+		p.t.Fatal(err)
 	}
 }
 
@@ -97,7 +118,7 @@ func (p *livePage) watch() {
 				report(fmt.Sprintf("%s: %s%s", ev.Type, arg.Value, arg.Description))
 			}
 		case *log.EventEntryAdded:
-			report(fmt.Sprintf("%s: %s", ev.Entry.Level, ev.Entry.Text))
+			report(fmt.Sprintf("%s: %s %s", ev.Entry.Level, ev.Entry.Text, ev.Entry.URL))
 		case *page.EventJavascriptDialogOpening:
 			p.mu.Lock()
 			p.asked++
@@ -113,7 +134,9 @@ func (p *livePage) watch() {
 	p.t.Cleanup(func() {
 		p.mu.Lock()
 		for _, message := range messages {
-			p.t.Errorf("console: %s", message)
+			if p.allowed == "" || !strings.Contains(message, p.allowed) {
+				p.t.Errorf("console: %s", message)
+			}
 		}
 		p.mu.Unlock()
 	})
@@ -245,8 +268,14 @@ func (p *livePage) host() (code string) {
 // connect visits the page for the first time and joins a new Go peer.
 func (p *livePage) connect() *goPeer {
 	p.t.Helper()
-	other := newGoPeer(p.t, p.site)
 	p.firstVisit()
+	return p.join()
+}
+
+// join joins a new Go peer from the home screen.
+func (p *livePage) join() *goPeer {
+	p.t.Helper()
+	other := newGoPeer(p.t, p.site)
 	p.enterCode(other.host())
 	p.waitConnected(other, 0)
 	return other
@@ -290,6 +319,24 @@ func (p *livePage) waitDownload(name string, state transfer.State) {
 	p.waitRow("received", name, text.DownloadState(string(state)))
 }
 
+// wantDownloadAgain wants a finished row, without a note of an interruption.
+func (p *livePage) wantDownloadAgain(name string) {
+	p.t.Helper()
+	p.waitDownload(name, transfer.StateDone)
+	at := p.rowOf("received", name)
+	p.wantActions(at, text.ActionDownloadAgain+": "+name, text.ActionRemove+": "+name)
+	p.wantVisible(at+" [data-part=note]", false)
+}
+
+// wantReceivedFiles reads the statistics.
+func (p *livePage) wantReceivedFiles(want string) {
+	p.t.Helper()
+	p.openMenu(statsSheet)
+	p.wantText("#receivedFiles", want)
+	p.press("\x1b")
+	p.waitVisible(statsSheet, false)
+}
+
 // waitNames waits until a tray has exactly these rows, in any order.
 func (p *livePage) waitNames(tray string, want ...string) {
 	p.t.Helper()
@@ -320,49 +367,6 @@ func (p *livePage) addFiles(paths ...string) {
 	p.t.Helper()
 	p.look("own")
 	p.choose(paths, addEntry("files", p.wide)...)
-}
-
-// saved waits for a download of the browser with this name and the content of a
-// file.
-func (p *livePage) saved(name, content string) {
-	p.t.Helper()
-	got := p.browser.Download(p.t)
-	if got.Name != name {
-		p.t.Errorf("the browser saved %q, want %q", got.Name, name)
-	}
-	wantSame(p.t, got.Path, content)
-}
-
-// savedZip waits for a download that is a zip of files below dir, with these
-// names, and returns the name of the zip.
-func (p *livePage) savedZip(dir string, names ...string) string {
-	p.t.Helper()
-	got := p.browser.Download(p.t)
-	archive, err := zip.OpenReader(got.Path)
-	if err != nil {
-		p.t.Fatalf("%s: %v", got.Name, err)
-	}
-	defer archive.Close()
-	var entries []string
-	for _, entry := range archive.File {
-		entries = append(entries, entry.Name)
-		if !slices.Contains(names, entry.Name) {
-			continue
-		}
-		content, err := entry.Open()
-		if err != nil {
-			p.t.Fatal(err)
-		}
-		if hashOf(p.t, content) != hashOfFile(p.t, filepath.Join(dir, filepath.FromSlash(entry.Name))) {
-			p.t.Errorf("%s in %s has another content", entry.Name, got.Name)
-		}
-		content.Close()
-	}
-	slices.Sort(entries)
-	if !slices.Equal(entries, slices.Sorted(slices.Values(names))) {
-		p.t.Errorf("%s holds %q, want %q", got.Name, entries, names)
-	}
-	return got.Name
 }
 
 func (p *livePage) wantClipboard(want string) {

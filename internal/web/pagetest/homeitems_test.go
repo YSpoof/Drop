@@ -21,60 +21,6 @@ func (p *feedPage) confirm(selector string) {
 	p.click(selector)
 }
 
-// Covers "Saving received files" and "Limited storage" on the transfer screen of
-// the whole page.
-func TestSavingOnThePage(t *testing.T) {
-	page := openShell(t, "/")
-	info := func(storage string, byTap bool) []event {
-		about := event{"type": "browserInfo", "storage": storage, "saveByTap": byTap, "missing": []string{}}
-		if storage == "memory" {
-			about["fileLimit"] = 512 * mib
-		}
-		return []event{{"type": "reset"}, about, {"type": "settings", "autoDownload": false, "name": ""}, {"type": "resetEnd"}}
-	}
-	connect := func(p *feedPage, about []event) {
-		p.t.Helper()
-		p.push(about...)
-		p.push(guest4821, connectedTo("Galaxy de Ana", false))
-	}
-
-	page.atEachSize(t, "iPhone home-screen app", "/", func(p *feedPage, wide bool) {
-		connect(p, info("disk", true))
-		for _, id := range []string{"r1", "r2", "r3"} {
-			p.push(offer(id, id+".jpg", 10), received(id, "done"), copies("ready", id))
-		}
-		p.commands()
-		p.wantText(receivedTray+" [data-part=saveAll]", "Salvar todos")
-		p.wantActions(row("received", 1), "Salvar: r1.jpg", "Remover: r1.jpg")
-		p.click(receivedTray + " [data-part=saveAll]")
-		p.wantSaveInClick("r1", "r2", "r3")
-		p.push(event{"type": "commandFailed", "command": "save", "reason": "share"})
-		p.wantToasts("error: Este dispositivo não aceita compartilhar este arquivo. Receba o arquivo no navegador Safari.")
-		p.push(copies("saved", "r1", "r2", "r3"))
-		p.wantActions(row("received", 1), "Salvar de novo: r1.jpg", "Remover: r1.jpg")
-		p.click(row("received", 1) + " [data-action=saveAgain]")
-		p.wantSaveInClick("r1")
-		p.push(copies("gone", "r1"))
-		p.wantActions(row("received", 1), "Remover: r1.jpg")
-	})
-
-	page.atEachSize(t, "Private window", "/", func(p *feedPage, wide bool) {
-		connect(p, info("memory", false))
-		p.push(offer("r1", "a.pdf", 1))
-		p.wantText(receivedTray+" [data-part=memoryLimit]", "Esta janela só recebe até 512,0 MB por vez. "+
-			"Para receber mais, use uma janela normal de um navegador atualizado ou o aplicativo para computador.")
-	})
-}
-
-// wantSaveInClick wants one save, sent while the click was handled.
-func (p *feedPage) wantSaveInClick(ids ...string) {
-	p.t.Helper()
-	got := p.commands()
-	if len(got) != 1 || got[0].Type != "save" || got[0].During != "click" || fmt.Sprint(got[0].IDs) != fmt.Sprint(ids) {
-		p.t.Errorf("commands %+v, want a save of %q within the click", got, ids)
-	}
-}
-
 func TestItemsOnTheHomeScreen(t *testing.T) {
 	page := openShell(t, "/")
 	photos := []event{ownFile("o1", "a.jpg", 10), ownFile("o2", "b.jpg", 10), ownFile("o3", "c.jpg", 10)}

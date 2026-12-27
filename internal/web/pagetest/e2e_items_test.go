@@ -39,8 +39,7 @@ func TestEndToEndSendFiles(t *testing.T) {
 	})
 }
 
-// A file is downloaded with the button of its row, and saved once more without a
-// transfer.
+// A file is downloaded with the button of its row.
 func TestEndToEndReceiveFile(t *testing.T) {
 	const name = "Áudio da reunião.m4a"
 	atBothSizes(t, func(p *livePage) {
@@ -51,15 +50,51 @@ func TestEndToEndReceiveFile(t *testing.T) {
 		p.waitDownload(name, transfer.StateAvailable)
 		p.act("received", name, "download")
 		p.saved(name, path)
-		p.waitDownload(name, transfer.StateDone)
+		p.wantDownloadAgain(name)
 		other.waitOwn(0, own.ID, transfer.StateDelivered)
+		other.wantHistory(0, own.ID, "queued", "sending", "sent", "delivered")
+		p.wantReceivedFiles("1 arquivo")
+	})
+}
+
+// Covers "Deleted by mistake" and "Interrupted second download in a row", and what
+// both count in the statistics.
+func TestEndToEndDownloadAgain(t *testing.T) {
+	const name = "filme.mp4"
+	atBothSizes(t, func(p *livePage) {
+		p.site.slow(mib)
+		p.site.fast()
+		other := p.connect()
+		path := filepath.Join(writeLive(p.t, map[string]int64{name: 16 * mib}), name)
+		own := other.add(path)
+		p.act("received", name, "download")
+		p.saved(name, path)
+		p.wantDownloadAgain(name)
+		other.waitOwn(0, own.ID, transfer.StateDelivered)
+		p.wantReceivedFiles("1 arquivo")
 
 		from := other.mark()
-		p.act("received", name, "saveAgain")
+		p.act("received", name, "downloadAgain")
 		p.saved(name, path)
-		if other.mark() != from {
-			p.t.Error("the second save caused a transfer")
-		}
+		p.wantDownloadAgain(name)
+		other.waitOwn(from, own.ID, transfer.StateDelivered)
+		// The clients in Go count a file once until it is offered again.
+		other.wantHistory(from, own.ID, "queued", "sending", "sent", "delivered")
+		p.wantReceivedFiles("2 arquivos")
+
+		p.site.slow(mib)
+		from = other.mark()
+		p.act("received", name, "downloadAgain")
+		p.waitDownload(name, transfer.StateReceiving)
+		p.cancelInBrowser(name, 3)
+		p.waitCut(name)
+		p.waitRow("received", name, text.DoneNote("interrupted"))
+		p.waitDownload(name, transfer.StateDone)
+		p.wantActions(p.rowOf("received", name), text.ActionDownloadAgain+": "+name, text.ActionRemove+": "+name)
+		p.waitToast(text.DownloadInterrupted)
+		other.waitOwn(from, own.ID, transfer.StateDelivered)
+		other.wantHistory(from, own.ID, "queued", "sending", "delivered")
+		p.wantReceivedFiles("2 arquivos")
 	})
 }
 
@@ -114,7 +149,7 @@ func TestEndToEndReceiveFolder(t *testing.T) {
 	atBothSizes(t, func(p *livePage) {
 		other := p.connect()
 		dir := writeLive(p.t, map[string]int64{names[0]: 300_000, names[1]: mib + 3, names[2]: 5, names[3]: 0})
-		other.engine.AddFolder(filepath.Join(dir, folder))
+		items := other.addFolder(filepath.Join(dir, folder), names...)
 		p.waitRow("received", folder, "4 arquivos, "+text.Size(300_000+mib+3+5))
 		p.wantNames("received", folder)
 
@@ -133,7 +168,10 @@ func TestEndToEndReceiveFolder(t *testing.T) {
 		if got := p.savedZip(dir, names...); got != folder+".zip" {
 			p.t.Errorf("the folder is saved as %q", got)
 		}
-		p.waitDownload(folder, transfer.StateDone)
+		p.wantDownloadAgain(folder)
+		for _, item := range items {
+			other.waitOwn(0, item.ID, transfer.StateDelivered)
+		}
 	})
 }
 
@@ -183,6 +221,7 @@ func TestEndToEndDownloadAll(t *testing.T) {
 			p.waitDownload(name, transfer.StateDone)
 		}
 		p.waitVisible(downloadAll, false)
+		p.wantReceivedFiles("4 arquivos")
 		for _, id := range ids {
 			other.waitOwn(0, id, transfer.StateDelivered)
 		}
@@ -201,18 +240,52 @@ func TestEndToEndCancelDownload(t *testing.T) {
 		other.add(note)
 		p.act("received", "filme.mp4", "download")
 		other.waitMoved(own.ID)
+		p.waitBegun("filme.mp4", 1)
 		p.act("received", "nota.txt", "download")
-		from := other.mark()
 		p.act("received", "filme.mp4", "cancel")
+		p.waitCut("filme.mp4")
 		p.waitDownload("filme.mp4", transfer.StateAvailable)
-		other.waitOwn(from, own.ID, transfer.StateOffered)
+		p.wantVisible(p.rowOf("received", "filme.mp4")+" [data-part=note]", false)
+		other.waitOwn(0, own.ID, transfer.StateOffered)
+		other.wantHistory(0, own.ID, "queued", "sending", "offered")
 		p.saved("nota.txt", note)
-		p.waitDownload("nota.txt", transfer.StateDone)
+		p.wantDownloadAgain("nota.txt")
+		p.wantOnlySaved()
+		if got := p.text("#toasts"); strings.Contains(got, text.DownloadInterrupted) {
+			p.t.Errorf("the page says %q to the user who cancelled", got)
+		}
 
 		p.site.fast()
 		p.act("received", "filme.mp4", "download")
 		p.saved("filme.mp4", film)
-		p.waitDownload("filme.mp4", transfer.StateDone)
+		p.wantDownloadAgain("filme.mp4")
+	})
+}
+
+// The user cancels a running download in the list of the browser.
+func TestEndToEndCancelInTheBrowser(t *testing.T) {
+	const name = "filme.mp4"
+	atBothSizes(t, func(p *livePage) {
+		p.site.slow(mib)
+		other := p.connect()
+		path := filepath.Join(writeLive(p.t, map[string]int64{name: 32 * mib}), name)
+		own := other.add(path)
+		p.act("received", name, "download")
+		other.waitMoved(own.ID)
+		p.cancelInBrowser(name, 1)
+		p.waitCut(name)
+		p.waitRow("received", name, text.OfferedNote("interrupted"))
+		p.waitDownload(name, transfer.StateAvailable)
+		p.waitToast(text.DownloadInterrupted)
+		other.waitOwn(0, own.ID, transfer.StateOffered)
+		other.wantHistory(0, own.ID, "queued", "sending", "offered")
+		p.wantOnlySaved()
+
+		p.site.fast()
+		p.act("received", name, "download")
+		p.saved(name, path)
+		p.wantDownloadAgain(name)
+		p.wantReceivedFiles("1 arquivo")
 	})
 }
 

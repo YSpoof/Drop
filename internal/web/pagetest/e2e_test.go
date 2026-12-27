@@ -3,7 +3,9 @@ package pagetest
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	"drop/internal/rtc"
 	"drop/internal/text"
@@ -133,7 +135,39 @@ func TestEndToEndLeaveDuringTransfers(t *testing.T) {
 		p.tap("#leaveNow")
 		p.wantScreen("home")
 		other.waitEnded(rtc.OutcomeEnded)
+		p.waitCut("grande.bin")
 		p.wantNothingOfTheLastSession()
+	})
+}
+
+// The page leaves while a folder arrives as a zip: all of it is lost, also the
+// files whose content has arrived.
+func TestEndToEndLeaveDuringZip(t *testing.T) {
+	names := []string{"Fotos/a.jpg", "Fotos/b.jpg", "Fotos/c.jpg"}
+	atBothSizes(t, func(p *livePage) {
+		p.site.slow(mib)
+		other := p.connect()
+		dir := writeLive(p.t, map[string]int64{names[0]: mib, names[1]: 16 * mib, names[2]: mib})
+		items := other.addFolder(filepath.Join(dir, "Fotos"), names...)
+		p.waitRow("received", "Fotos", "3 arquivos")
+		p.act("received", "Fotos", "download")
+		p.waitBegun("Fotos.zip", 1)
+		p.waitRow("received", "Fotos", "1 de 3")
+
+		p.tap(leaveButton)
+		p.waitText(leaveSheet+" p", "3 arquivos ainda não terminaram. "+text.LeaveKeeps)
+		p.tap("#leaveNow")
+		p.wantScreen("home")
+		other.waitEnded(rtc.OutcomeEnded)
+		p.waitCut("Fotos.zip")
+		p.wantOnlySaved()
+		for name, item := range items {
+			if got := other.history(0, item.ID); slices.Contains(got, "delivered") {
+				p.t.Errorf("the Go peer had %s as %q", name, got)
+			}
+		}
+		p.wantNothingOfTheLastSession()
+		p.wantReceivedFiles("Nenhum arquivo")
 	})
 }
 
@@ -216,6 +250,7 @@ func TestEndToEndPeerEndsSession(t *testing.T) {
 		other.session.End()
 		other.waitEnded(rtc.OutcomeEnded)
 
+		p.waitCut("grande.bin")
 		p.waitText(endedPanel, "O outro dispositivo encerrou a sessão.")
 		p.wantScreen("transfer")
 		p.wantText(link, text.LinkState("ended"))
@@ -234,7 +269,8 @@ func TestEndToEndPeerEndsSession(t *testing.T) {
 }
 
 // The network between the devices is gone for a while in the middle of a
-// transfer in each direction.
+// transfer in each direction. The download of the browser is lost, and that of
+// the native engine goes on.
 func TestEndToEndLostLink(t *testing.T) {
 	atBothSizes(t, func(p *livePage) {
 		p.site.slow(mib)
@@ -252,8 +288,11 @@ func TestEndToEndLostLink(t *testing.T) {
 		from := other.mark()
 		p.site.cut()
 		p.waitText(link, text.LinkState("reconnecting"))
-		p.wantText("#reconnecting", text.ConnectionLost+" "+text.Continues)
-		p.waitDownload("para mim.bin", transfer.StateInterrupted)
+		p.wantText("#reconnecting", text.ConnectionLost+" "+text.DownloadsStopped)
+		p.waitCut("para mim.bin")
+		p.waitRow("received", "para mim.bin", text.OfferedNote("interrupted"))
+		p.waitDownload("para mim.bin", transfer.StateAvailable)
+		p.waitToast(text.DownloadInterrupted)
 		p.waitSent("para ti.bin", transfer.StateOffered)
 		p.wantVisible("#trays li[data-speed]", false)
 		waitEvent(other, from, "the loss of the link", func(e rtc.LinkState) bool { return e.State == rtc.LinkReconnecting })
@@ -262,10 +301,19 @@ func TestEndToEndLostLink(t *testing.T) {
 		p.site.mend()
 		p.waitConnected(other, from)
 		p.waitVisible("#reconnecting", false)
-		p.saved("para mim.bin", mine)
-		p.waitDownload("para mim.bin", transfer.StateDone)
 		wantSame(p.t, other.received(offered.ID), theirs)
 		p.waitSent("para ti.bin", transfer.StateDelivered)
+		// Nothing begins again by itself.
+		p.waitRow("received", "para mim.bin", text.OfferedNote("interrupted"))
+		if got := other.history(from, own.ID); slices.Contains(got, "queued") {
+			p.t.Errorf("the Go peer had the lost file as %q", got)
+		}
+		p.wantOnlySaved()
+
+		p.act("received", "para mim.bin", "download")
+		p.saved("para mim.bin", mine)
+		p.wantDownloadAgain("para mim.bin")
+		other.waitOwn(from, own.ID, transfer.StateDelivered)
 		p.wantNames("own", "para ti.bin")
 		p.wantNames("received", "para mim.bin")
 	})
@@ -298,16 +346,18 @@ func (p *livePage) reloadDuringTransfer(other *goPeer) {
 	done, big := filepath.Join(dir, "pronta.bin"), filepath.Join(dir, "grande.bin")
 	p.addFiles(filepath.Join(dir, "minha.txt"))
 	mine := other.waitOffer("minha.txt")
-	other.add(done)
+	ready := other.add(done)
 	p.act("received", "pronta.bin", "download")
 	p.saved("pronta.bin", done)
 	p.waitDownload("pronta.bin", transfer.StateDone)
 	own := other.add(big)
 	p.act("received", "grande.bin", "download")
 	other.waitMoved(own.ID)
+	p.waitBegun("grande.bin", 1)
 
 	from := other.mark()
 	p.Reload(p.t)
+	p.waitCut("grande.bin")
 	if got := p.questions(); got != 1 {
 		p.t.Errorf("the browser asked %d times before the reload, want once", got)
 	}
@@ -318,15 +368,39 @@ func (p *livePage) reloadDuringTransfer(other *goPeer) {
 	p.wantAddress("/")
 	waitEvent(other, from, "the lost offer", func(e transfer.OfferRemoved) bool { return e.ID == mine.ID })
 
-	// The finished file is still there, and the other one goes on when asked.
-	p.waitDownload("pronta.bin", transfer.StateDone)
-	p.act("received", "pronta.bin", "saveAgain")
-	p.saved("pronta.bin", done)
+	// The finished file is confirmed, and the other one is an offer.
+	p.wantDownloadAgain("pronta.bin")
+	p.waitDownload("grande.bin", transfer.StateAvailable)
+	p.wantOnlySaved()
 	p.site.fast()
-	p.act("received", "grande.bin", "download")
+
+	// Automatic download takes only what has not arrived yet, also after one more
+	// reload.
+	p.openMenu(settingsSheet)
+	p.tap(autoToggle)
+	p.tap(saveSettings)
+	p.waitVisible(settingsSheet, false)
 	p.saved("grande.bin", big)
-	p.waitDownload("grande.bin", transfer.StateDone)
+	p.wantDownloadAgain("grande.bin")
 	other.waitOwn(from, own.ID, transfer.StateDelivered)
+	p.wantReceivedFiles("2 arquivos")
+	p.waitIdle()
+	from = other.mark()
+	p.Reload(p.t)
+	if got := p.questions(); got != 1 {
+		p.t.Errorf("the browser asked %d times, want once: nothing ran before the second reload", got)
+	}
+	p.Wait(p.t, started)
+	p.waitConnected(other, from)
+	p.wantDownloadAgain("pronta.bin")
+	p.wantDownloadAgain("grande.bin")
+	time.Sleep(2 * time.Second) // Automatic download waits a second for more offers.
+	for _, id := range []string{ready.ID, own.ID} {
+		if got := other.history(from, id); slices.Contains(got, "queued") {
+			p.t.Errorf("the Go peer sent a finished file again: %q", got)
+		}
+	}
+	p.wantReceivedFiles("2 arquivos")
 	p.wantNames("own")
 	if got := enginetest.Eval[int](p.t, p.Page, `document.querySelectorAll("#receivedTray li").length`); got != 2 {
 		p.t.Errorf("%d rows are received, want 2", got)

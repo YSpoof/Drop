@@ -172,6 +172,36 @@ func (p *goPeer) waitOwn(from int, id string, state transfer.State) {
 	})
 }
 
+// history returns the states of an own item from a mark on, with their reasons.
+func (p *goPeer) history(from int, id string) (states []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, each := range p.events[from:] {
+		if e, ok := each.event.(transfer.OwnState); ok && e.ID == id {
+			states = append(states, strings.TrimSpace(string(e.State)+" "+e.Reason))
+		}
+	}
+	return states
+}
+
+func (p *goPeer) wantHistory(from int, id string, want ...string) {
+	p.t.Helper()
+	if got := p.history(from, id); !slices.Equal(got, want) {
+		p.t.Errorf("the Go peer had its item as %q, want %q", got, want)
+	}
+}
+
+// addFolder offers a folder and returns its items by their names.
+func (p *goPeer) addFolder(path string, names ...string) map[string]transfer.OwnItem {
+	p.t.Helper()
+	p.engine.AddFolder(path)
+	items := map[string]transfer.OwnItem{}
+	for _, name := range names {
+		items[name] = waitEvent(p, 0, "the own item "+name, func(e transfer.OwnItem) bool { return e.Name == name })
+	}
+	return items
+}
+
 // waitMoved waits until some bytes of an item have been transferred.
 func (p *goPeer) waitMoved(id string) {
 	p.t.Helper()
