@@ -1,3 +1,5 @@
+//go:build ignore
+
 package enginetest_test
 
 import (

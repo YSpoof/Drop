@@ -1,5 +1,5 @@
-// The page of the end-to-end tests: a feed of the real modules, which also counts
-// the received content on its way to the storage.
+// The page of the end-to-end tests: a feed of the real modules under the real service
+// worker, which also counts the received content.
 import {createLink} from "../js/link.js";
 import {frameHeaderSize} from "../js/wire.js";
 import {feed, seen, start} from "./feedTab.js";
@@ -9,39 +9,36 @@ export * from "./feedTab.js";
 const chunkSize = 1 << 20;
 const cipherBlock = 16;
 
-/**
- * Bytes of received content since the start of the page. What arrived and was not
- * handed over is held by the page, what was handed over and is not stored by the
- * storage worker. Content that the engine drops, as after a stop, stays in
- * `arrived` alone.
- */
-export const content = {arrived: 0, handedOver: 0, stored: 0, mostInPage: 0, mostInWorker: 0, mostHeld: 0};
+/** The bytes of content that arrived since the start of the page. */
+export const content = {arrived: 0};
 
 /** How the page sends. A benchmark changes it before its peer pulls. */
 export const sending = {framesPerRead: 1};
-
-function count(field, bytes) {
-  content[field] += bytes;
-  const {arrived, handedOver, stored} = content;
-  content.mostInPage = Math.max(content.mostInPage, arrived - handedOver);
-  content.mostInWorker = Math.max(content.mostInWorker, handedOver - stored);
-  content.mostHeld = Math.max(content.mostHeld, arrived - stored);
-}
 
 function countingLink(config) {
   const link = createLink(config);
   const listen = (handlers) => link.listen({
     ...handlers,
     frame(data) {
-      count("arrived", Math.max(0, data.byteLength - frameHeaderSize));
+      content.arrived += Math.max(0, data.byteLength - frameHeaderSize);
       handlers.frame(data);
     },
   });
   return Object.create(link, {listen: {value: listen}, framesPerRead: {get: () => sending.framesPerRead}});
 }
 
-/** Starts the feed of this page. */
-export function startEngine() {
+// Waits until the service worker of the web app controls the page.
+async function useWorker() {
+  const {serviceWorker} = navigator;
+  const controlled = Promise.withResolvers();
+  serviceWorker.addEventListener("controllerchange", controlled.resolve, {once: true});
+  void serviceWorker.register("/worker/serviceWorker.js", {type: "module", scope: "/", updateViaCache: "none"});
+  if (!serviceWorker.controller) await controlled.promise;
+}
+
+/** Starts the feed of this page. With "?withoutWorker" it has no service worker. */
+export async function startEngine() {
+  if (!new URLSearchParams(location.search).has("withoutWorker")) await useWorker();
   start({defaultName: "Browser", parts: {createLink: countingLink}});
 }
 
@@ -82,25 +79,25 @@ async function generate(handle, size, seed) {
  * The listed items by id, with their last state.
  *
  * @returns {Record<string, {own: boolean, kind: string, name: string, size: number,
- *   text: string, state: string, reason: string}>}
+ *   text: string, state: string, reason: string, again: boolean}>}
  */
 export function items() {
   const listed = new Map();
-  for (const {type, id, kind, name = "", size = 0, text = "", state, reason = "", replaces} of seen) {
+  for (const {type, id, kind, name = "", size = 0, text = "", state, reason = "", again = false, replaces} of seen) {
     switch (type) {
       case "reset":
         listed.clear();
         break;
       case "ownItem":
-        listed.set(id, {own: true, kind, name, size, text, state: "offered", reason: ""});
+        listed.set(id, {own: true, kind, name, size, text, state: "offered", reason: "", again});
         break;
       case "offerReceived":
         listed.delete(replaces);
-        listed.set(id, {own: false, kind, name, size, text, state: "available", reason: ""});
+        listed.set(id, {own: false, kind, name, size, text, state: "available", reason: "", again});
         break;
       case "ownState":
       case "receivedState":
-        Object.assign(listed.get(id), {state, reason});
+        Object.assign(listed.get(id), {state, reason, again});
         break;
       case "ownItemRemoved":
       case "offerRemoved":
@@ -110,3 +107,19 @@ export function items() {
   }
   return Object.fromEntries(listed);
 }
+
+const joined = (...words) => words.filter(Boolean).join(" ");
+
+/** The state of the last listed item with this name, with its reason. */
+export function stateOf(name) {
+  const item = Object.values(items()).findLast((listed) => listed.name === name);
+  return item && joined(item.state, item.reason);
+}
+
+/** The states of a received item, "removed" when the offer has left the list. */
+export const history = (id) => seen
+  .filter((event) => event.id === id && ["receivedState", "offerRemoved"].includes(event.type))
+  .map(({state = "removed", reason, again}) => joined(state, reason, again && "again"));
+
+/** What a failed test logs about the connections. enginePageLoss.js knows them. */
+export const describeLinks = () => [];

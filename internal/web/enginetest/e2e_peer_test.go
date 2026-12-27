@@ -7,9 +7,9 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -132,6 +132,63 @@ func waitEvent[E any](p *goPeer, what string, match func(E) bool) (E, time.Time)
 	}
 }
 
+// count returns how many events there are, as a moment for waitEventFrom and ownHistory.
+func (p *goPeer) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.events)
+}
+
+// waitEventFrom is waitEvent for the events from a moment on.
+func waitEventFrom[E any](p *goPeer, from int, what string, match func(E) bool) E {
+	p.t.Helper()
+	limit := time.After(endToEndTimeout)
+	for {
+		p.mu.Lock()
+		events, changed := p.events, p.changed
+		p.mu.Unlock()
+		for ; from < len(events); from++ {
+			if e, ok := events[from].event.(E); ok && match(e) {
+				return e
+			}
+		}
+		select {
+		case <-changed:
+		case <-limit:
+			p.t.Fatalf("the Go peer did not report %s within %v", what, endToEndTimeout)
+		}
+	}
+}
+
+// ownHistory returns the states of an own item from a moment on, with "removed"
+// when it left the list.
+func (p *goPeer) ownHistory(id string, from int) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var states []string
+	for _, e := range p.events[from:] {
+		switch e := e.event.(type) {
+		case transfer.OwnState:
+			if e.ID == id {
+				states = append(states, strings.TrimSpace(string(e.State)+" "+e.Reason))
+			}
+		case transfer.OwnItemRemoved:
+			if e.ID == id {
+				states = append(states, "removed")
+			}
+		}
+	}
+	return states
+}
+
+// wantOwnHistory compares the states of an own item from a moment on.
+func (p *goPeer) wantOwnHistory(item transfer.OwnItem, from int, want ...string) {
+	p.t.Helper()
+	if got := p.ownHistory(item.ID, from); !slices.Equal(got, want) {
+		p.t.Errorf("the Go peer had %s as %q, want %q", item.Name, got, want)
+	}
+}
+
 // waitOffer waits until the peer offers a file with this name.
 func (p *goPeer) waitOffer(name string) transfer.OfferReceived {
 	p.t.Helper()
@@ -166,33 +223,34 @@ func (p *goPeer) waitDone() {
 	}
 }
 
+// addFile offers a file, also again, and returns its item.
+func (p *goPeer) addFile(path string) transfer.OwnItem {
+	p.t.Helper()
+	addedID := p.engine.AddFile(path)
+	item, _ := waitEvent(p, "the own item of "+path, func(e transfer.OwnItem) bool { return e.AddedID == addedID })
+	return item
+}
+
 // addGenerated offers a new file with the bytes of testContent and returns its
 // item.
 func (p *goPeer) addGenerated(name string, size, seed int64) transfer.OwnItem {
 	p.t.Helper()
-	path := filepath.Join(p.t.TempDir(), name)
-	file, err := os.Create(path)
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	_, err = io.Copy(file, testContent(size, seed))
-	if err := file.Close(); err != nil {
-		p.t.Fatal(err)
-	}
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	addedID := p.engine.AddFile(path)
-	item, _ := waitEvent(p, "the own item "+name, func(e transfer.OwnItem) bool { return e.AddedID == addedID })
-	return item
+	return p.addFile(generatedFile(p.t, name, size, seed))
 }
 
-// clientItem is an item as one side lists it.
-type clientItem struct {
-	Own              bool
-	Kind, Name, Text string
-	Size             int64
-	State, Reason    string
+// generatedFile makes a file with the bytes of testContent in a new folder.
+func generatedFile(t *testing.T, name string, size, seed int64) (path string) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), name)
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = io.Copy(file, testContent(size, seed))
+	if err := errors.Join(err, file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // items returns the listed items by their ids, as items of enginePage.js.
@@ -225,42 +283,6 @@ func (p *goPeer) items() map[string]clientItem {
 		}
 	}
 	return items
-}
-
-// ownStates maps the state of a received item to that of the sender, when
-// nothing is on its way any more (design.md D5 of the transfer engine).
-var ownStates = map[transfer.State]transfer.State{
-	transfer.StateAvailable:   transfer.StateOffered,
-	transfer.StatePulled:      transfer.StateQueued,
-	transfer.StateReceiving:   transfer.StateSending,
-	transfer.StateInterrupted: transfer.StateOffered,
-	transfer.StateDone:        transfer.StateDelivered,
-	transfer.StateDismissed:   transfer.StateDeclined,
-	transfer.StateFailed:      transfer.StateFailed,
-}
-
-// atSender returns the items that a side has received, as their sender has to
-// list them.
-func atSender(items map[string]clientItem) map[string]clientItem {
-	sent := map[string]clientItem{}
-	for id, item := range items {
-		if item.Own {
-			continue
-		}
-		item.Own = true
-		item.State = string(ownStates[transfer.State(item.State)])
-		if item.Reason == transfer.ReasonSessionEnded {
-			item.State, item.Reason = string(transfer.StateOffered), ""
-		}
-		sent[id] = item
-	}
-	return sent
-}
-
-func ownItems(items map[string]clientItem) map[string]clientItem {
-	own := maps.Clone(items)
-	maps.DeleteFunc(own, func(_ string, item clientItem) bool { return !item.Own })
-	return own
 }
 
 // lastEvents returns the last events for the message of a failed test, and of
@@ -329,97 +351,4 @@ func wantContent(t *testing.T, path string, size, seed int64) {
 		info, _ := file.Stat()
 		t.Errorf("%s with %d bytes has the hash %s, want %d bytes with %s", path, info.Size(), got, size, want)
 	}
-}
-
-// enginePair is a browser client and a native client of one signaling server.
-type enginePair struct {
-	t      *testing.T
-	server *enginetest.Server
-	page   feedTab
-	peer   *goPeer
-}
-
-// openEngine opens a page with a browser client.
-func openEngine(t *testing.T, b *enginetest.Browser, server *enginetest.Server) feedTab {
-	t.Helper()
-	page := feedTab{b.Open(t, server.URL+enginetest.AssetPath+"test/engine.html"), t}
-	page.Timeout = endToEndTimeout
-	page.Wait(t, `globalThis.tab?.last("resetEnd")`)
-	page.want(`tab.last("browserInfo").storage`, `"disk"`)
-	return page
-}
-
-// newEnginePair starts both clients without a session. A failed test logs the
-// last events of both.
-func newEnginePair(t *testing.T, b *enginetest.Browser, server *enginetest.Server) enginePair {
-	t.Helper()
-	p := enginePair{t: t, server: server, peer: newGoPeer(t, server, t.TempDir()), page: openEngine(t, b, server)}
-	t.Cleanup(p.page.Close)
-	t.Cleanup(func() {
-		if !t.Failed() {
-			return
-		}
-		t.Logf("last events of the Go peer:\n%s", p.peer.lastEvents(20))
-		p.page.Timeout = 10 * time.Second
-		t.Logf("last events of the browser:\n%s", enginetest.Eval[string](t, p.page.Page,
-			`[...tab.seen.filter(({type}) => type !== "progress").slice(-20), tab.last("progress"), tab.content]
-				.map((event) => JSON.stringify(event)).join("\n")`))
-	})
-	return p
-}
-
-// addGenerated adds a file with the bytes of testContent to the page.
-func (p feedTab) addGenerated(name string, size, seed int64) {
-	p.t.Helper()
-	p.run(fmt.Sprintf(`await tab.addGenerated(%q, %d, %d)`, name, size, seed))
-	p.Wait(p.t, fmt.Sprintf(`tab.last("ownItem", {name: %q})`, name))
-}
-
-// connect pairs the clients and waits for the link.
-func (p enginePair) connect(browserIsHost bool) (code string) {
-	p.t.Helper()
-	if browserIsHost {
-		p.page.run(`tab.send("host")`)
-		p.page.Wait(p.t, `tab.last("code")`)
-		code = enginetest.Eval[string](p.t, p.page.Page, `tab.last("code").code`)
-		p.peer.join(code)
-	} else {
-		code = p.peer.host()
-		p.page.run(fmt.Sprintf(`tab.send("join", {code: %q})`, code))
-	}
-	p.page.Wait(p.t, `tab.last("linkState")?.state === "connected"`)
-	waitEvent(p.peer, "an open link", func(e rtc.LinkState) bool { return e.State == rtc.LinkConnected })
-	return code
-}
-
-// pageItems returns the items that the browser lists.
-func (p enginePair) pageItems() map[string]clientItem {
-	p.t.Helper()
-	return enginetest.Eval[map[string]clientItem](p.t, p.page.Page, `tab.items()`)
-}
-
-// wantAgreement waits until both sides list the same items in states that belong
-// together, and returns those of the browser. To be called when no transfer runs.
-func (p enginePair) wantAgreement() map[string]clientItem {
-	p.t.Helper()
-	for limit := time.Now().Add(endToEndTimeout / 4); ; time.Sleep(50 * time.Millisecond) {
-		inPage, inPeer := p.pageItems(), p.peer.items()
-		if maps.Equal(ownItems(inPage), atSender(inPeer)) && maps.Equal(ownItems(inPeer), atSender(inPage)) {
-			return inPage
-		}
-		if time.Now().After(limit) {
-			p.t.Errorf("the sides do not agree:\nbrowser %+v\nGo peer %+v", inPage, inPeer)
-			return inPage
-		}
-	}
-}
-
-// states returns the states of items, sorted, without repetitions.
-func states(items map[string]clientItem) []string {
-	var found []string
-	for _, item := range items {
-		found = append(found, strings.TrimSpace(item.State+" "+item.Reason))
-	}
-	slices.Sort(found)
-	return slices.Compact(found)
 }

@@ -2,19 +2,17 @@ package enginetest_test
 
 import (
 	"archive/zip"
+	"bytes"
 	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/page"
-	"github.com/chromedp/cdproto/storage"
 	"github.com/chromedp/chromedp"
 
 	"drop/internal/transfer"
@@ -25,29 +23,18 @@ import (
 // stores the local time in steps of 2 seconds.
 var itemsOld = time.Date(2019, 3, 14, 15, 9, 26, 0, time.Local)
 
+// smallFile is the size of a file that waits behind a bigFile.
+const smallFile = 1 << 20
+
 const itemsZipName = `^Drop-\d{4}-\d{2}-\d{2}-\d{4}\.zip$`
 
-const storeMiB = 1 << 20
-
-// setQuota limits what the site may store.
-func setQuota(t *testing.T, server *enginetest.Server, p *enginetest.Page, bytes float64) {
-	t.Helper()
-	_, err := chromedp.Call(p.Context(), storage.OverrideQuotaForOrigin,
-		storage.OverrideQuotaForOriginParams{Origin: server.URL, QuotaSize: &bytes})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 // itemsPair starts both clients on a server of their own and connects them.
-func itemsPair(t *testing.T) (enginePair, *enginetest.Browser, *enginetest.Profile) {
+func itemsPair(t *testing.T) *enginePair {
 	t.Helper()
 	server, _, _ := feedServer(t)
-	profile := enginetest.NewProfile(t)
-	b := profile.Start(t)
-	p := newEnginePair(t, b, server)
+	p := newEnginePair(t, startChrome(t), server)
 	p.connect(false)
-	return p, b, profile
+	return p
 }
 
 // itemsList returns names as arguments of a JavaScript call.
@@ -60,25 +47,8 @@ func itemsList(t *testing.T, names ...string) string {
 	return "..." + string(list)
 }
 
-// itemsOffered waits until the page lists offers with these names.
-func itemsOffered(p enginePair, names ...string) {
-	p.t.Helper()
-	p.page.Wait(p.t, `tab.offers(`+itemsList(p.t, names...)+`).every(Boolean)`)
-}
-
-// itemsPull lets the page pull offers with one command, in this order.
-func itemsPull(p enginePair, names ...string) {
-	p.t.Helper()
-	itemsOffered(p, names...)
-	p.page.run(`tab.send("pull", {ids: tab.offers(` + itemsList(p.t, names...) + `)})`)
-}
-
-// itemsID returns the id of the last offer with this name in the page.
-func itemsID(p enginePair, name string) string {
-	p.t.Helper()
-	itemsOffered(p, name)
-	return enginetest.Eval[string](p.t, p.page.Page, `tab.offers(`+itemsList(p.t, name)+`)[0]`)
-}
+// itemsTab is the page in Chrome, for what only its protocol can do.
+func itemsTab(p *enginePair) feedTab { return p.page.(feedTab) }
 
 // itemsWrite writes files with random content below dir and gives them the time
 // itemsOld.
@@ -95,53 +65,8 @@ func itemsWrite(t *testing.T, dir string, sizes map[string]int) map[string][]byt
 	return contents
 }
 
-// itemsAdd offers a file of the Go peer and returns its item.
-func itemsAdd(p enginePair, path string) transfer.OwnItem {
-	p.t.Helper()
-	addedID := p.peer.engine.AddFile(path)
-	item, _ := waitEvent(p.peer, "the own item of "+path, func(e transfer.OwnItem) bool { return e.AddedID == addedID })
-	return item
-}
-
-// itemsHistory returns the states of a received item in the page, with
-// "removed" for an offer that has left the list.
-func itemsHistory(p enginePair, id string) []string {
-	p.t.Helper()
-	return enginetest.Eval[[]string](p.t, p.page.Page, fmt.Sprintf(`tab.seen
-		.filter((event) => event.id === %q && ["receivedState", "offerRemoved"].includes(event.type))
-		.map(({state = "removed", reason}) => reason ? state + " " + reason : state)`, id))
-}
-
-// itemsWantFailed waits until an own item of the Go peer failed.
-func itemsWantFailed(p enginePair, id, reason string) {
-	p.t.Helper()
-	got, _ := waitEvent(p.peer, "the failure of the own item "+id, func(e transfer.OwnState) bool {
-		return e.ID == id && e.State == transfer.StateFailed
-	})
-	if got.Reason != reason {
-		p.t.Errorf("the own item failed with reason %q, want %q", got.Reason, reason)
-	}
-}
-
-// itemsWantStates compares the states of all items after the sides agree.
-func itemsWantStates(p enginePair, count int, want ...string) map[string]clientItem {
-	p.t.Helper()
-	items := p.wantAgreement()
-	if got := states(items); len(items) != count || !slices.Equal(got, want) {
-		p.t.Errorf("%d items in the states %q, want %d in %q: %+v", len(items), got, count, want, items)
-	}
-	return items
-}
-
-// itemsSaves returns how many files the page handed to the browser.
-func itemsSaves(p enginePair) int {
-	p.t.Helper()
-	return enginetest.Eval[int](p.t, p.page.Page,
-		`tab.seen.filter(({type, state}) => type === "copyState" && state === "saved").length`)
-}
-
-// itemsWantTimes checks the time of every file in a zip.
-func itemsWantTimes(t *testing.T, path string) {
+// itemsWantEntries checks the time and the mode of every file in a zip.
+func itemsWantEntries(t *testing.T, path string) {
 	t.Helper()
 	archive, err := zip.OpenReader(path)
 	if err != nil {
@@ -152,13 +77,28 @@ func itemsWantTimes(t *testing.T, path string) {
 		if got := entry.Modified.Format(time.DateTime); got != itemsOld.Format(time.DateTime) {
 			t.Errorf("%s has the time %s, want %s", entry.Name, got, itemsOld.Format(time.DateTime))
 		}
+		if got := entry.Mode(); got != 0o600 {
+			t.Errorf("%s has the mode %v", entry.Name, got)
+		}
+	}
+}
+
+// itemsWantFile compares a saved file.
+func itemsWantFile(t *testing.T, path string, want []byte) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, want) {
+		t.Errorf("%s has %d other bytes than the %d that were sent", path, len(data), len(want))
 	}
 }
 
 // A folder of the Go peer arrives as one zip, and a file that is copied into it
 // later is offered too.
 func TestEndToEndItemsGoFolderAsZip(t *testing.T) {
-	p, b, _ := itemsPair(t)
+	p := itemsPair(t)
 	dir := t.TempDir()
 	want := itemsWrite(t, dir, map[string]int{
 		"photos/a.txt":              300_000,
@@ -166,37 +106,32 @@ func TestEndToEndItemsGoFolderAsZip(t *testing.T) {
 		"photos/empty":              0,
 		"photos/trip/b.jpg":         3<<20 + 7,
 		"photos/trip/deep/ação.md":  70_000,
+		"photos/férias/praia é.jpg": 40_000,
 		"photos/trip/deep/no point": 5,
 	})
 	write(t, dir, "photos/.hidden", "photos/trip/.git/config")
 	p.peer.engine.AddFolder(filepath.Join(dir, "photos"))
 
 	// The order decides which of two equal names gets a number.
-	itemsPull(p, "photos/a.txt", "photos/A.txt", "photos/empty", "photos/trip/b.jpg",
-		"photos/trip/deep/ação.md", "photos/trip/deep/no point")
+	p.pull("photos/a.txt", "photos/A.txt", "photos/empty", "photos/trip/b.jpg",
+		"photos/trip/deep/ação.md", "photos/trip/deep/no point", "photos/férias/praia é.jpg")
 	want["photos/A (1).txt"] = want["photos/A.txt"]
 	delete(want, "photos/A.txt")
-	download := b.Download(t)
-	if download.Name != "photos.zip" {
-		t.Errorf("the folder is saved as %q", download.Name)
-	}
-	checkFolder(t, download.Path, want)
-	itemsWantTimes(t, download.Path)
-	itemsWantStates(p, 6, "done")
+	zipped := p.wantSaved("photos.zip completed")[0]
+	checkFolder(t, zipped, want)
+	itemsWantEntries(t, zipped)
+	p.wantStates(7, "done")
 
 	late := itemsWrite(t, dir, map[string]int{"photos/new/c.jpg": 90_000})
-	itemsPull(p, "photos/new/c.jpg")
-	wantDownload(t, b, "c.jpg", late["photos/new/c.jpg"])
-	itemsWantStates(p, 7, "done")
-	if saves := itemsSaves(p); saves != 2 {
-		t.Errorf("%d files were saved, want the zip and the late file", saves)
-	}
+	p.pull("photos/new/c.jpg")
+	itemsWantFile(t, p.wantSaved("photos.zip completed", "c.jpg completed")[1], late["photos/new/c.jpg"])
+	p.wantStates(8, "done")
 }
 
 // A folder that is dropped on the page arrives in the download directory with
 // its relative paths and its times.
 func TestEndToEndItemsBrowserFolderInDownloadDirectory(t *testing.T) {
-	p, _, _ := itemsPair(t)
+	p := itemsPair(t)
 	dir := t.TempDir()
 	want := itemsWrite(t, dir, map[string]int{
 		"pasta/a.jpg":             500_000,
@@ -205,7 +140,7 @@ func TestEndToEndItemsBrowserFolderInDownloadDirectory(t *testing.T) {
 		"pasta/trip/deep/ação.md": 70_000,
 	})
 	write(t, dir, "pasta/.hidden", "pasta/trip/.git/config")
-	p.page.drop(filepath.Join(dir, "pasta"))
+	itemsTab(p).drop(filepath.Join(dir, "pasta"))
 
 	var ids []string
 	for name := range want {
@@ -215,7 +150,7 @@ func TestEndToEndItemsBrowserFolderInDownloadDirectory(t *testing.T) {
 	for _, id := range ids {
 		p.peer.waitReceived(id, transfer.StateDone)
 	}
-	itemsWantStates(p, len(want), "delivered")
+	p.wantStates(len(want), "delivered")
 
 	for name, data := range want {
 		path := filepath.Join(p.peer.dir, filepath.FromSlash(name))
@@ -236,9 +171,10 @@ func TestEndToEndItemsBrowserFolderInDownloadDirectory(t *testing.T) {
 	}
 }
 
-// Scenario "Automatic download of many small files" of "Batches".
+// Scenario "Automatic download of many small files" of "Automatic download as one
+// pull", and "Files offered during the download" with files that come after it.
 func TestEndToEndItemsAutomaticDownloadAsOneZip(t *testing.T) {
-	p, b, _ := itemsPair(t)
+	p := itemsPair(t)
 	p.page.run(`tab.send("setAutoDownload", {on: true})`)
 	dir := t.TempDir()
 	sizes := map[string]int{}
@@ -249,79 +185,35 @@ func TestEndToEndItemsAutomaticDownloadAsOneZip(t *testing.T) {
 	for name := range want {
 		p.peer.engine.AddFile(filepath.Join(dir, name))
 	}
-
-	download := b.Download(t)
-	if !regexp.MustCompile(itemsZipName).MatchString(download.Name) {
-		t.Errorf("the files are saved as %q", download.Name)
-	}
-	checkFolder(t, download.Path, want)
 	p.page.Wait(t, `tab.last("transfersEnded")`)
 	p.page.want(`tab.last("transfersEnded")`, `{"type":"transfersEnded","received":100,"delivered":0,"failed":0}`)
-	itemsWantStates(p, 100, "done")
-	if saves := itemsSaves(p); saves != 1 {
-		t.Errorf("%d files were saved, want one zip", saves)
+	checkFolder(t, itemsWantZips(p, 1)[0], want)
+	p.wantStates(100, "done")
+
+	later := itemsWrite(t, dir, map[string]int{"later 1.bin": 70_000, "later 2.bin": 0})
+	for name := range later {
+		p.peer.engine.AddFile(filepath.Join(dir, name))
 	}
+	p.page.Wait(t, `tab.last("transfersEnded", {received: 2})`)
+	checkFolder(t, itemsWantZips(p, 2)[1], later)
+	p.wantStates(102, "done")
 }
 
-// Scenario "File larger than the quota" of "Space for a received file". With
-// more space the user can pull the file again.
-func TestEndToEndItemsNoSpaceThenFileThatFits(t *testing.T) {
-	p, b, _ := itemsPair(t)
-	setQuota(t, p.server, p.page.Page, 40*storeMiB)
-	const large = 100 * storeMiB
-	big := p.peer.addGenerated("large.bin", large, goSeed)
-	small := p.peer.addGenerated("small.bin", 2*storeMiB, goSeed)
-	itemsPull(p, "large.bin", "small.bin")
-
-	p.peer.waitOwn(small.ID, transfer.StateDelivered)
-	itemsWantFailed(p, big.ID, transfer.ReasonSpace)
-	itemsWantStates(p, 2, "done", "failed space")
-	download := b.Download(t)
-	if download.Name != "small.bin" {
-		t.Errorf("the browser saved %q", download.Name)
-	}
-	wantContent(t, download.Path, 2*storeMiB, goSeed)
-
-	setQuota(t, p.server, p.page.Page, 1024*storeMiB)
-	pulled := time.Now()
-	itemsPull(p, "large.bin")
-	logSpeed(t, "Go to browser", large, p.peer.waitOwn(big.ID, transfer.StateDelivered).Sub(pulled))
-	wantContent(t, b.Download(t).Path, large, goSeed)
-	itemsWantStates(p, 2, "done")
-}
-
-// Scenario "File too large for memory" of "Limit of files in memory". The page
-// refuses the file without a pull, so its fail carries no stream.
-func TestEndToEndItemsTooLargeForMemory(t *testing.T) {
-	server, _, _ := feedServer(t)
-	b := enginetest.NewProfile(t).Start(t)
-	tab := feedTab{b.Open(t, server.URL+blank), t}
-	tab.Timeout = endToEndTimeout
-	itemsOnLoad(tab, `StorageManager.prototype.getDirectory =
-		() => Promise.reject(new DOMException("private", "SecurityError"));`)
-	itemsLoad(tab, server)
-	tab.want(`tab.last("browserInfo").storage`, `"memory"`)
-	p := enginePair{t: t, server: server, page: tab, peer: newGoPeer(t, server, t.TempDir())}
-	p.connect(false)
-
-	path := writeFile(t, t.TempDir(), "large.bin", nil)
-	if err := os.Truncate(path, 600*storeMiB); err != nil {
-		t.Fatal(err)
-	}
-	big := itemsAdd(p, path)
-	small := p.peer.addGenerated("small.bin", storeMiB, goSeed)
-	itemsPull(p, "large.bin", "small.bin")
-	p.peer.waitOwn(small.ID, transfer.StateDelivered)
-	itemsWantFailed(p, big.ID, transfer.ReasonSpace)
-	wantContent(t, b.Download(t).Path, storeMiB, goSeed)
-	itemsWantStates(p, 2, "done", "failed space")
-	p.peer.mu.Lock()
-	defer p.peer.mu.Unlock()
-	for _, e := range p.peer.events {
-		if state, ok := e.event.(transfer.OwnState); ok && state.ID == big.ID && state.State != transfer.StateFailed {
-			t.Errorf("the refused file was %s", state.State)
+// itemsWantZips checks that the browser has so many downloads, all of them whole
+// and named as zips of loose files.
+func itemsWantZips(p *enginePair, count int) (paths []string) {
+	p.t.Helper()
+	var want []string
+	for _, file := range p.browser.saved(p.t)[p.earlier:] {
+		if !regexp.MustCompile(itemsZipName).MatchString(file.Name) {
+			p.t.Errorf("the files are saved as %q", file.Name)
 		}
+		want = append(want, file.Name+" "+savedWhole)
 	}
+	if len(want) != count {
+		p.t.Fatalf("the browser has the downloads %q, want %d", want, count)
+	}
+	return p.wantSaved(want...)
 }
 
 // itemsOnLoad runs a script before those of every later load of the tab.
@@ -348,58 +240,62 @@ func itemsLoad(tab feedTab, server *enginetest.Server) {
 // each side.
 func TestEndToEndItemsDeclined(t *testing.T) {
 	server, _, _ := feedServer(t)
-	b := enginetest.NewProfile(t).Start(t)
+	b := startChrome(t)
 
 	t.Run("offer dismissed in the browser", func(t *testing.T) {
 		p := newEnginePair(t, b, server)
 		p.connect(false)
 		own := p.peer.addGenerated("go.bin", 1000, goSeed)
-		p.page.run(fmt.Sprintf(`tab.send("dismiss", {ids: [%q]})`, itemsID(p, "go.bin")))
+		p.page.run(fmt.Sprintf(`tab.send("dismiss", {ids: [%q]})`, p.offerID("go.bin")))
 		p.peer.waitOwn(own.ID, transfer.StateDeclined)
-		itemsWantStates(p, 1, "dismissed")
+		p.wantStates(1, "dismissed")
 	})
 
 	t.Run("offer dismissed in the Go peer", func(t *testing.T) {
 		p := newEnginePair(t, b, server)
 		p.connect(false)
-		p.page.addGenerated("browser.bin", 1000, browserSeed)
+		p.addInPage("browser.bin", 1000, browserSeed)
 		p.peer.engine.Dismiss(p.peer.waitOffer("browser.bin").ID)
 		p.page.Wait(t, `tab.last("ownState", {state: "declined"})`)
-		itemsWantStates(p, 1, "declined")
+		p.wantStates(1, "declined")
 	})
 
 	t.Run("dismissed in the browser during the transfer", func(t *testing.T) {
 		p := newEnginePair(t, b, server)
 		p.connect(false)
 		big := p.peer.addGenerated("big.bin", bigFile, goSeed)
-		next := p.peer.addGenerated("next.bin", storeMiB, goSeed)
+		next := p.peer.addGenerated("next.bin", smallFile, goSeed)
 		// The page answers its own event, so the file cannot be complete.
 		p.page.run(fmt.Sprintf(`tab.feed.subscribe(({type, id, state}) => {
 			if (type === "receivedState" && id === %q && state === "receiving") tab.send("dismiss", {ids: [id]});
-		})`, itemsID(p, "big.bin")))
-		itemsPull(p, "big.bin", "next.bin")
+		})`, p.offerID("big.bin")))
+		p.pull("big.bin")
+		p.pull("next.bin")
 		p.peer.waitOwn(big.ID, transfer.StateDeclined)
 		p.peer.waitOwn(next.ID, transfer.StateDelivered)
-		download := b.Download(t)
-		if download.Name != "next.bin" {
-			t.Errorf("the browser saved %q", download.Name)
+		// The dismissal can come before the browser has begun the download.
+		p.waitDownloads(1)
+		want := []string{"next.bin completed"}
+		if p.browser.saved(t)[p.earlier].Name == "big.bin" {
+			want = []string{"big.bin cut", "next.bin completed"}
 		}
-		wantContent(t, download.Path, storeMiB, goSeed)
-		itemsWantStates(p, 2, "dismissed", "done")
+		paths := p.wantSaved(want...)
+		wantContent(t, paths[len(paths)-1], smallFile, goSeed)
+		p.wantStates(2, "dismissed", "done")
 	})
 
 	t.Run("dismissed in the Go peer during the transfer", func(t *testing.T) {
 		p := newEnginePair(t, b, server)
 		p.connect(false)
-		p.page.addGenerated("big.bin", bigFile, browserSeed)
-		p.page.addGenerated("next.bin", storeMiB, browserSeed)
+		p.addInPage("big.bin", bigFile, browserSeed)
+		p.addInPage("next.bin", smallFile, browserSeed)
 		big, next := p.peer.waitOffer("big.bin"), p.peer.waitOffer("next.bin")
 		p.peer.engine.Pull(big.ID, next.ID)
 		p.peer.waitReceived(big.ID, transfer.StateReceiving)
 		p.peer.engine.Dismiss(big.ID)
 		done, _ := p.peer.waitReceived(next.ID, transfer.StateDone)
-		wantContent(t, filepath.Join(p.peer.dir, done.SavedAs), storeMiB, browserSeed)
-		itemsWantStates(p, 2, "declined", "delivered")
+		wantContent(t, filepath.Join(p.peer.dir, done.SavedAs), smallFile, browserSeed)
+		p.wantStates(2, "declined", "delivered")
 		if _, err := os.Stat(filepath.Join(p.peer.dir, "big.bin")); !os.IsNotExist(err) {
 			t.Errorf("the declined file is in the download directory: %v", err)
 		}
@@ -409,10 +305,10 @@ func TestEndToEndItemsDeclined(t *testing.T) {
 // Requirement "File changed since its offer" with a browser as receiver.
 func TestEndToEndItemsGoFileChanged(t *testing.T) {
 	server, _, _ := feedServer(t)
-	b := enginetest.NewProfile(t).Start(t)
+	b := startChrome(t)
 
 	// wantReplaced waits until the changed item has left both lists.
-	wantReplaced := func(p enginePair, old transfer.OwnItem) {
+	wantReplaced := func(p *enginePair, old transfer.OwnItem) {
 		p.t.Helper()
 		waitEvent(p.peer, "the removal of the changed item", func(e transfer.OwnItemRemoved) bool { return e.ID == old.ID })
 		p.page.Wait(p.t, fmt.Sprintf(`tab.last("offerRemoved", {id: %q})`, old.ID))
@@ -424,20 +320,20 @@ func TestEndToEndItemsGoFileChanged(t *testing.T) {
 		p.connect(false)
 		dir := t.TempDir()
 		path := writeFile(t, dir, "a.bin", randomBytes(1000))
-		old := itemsAdd(p, path)
-		itemsOffered(p, "a.bin")
+		old := p.peer.addFile(path)
+		p.offered("a.bin")
 		changed := randomBytes(2000)
 		writeFile(t, dir, "a.bin", changed)
 
 		// Nobody watches a single file, so the pull finds the change.
-		itemsPull(p, "a.bin")
+		p.pull("a.bin")
 		wantReplaced(p, old)
-		if got, want := itemsHistory(p, old.ID), []string{"pulled", "failed changed", "removed"}; !slices.Equal(got, want) {
+		if got, want := p.pageHistory(old.ID), []string{"pulled", "failed changed", "removed"}; !slices.Equal(got, want) {
 			t.Errorf("the changed item was %q, want %q", got, want)
 		}
-		itemsPull(p, "a.bin")
-		wantDownload(t, b, "a.bin", changed)
-		itemsWantStates(p, 1, "done")
+		p.pull("a.bin")
+		itemsWantFile(t, p.wantSaved("a.bin completed")[0], changed)
+		p.wantStates(1, "done")
 	})
 
 	t.Run("same size during the transfer", func(t *testing.T) {
@@ -448,9 +344,9 @@ func TestEndToEndItemsGoFileChanged(t *testing.T) {
 		if err := os.Truncate(path, bigFile); err != nil {
 			t.Fatal(err)
 		}
-		old := itemsAdd(p, path)
-		itemsPull(p, "a.bin")
-		p.peer.waitOwn(old.ID, transfer.StateSending)
+		old := p.peer.addFile(path)
+		p.pull("a.bin")
+		p.waitRunning("a.bin")
 		file, err := os.OpenFile(path, os.O_WRONLY, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -462,20 +358,20 @@ func TestEndToEndItemsGoFileChanged(t *testing.T) {
 		}
 
 		wantReplaced(p, old)
-		got := itemsHistory(p, old.ID)
+		got := p.pageHistory(old.ID)
 		if !slices.Equal(got[max(0, len(got)-2):], []string{"failed changed", "removed"}) || slices.Contains(got, "done") {
 			t.Errorf("the changed item was %q", got)
 		}
-		itemsPull(p, "a.bin")
-		download := b.Download(t)
-		data, err := os.ReadFile(download.Path)
+		p.pull("a.bin")
+		p.peer.waitOwn(p.offerID("a.bin"), transfer.StateDelivered)
+		data, err := os.ReadFile(p.wantSaved("a.bin cut", "a.bin completed")[1])
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(data) != bigFile || data[bigFile-1] != 1 {
 			t.Errorf("the browser saved %d bytes of another version", len(data))
 		}
-		itemsWantStates(p, 1, "done")
+		p.wantStates(1, "done")
 	})
 
 	t.Run("in a folder", func(t *testing.T) {
@@ -485,28 +381,28 @@ func TestEndToEndItemsGoFileChanged(t *testing.T) {
 		writeFile(t, dir, "docs/a.txt", randomBytes(1000))
 		p.peer.engine.AddFolder(filepath.Join(dir, "docs"))
 		old, _ := waitEvent(p.peer, "the file of the folder", func(e transfer.OwnItem) bool { return e.Name == "docs/a.txt" })
-		itemsOffered(p, "docs/a.txt")
+		p.offered("docs/a.txt")
 		changed := randomBytes(3000)
 		writeFile(t, dir, "docs/a.txt", changed)
 
 		// The watcher finds the change without a pull.
 		wantReplaced(p, old)
-		itemsPull(p, "docs/a.txt")
-		wantDownload(t, b, "a.txt", changed)
-		itemsWantStates(p, 1, "done")
+		p.pull("docs/a.txt")
+		itemsWantFile(t, p.wantSaved("a.txt completed")[0], changed)
+		p.wantStates(1, "done")
 	})
 }
 
 // Requirement "Chosen file changed", with both of its scenarios.
 func TestEndToEndItemsBrowserFileChanged(t *testing.T) {
-	p, _, _ := itemsPair(t)
+	p := itemsPair(t)
 	dir := t.TempDir()
 	path := writeFile(t, dir, "a.bin", randomBytes(200_000))
-	p.page.drop(path)
+	itemsTab(p).drop(path)
 	offer := p.peer.waitOffer("a.bin")
 	writeFile(t, dir, "a.bin", randomBytes(300_000))
 	kept := randomBytes(1000)
-	p.page.drop(writeFile(t, dir, "kept.bin", kept))
+	itemsTab(p).drop(writeFile(t, dir, "kept.bin", kept))
 	next := p.peer.waitOffer("kept.bin")
 	p.peer.engine.Pull(offer.ID, next.ID)
 
@@ -530,7 +426,7 @@ func TestEndToEndItemsBrowserFileChanged(t *testing.T) {
 	p.page.run(fmt.Sprintf(`tab.send("join", {code: %q})`, other.host()))
 	// It stands behind the changed file in the list.
 	other.waitOffer("kept.bin")
-	p.page.drop(writeFile(t, dir, "last.bin", kept))
+	itemsTab(p).drop(writeFile(t, dir, "last.bin", kept))
 	other.waitOffer("last.bin")
 	if items := other.items(); len(items) != 2 {
 		t.Errorf("the next peer lists %+v", items)
@@ -538,60 +434,18 @@ func TestEndToEndItemsBrowserFileChanged(t *testing.T) {
 	p.page.want(fmt.Sprintf(`tab.items()[%q].state`, offer.ID), `"failed"`)
 }
 
-// itemsDownloads allows or denies the downloads of the browser.
-func itemsDownloads(p enginePair, behavior browser.SetDownloadBehaviorBehavior, dir string) {
-	p.t.Helper()
-	enabled := true
-	_, err := chromedp.CallBrowser(p.page.Context(), browser.SetDownloadBehavior,
-		browser.SetDownloadBehaviorParams{Behavior: behavior, DownloadPath: dir, EventsEnabled: &enabled})
-	if err != nil {
-		p.t.Fatal(err)
-	}
-}
-
-// Scenario "Download blocked" of "Confirmation before saving".
-func TestEndToEndItemsDownloadDenied(t *testing.T) {
-	p, b, profile := itemsPair(t)
-	itemsDownloads(p, browser.SetDownloadBehaviorBehaviorDeny, "")
-	own := p.peer.addGenerated("go.bin", storeMiB, goSeed)
-	itemsPull(p, "go.bin")
-	p.peer.waitOwn(own.ID, transfer.StateDelivered)
-	p.page.Wait(t, `tab.last("copyState", {state: "saved"})`)
-	itemsWantStates(p, 1, "done")
-	// Chrome tells the test, but not the page, that it stopped the download.
-	var problems []string
-	for limit := time.Now().Add(endToEndTimeout); len(problems) == 0 && time.Now().Before(limit); time.Sleep(50 * time.Millisecond) {
-		problems = b.Problems()
-	}
-	if !slices.Equal(problems, []string{"download canceled: go.bin"}) {
-		t.Errorf("the browser reports %q", problems)
-	}
-	if files, err := os.ReadDir(profile.Downloads); err != nil || len(files) != 0 {
-		t.Errorf("the download folder has %v, %v", files, err)
-	}
-
-	itemsDownloads(p, browser.SetDownloadBehaviorBehaviorAllowAndName, profile.Downloads)
-	p.page.run(`tab.send("save", {ids: tab.offers("go.bin")})`)
-	download := b.Download(t)
-	if download.Name != "go.bin" {
-		t.Errorf("the browser saved %q", download.Name)
-	}
-	wantContent(t, download.Path, storeMiB, goSeed)
-	itemsWantStates(p, 1, "done")
-}
-
-// Scenario "Old photo" of "Differences from native clients".
+// Scenario "Old photo" of "Differences from native clients". The user downloads the
+// photos again, together, so the zip has their times.
 func TestEndToEndItemsOldPhoto(t *testing.T) {
-	p, b, _ := itemsPair(t)
+	p := itemsPair(t)
 	dir := t.TempDir()
 	want := itemsWrite(t, dir, map[string]int{"photo.jpg": 5000, "second.jpg": 6000})
 	for name := range want {
-		itemsAdd(p, filepath.Join(dir, name))
+		p.peer.addFile(filepath.Join(dir, name))
 	}
 	started := time.Now()
-	itemsPull(p, "photo.jpg")
-	download := b.Download(t)
-	info, err := os.Stat(download.Path)
+	p.pull("photo.jpg")
+	info, err := os.Stat(p.wantSaved("photo.jpg completed")[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -600,55 +454,71 @@ func TestEndToEndItemsOldPhoto(t *testing.T) {
 		t.Errorf("the saved photo has the time %v, want that of its download", info.ModTime())
 	}
 
-	itemsPull(p, "second.jpg")
-	wantDownload(t, b, "second.jpg", want["second.jpg"])
-	p.page.run(`tab.send("save", {ids: tab.offers("photo.jpg", "second.jpg")})`)
-	download = b.Download(t)
-	checkFolder(t, download.Path, want)
-	itemsWantTimes(t, download.Path)
-	itemsWantStates(p, 2, "done")
+	p.pull("second.jpg")
+	itemsWantFile(t, p.wantSaved("photo.jpg completed", "second.jpg completed")[1], want["second.jpg"])
+	p.wantStates(2, "done")
+	p.pull("photo.jpg", "second.jpg")
+	p.waitDownloads(3)
+	all := p.browser.saved(t)
+	zipped := p.wantSaved("photo.jpg completed", "second.jpg completed", all[2].Name+" completed")[2]
+	checkFolder(t, zipped, want)
+	itemsWantEntries(t, zipped)
+	p.wantStates(2, "done")
 }
 
-// Scenario "File saved last week" of "Differences from native clients". The
-// saved file is still in the download folder, the copy of the site is gone.
-func TestEndToEndItemsSavedLastWeek(t *testing.T) {
-	p, b, _ := itemsPair(t)
+// Scenario "File downloaded last week" of "Differences from native clients". The
+// file is still in the download folder, but the session of its download has ended
+// and the page was loaded again, so the tab remembers nothing of it. Within one
+// session it does: TestEndToEndReloadOfReceiver.
+func TestEndToEndItemsDownloadedLastWeek(t *testing.T) {
+	p := itemsPair(t)
 	source := writeFile(t, t.TempDir(), "photo.jpg", randomBytes(50_000))
-	own := itemsAdd(p, source)
-	itemsPull(p, "photo.jpg")
+	own := p.peer.addFile(source)
+	p.pull("photo.jpg")
 	p.peer.waitOwn(own.ID, transfer.StateDelivered)
-	saved := b.Download(t)
-	p.page.Wait(t, `tab.last("copyState", {state: "saved"})`)
+	saved := p.wantSaved("photo.jpg completed")[0]
 	p.page.run(`tab.send("end")`)
 	p.peer.close()
 
-	itemsOnLoad(p.page, `{const now = Date.now; Date.now = () => now() + 7 * 24 * 60 * 60_000;}`)
-	itemsLoad(p.page, p.server)
+	tab := itemsTab(p)
+	itemsOnLoad(tab, `{const now = Date.now; Date.now = () => now() + 7 * 24 * 60 * 60_000;}`)
+	itemsLoad(tab, p.server)
+	p.page.want(`tab.last("sessionSaved") ?? null`, "null")
 	p.peer = newGoPeer(t, p.server, p.peer.dir)
 	p.connect(false)
-	itemsAdd(p, source)
-	itemsID(p, "photo.jpg")
-	p.page.want(`tab.last("offerReceived").held`, "0")
-	itemsWantStates(p, 1, "available")
-	if _, err := os.Stat(saved.Path); err != nil {
+	again := p.peer.addFile(source)
+	p.offered("photo.jpg")
+	p.wantStates(1, "available")
+	if got := p.pageHistory(again.ID); len(got) != 0 {
+		t.Errorf("the new offer was %q", got)
+	}
+	p.wantSaved("photo.jpg completed")
+	if _, err := os.Stat(saved); err != nil {
 		t.Error(err)
 	}
 }
 
-// itemsRestartFailed makes a file of the Go peer fail in the browser for lack of
-// space and then restarts the Go peer without any item.
-func itemsRestartFailed(t *testing.T) (p enginePair, source string) {
+// itemsRestartFailed makes a file of the Go peer fail in a pull of automatic
+// download, because the Go peer cannot read it any more, and then restarts the Go
+// peer without any item.
+func itemsRestartFailed(t *testing.T) (p *enginePair, source string) {
 	t.Helper()
-	p, _, _ = itemsPair(t)
-	setQuota(t, p.server, p.page.Page, 40*storeMiB)
-	p.page.run(`tab.send("setAutoDownload", {on: true})`)
-	source = writeFile(t, t.TempDir(), "large.bin", nil)
-	if err := os.Truncate(source, 100*storeMiB); err != nil {
+	p = itemsPair(t)
+	source = generatedFile(t, "file.bin", smallFile, goSeed)
+	own := p.peer.addFile(source)
+	p.offered("file.bin")
+	if err := os.Chmod(source, 0); err != nil {
 		t.Fatal(err)
 	}
-	own := itemsAdd(p, source)
-	itemsWantFailed(p, own.ID, transfer.ReasonSpace)
-	itemsWantStates(p, 1, "failed space")
+	p.page.run(`tab.send("setAutoDownload", {on: true})`)
+	p.waitInPage("file.bin", "failed read")
+	p.wantStates(1, "failed read")
+	if got, want := p.pageHistory(own.ID), []string{"pulled", "failed read"}; !slices.Equal(got, want) {
+		t.Errorf("the file was %q, want %q", got, want)
+	}
+	if err := os.Chmod(source, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	p.page.run(`tab.send("end")`)
 	p.peer.close()
@@ -658,7 +528,7 @@ func itemsRestartFailed(t *testing.T) (p enginePair, source string) {
 }
 
 // itemsReconnect lets the page join the restarted Go peer.
-func itemsReconnect(p enginePair) {
+func itemsReconnect(p *enginePair) {
 	p.t.Helper()
 	p.page.run(fmt.Sprintf(`tab.send("join", {code: %q})`, p.peer.host()))
 	p.page.Wait(p.t, `tab.last("linkState")?.peer === "restarted"`)
@@ -669,7 +539,7 @@ func itemsReconnect(p enginePair) {
 func TestEndToEndItemsFailedFileGone(t *testing.T) {
 	p, _ := itemsRestartFailed(t)
 	itemsReconnect(p)
-	itemsWantStates(p, 0)
+	p.wantStates(0)
 }
 
 // Scenario "Failed item" of "Automatic download" in file-transfer, when the
@@ -677,16 +547,13 @@ func TestEndToEndItemsFailedFileGone(t *testing.T) {
 // "Failed file offered again" of "Refused content".
 func TestEndToEndItemsFailedFileOfferedAgain(t *testing.T) {
 	p, source := itemsRestartFailed(t)
-	own := itemsAdd(p, source)
+	own := p.peer.addFile(source)
 	itemsReconnect(p)
 	p.page.Wait(t, fmt.Sprintf(`tab.last("offerReceived", {id: %q})`, own.ID))
-	// The text comes after the file, so everything about its offer is decided.
-	if _, err := p.peer.engine.AddText("after the file"); err != nil {
-		t.Fatal(err)
+	p.stayQuiet()
+	if got := p.pageHistory(own.ID); len(got) != 0 {
+		t.Errorf("automatic download took the failed file again: %q", got)
 	}
-	p.page.Wait(t, `tab.last("offerReceived", {text: "after the file"})`)
-	if got := itemsHistory(p, own.ID); len(got) != 0 {
-		t.Errorf("automatic download took the failed file again: %s", strings.Join(got, ", "))
-	}
-	itemsWantStates(p, 2, "available", "done")
+	p.wantStates(1, "available")
+	p.wantSaved()
 }

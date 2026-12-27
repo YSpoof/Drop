@@ -54,29 +54,28 @@ type benchVariant struct {
 // returns the time from its pull until its receiver has stored it.
 func benchTransfer(t *testing.T, server *enginetest.Server, variant benchVariant, size int64) time.Duration {
 	t.Helper()
-	b := enginetest.NewProfile(t).Start(t)
-	p := newEnginePair(t, b, server)
+	p := newEnginePair(t, startChrome(t), server)
 	p.connect(false)
 	if variant.framesPerRead == 0 {
-		return benchReceive(t, b, p, size)
+		return benchReceive(t, p, size)
 	}
 	return benchSend(t, p, variant.framesPerRead, size)
 }
 
-func benchReceive(t *testing.T, b *enginetest.Browser, p enginePair, size int64) time.Duration {
+func benchReceive(t *testing.T, p *enginePair, size int64) time.Duration {
 	t.Helper()
 	own := p.peer.addGenerated("go.bin", size, goSeed)
-	p.page.Wait(t, `tab.offers("go.bin").every(Boolean)`)
+	p.offered("go.bin")
 	pulled := time.Now()
-	p.page.run(`tab.send("pull", {ids: tab.offers("go.bin")})`)
+	p.pull("go.bin")
 	took := p.peer.waitOwn(own.ID, transfer.StateDelivered).Sub(pulled)
-	wantContent(t, b.Download(t).Path, size, goSeed)
+	wantContent(t, p.wantSaved("go.bin completed")[0], size, goSeed)
 	return took
 }
 
-func benchSend(t *testing.T, p enginePair, framesPerRead int, size int64) time.Duration {
+func benchSend(t *testing.T, p *enginePair, framesPerRead int, size int64) time.Duration {
 	t.Helper()
-	p.page.addGenerated("browser.bin", size, browserSeed)
+	p.addInPage("browser.bin", size, browserSeed)
 	offer := p.peer.waitOffer("browser.bin")
 	// The largest read of the page shows that the variant is what runs.
 	p.page.run(fmt.Sprintf(`
@@ -90,7 +89,7 @@ func benchSend(t *testing.T, p enginePair, framesPerRead int, size int64) time.D
 	pulled := time.Now()
 	p.peer.engine.Pull(offer.ID)
 	done, received := p.peer.waitReceived(offer.ID, transfer.StateDone)
-	read := enginetest.Eval[int64](t, p.page.Page, `largestRead`)
+	read := value[int64](t, p.page, `largestRead`)
 	// A frame has 256 KiB with its header of 4 bytes.
 	if want := min(int64(framesPerRead)<<18, size); read < want || read > want+int64(framesPerRead)*4 {
 		t.Errorf("the largest read has %d bytes, want %d frames of them", read, framesPerRead)
