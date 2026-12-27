@@ -19,8 +19,8 @@ Drop v2 has a signaling server, a transfer engine and a browser engine, but noth
 - **BREAKING**: the share link is `<origin>/?c=<code>`. The address `/share/` of v1 leads to the home page.
 - **BREAKING**: v1 clients cannot connect to a v2 server (change 1). Returning visitors get v2 by itself: a small worker at the address of the v1 service worker removes the v1 caches and loads open v1 pages again.
 - Settings and statistics that v1 stored in the browser are not read.
-- Dropped from v1: sounds, vibration, the offline shell, and downloads through the service worker.
-- Kept from v1: donation reminder every 25 opens, Android share target, installation as an app, download links for the desktop app and the CLI, Google Analytics outside development, same-network badge, developer mode.
+- Dropped from v1: sounds, vibration, and the offline shell.
+- Kept from v1: downloads that the service worker streams while a file arrives, donation reminder every 25 opens, Android share target, installation as an app, download links for the desktop app and the CLI, Google Analytics outside development, same-network badge, developer mode.
 - The server gains the page, versioned static files, `/downloads/<file>`, the QR code, the web manifest, security headers and a Content Security Policy.
 - One Docker image from `scratch`, built without Node.js by the existing Gitea workflow. It holds the client binaries whose source exists. v2 goes to `main` when all five changes are done, so production always has all four.
 - Not in this change: the engine and its feed (`v2-web-engine`), the desktop app (change 5), other languages, TURN, more than two devices.

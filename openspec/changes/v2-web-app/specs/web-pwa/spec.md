@@ -47,7 +47,7 @@ When the browser offers no installation dialog, the sheet SHALL explain the way 
 - **THEN** the sheet shows the downloads only
 
 ### Requirement: Cached files
-The service worker SHALL store the versioned scripts, styles, fonts, icons and images of its build when it is installed, and SHALL answer requests for them from this store. It SHALL take part in no other request except the share target: the page, `/ws`, `/qr`, `/downloads/` and foreign addresses SHALL go to the network as without a worker.
+The service worker SHALL store the versioned scripts, styles, fonts, icons and images of its build when it is installed, and SHALL answer requests for them from this store. It SHALL take part in no other request except the share target and the addresses of running downloads: the page, `/ws`, `/qr`, `/downloads/` and foreign addresses SHALL go to the network as without a worker.
 
 #### Scenario: Page load after a deployment
 - **WHEN** a new build is deployed and a user with the worker of the old build loads the page
@@ -61,23 +61,38 @@ The service worker SHALL store the versioned scripts, styles, fonts, icons and i
 - **WHEN** a user downloads the CLI
 - **THEN** the service worker neither answers nor stores the request
 
-### Requirement: Update of the service worker
-A new service worker SHALL become active without waiting for open pages to close, and SHALL then delete the stores of all earlier versions, those of v1 included. It SHALL keep shared files that no page has read yet. An open page SHALL NOT be reloaded by this, and SHALL keep working.
+### Requirement: Addresses of running downloads
+The service worker SHALL answer a request below `/__download__/` with the content that a page of Drop receives, as `browser-transfer` states, once for each address and as an attachment. It SHALL answer any other request there with status 404, and SHALL NOT send it to the server.
 
-#### Scenario: Update during a session
-- **WHEN** a new worker becomes active while an open page transfers a file
-- **THEN** the transfer continues and the page is not reloaded
+#### Scenario: Address used twice
+- **WHEN** the address of a download is opened again after the browser fetched it
+- **THEN** the answer is 404, and the running download is not disturbed
+
+#### Scenario: Client download of the server
+- **WHEN** a user downloads the CLI from `/downloads/` while a received file is downloaded
+- **THEN** the service worker takes no part in the first and serves the second
+
+### Requirement: Update of the service worker
+A new service worker SHALL become active without waiting for open pages to close, but only while no page of Drop, in any tab, has a running download, and SHALL then delete the stores of all earlier versions, those of v1 included. It SHALL keep shared files that no page has read yet. An open page SHALL NOT be reloaded by this, and SHALL keep working.
+
+#### Scenario: Update during a download
+- **WHEN** a new worker is installed while a page downloads a received file
+- **THEN** the download completes with the old worker, and the new one becomes active within 10 seconds after it ended
+
+#### Scenario: Update without a download
+- **WHEN** a new worker is installed while an open page only sends a file
+- **THEN** it becomes active at once, the transfer continues, and the page is not reloaded
 
 #### Scenario: Old stores
 - **WHEN** the worker of build B becomes active in a browser that holds the store of build A
 - **THEN** only the store of build B and unread shared files remain
 
 ### Requirement: Without a service worker
-Without service worker support, or when it cannot be registered, everything except the share target and the notification on Android SHALL work. A browser that has notifications without a service worker SHALL still show them.
+Without service worker support, or when it cannot be registered, everything except the share target and the notification on Android SHALL work, with the limit for received files that `browser-transfer` states. A browser that has notifications without a service worker SHALL still show them.
 
 #### Scenario: Private window
 - **WHEN** a browser refuses service workers in a private window
-- **THEN** a user can host, connect, send and receive
+- **THEN** a user can host, connect, send, and receive a file of 100 MiB
 
 ### Requirement: Android share target
 When a user shares one or more files to the installed app, the service worker SHALL store them on the device, with name and type, before it opens the page. It SHALL NOT send them to the server. The page SHALL then add them to the items to send, whatever else it starts with, and delete the stored copies once they are added.

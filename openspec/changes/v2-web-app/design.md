@@ -43,7 +43,7 @@ Claims marked [U] were not verified in the source or by a test.
 | `internal/web/web.go` | `New(Config) http.Handler`: page, `/static/`, workers, `/manifest.json`, `/robots.txt`, `/qr`, addresses of v1 |
 | `internal/web/headers.go`, `qr.go`, `manifest.go` | Security headers, QR code, manifest |
 | `internal/web/assets/assets.go` | The file set. `js/` is change 4a, `ui/` the interface scripts (D4), `media/` font, icons, images |
-| `internal/web/worker/` | `serviceWorker.js` and `leaveV1.js` (D8), embedded as text |
+| `internal/web/worker/` | `serviceWorker.js`, its module `downloads.js` (change 4a, D4) and `leaveV1.js` (D8), embedded as text |
 | `internal/web/styles/` | `app.css`, `daisyui.mjs`, `daisyui-theme.mjs` |
 | `internal/web/pagetest/` | Browser tests of the interface |
 | `internal/downloads/` | Embedded client programs and their handler (D11) |
@@ -80,7 +80,7 @@ Scripts reach signals through `CustomEvent`s on `window`, read with `DetailOf`. 
 | From scripts to the shell | Detail | Sent |
 |---|---|---|
 | `drop:session` | `Session{Ready, Screen, Link, Role, Code, ShareLink, Peer, Lan, HostAway, ServerLost, Problem, RetryAfter, Outcome}` | On each change, whole |
-| `drop:counts` | `Counts{ToSend, ToSendTexts, Unfinished, Unsaved}` | When a number changes, at most 4 times per second |
+| `drop:counts` | `Counts{ToSend, ToSendTexts, Unfinished}` | When a number changes, at most 4 times per second |
 | `drop:settings` | `Settings{Name, AutoDownload, Notify, NotifyBlocked, SetupDone, DonationDue, Developer}` | On each change |
 | `drop:stats` | `Stats{SentFiles, SentSize, ReceivedFiles, ReceivedSize}`, sizes as text | When the sheet opens and on change |
 | `drop:browser` | `Browser{Missing, DefaultName, InstallWay, Installed, Phone, CanNotify}`; `InstallWay` is `prompt`, `ios`, `menu` or empty | At start, on change, and again at each `resetEnd` (a desktop feed knows its default name only then) |
@@ -93,8 +93,7 @@ Scripts reach signals through `CustomEvent`s on `window`, read with `DetailOf`. 
 | `drop:sendText` | text | `addText` |
 | `drop:saveSettings` | `Settings` | `setName`, `setAutoDownload`, store, permission question |
 | `drop:resetStats`, `drop:donationClosed` | none | store |
-| `drop:saveAll` | none | `save` for the finished files on the home screen |
-| `drop:discardAll` | `toSend` or `received` | `remove` for the items to send, `dismiss` for the received files |
+| `drop:discardAll` | none | `remove` for the items to send |
 | `drop:toastAction` | message id | Runs the action the script kept for this message |
 | `drop:notice` | name of a text | Shows a message, for example after a copy |
 | `drop:install`, `drop:reload`, `drop:logo` | none | Browser prompt; load again; tap for the developer mode |
@@ -105,10 +104,10 @@ Scripts reach signals through `CustomEvent`s on `window`, read with `DetailOf`. 
 - `Ready` is false before the first `resetEnd` and while a session is ending. Both ways to connect are disabled then.
 - `Screen` is `home`, `joining`, `waiting` or `transfer`. `Link` is `none`, `connecting`, `connected`, `reconnecting` or `ended`. `Problem` and `Outcome` are codes. Go functions turn codes into sentences.
 - Whole structs instead of single changes: a missed or repeated event cannot leave the shell half updated.
-- Item facts do not cross, except the three counts, which the shell needs for its questions and the home screen.
-- `Dispatch` runs listeners before the handler goes on, so a click still counts as the user's action for file dialogs, the clipboard, `save` and the permission question.
+- Item facts do not cross, except the three counts, which the shell needs for its questions and the home screen. Files of a zip that is not complete are in `Unfinished`, also when their content has arrived.
+- `Dispatch` runs listeners before the handler goes on, so a click still counts as the user's action for file dialogs, the clipboard and the permission question.
 - Copying the link, the code and the PIX key stays in the shell (`ui.CopyText`).
-- Sheets are `<dialog>` elements with references of templstack. `ConfirmLeave` on the page's outer element guards closing the page while a session exists and `Counts.Unfinished` is above 0. Every sheet can be closed, also the update sheet, so received texts stay reachable; the ended banner then offers the update again. A text typed into the text sheet is kept when the sheet closes, until it is sent or the user is back on the home screen.
+- Sheets are `<dialog>` elements with references of templstack. `ConfirmLeave` on the page's outer element guards closing the page while a session exists and `Counts.Unfinished` is above 0. It matters more since downloads are streamed: closing the page ends them, and they start again from the beginning. Every sheet can be closed, also the update sheet, so received texts stay reachable; the ended banner then offers the update again. A text typed into the text sheet is kept when the sheet closes, until it is sent or the user is back on the home screen.
 
 ### D4. Scripts of the interface
 
@@ -170,10 +169,19 @@ The shared entries are neutral: they say what happened and not what to press. Ad
 
 | Reason | Advice of the web app |
 |---|---|
-| `space` | free space and try again |
+| `space` (only a native engine) | free space and try again |
 | `changed`, own item | add the file again |
-| `inUse` | close the other tab or program that receives it |
-| `share` (a refused `save`) | receive the file in the Safari browser |
+| `inUse` (only a native engine) | close the other program that receives it: `Feche o outro programa que recebe o arquivo.` |
+
+The sentences for a download in the browser that ended early belong to the web app alone, because no native client has this case. They are in `web.go` and its parts, by the reason of the feed, once for an offered and once for a finished file:
+
+| Reason | Offered file | Finished file (second download) |
+|---|---|---|
+| `interrupted` | `O download foi interrompido. Baixe de novo para ter o arquivo inteiro.` | `O novo download não terminou. O arquivo do download anterior está completo.` |
+| `incomplete` | `O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, mesmo que o navegador mostre que terminou. Apague-o e baixe de novo.` | `O novo download não terminou, e o arquivo dele na pasta de downloads está incompleto. O do download anterior está completo.` |
+| `refused` | `O navegador não começou o download. Permita vários downloads neste site e baixe de novo.` | as for `interrupted` |
+
+Other texts that change with it: the message `O download foi interrompido.`; the limit of a window without a service worker and the refusal above it (`web-ui`); in the strip `Se um download foi interrompido, baixe de novo quando a conexão voltar.` in place of `Tudo continua de onde parou.`, which stays for the desktop app. `Salvar de novo`, `Salvar todos`, the words for the share sheet, for files that were never saved and for missing storage are removed. `Salvar` stays for the settings.
 
 One Go test keeps sentences out of the scripts: it fails when a string literal in `assets/ui/` holds a space between two letters, except in console output.
 
@@ -210,22 +218,24 @@ One Go test keeps sentences out of the scripts: it fails when a string literal i
 
 An outcome leads home by itself only when no link was open, so it never clears anything. Without `clear` the next person would be offered the files of this session. With `clear` in every case, a wrong code would delete photos that were just shared. The second fact refers to the lists and not to the last session: after `lost`, `Tentar de novo` can fail before a link opens, and the lists still hold what belongs to the earlier peer, received texts included.
 
-After `clear` the feed sends `reset`, the state and `resetEnd` to every listener, so the interface starts from nothing in the same way as at its start. Finished files that were never saved are listed again by the engine, and the home screen offers them. For this reason leaving does not ask about them.
+After `clear` the feed sends `reset`, the state and `resetEnd` to every listener, so the interface starts from nothing in the same way as at its start. A finished file is in the downloads folder of the browser, so nothing of it is lost with the lists.
 
 **Newer build.** When `server` names another build than the attribute `data-build` of the page, the interface remembers it. It loads the page again at the end of the way home, if the home screen then shows no items, no failure and no countdown. Otherwise it waits for the next time, so no message is wiped away and no code is lost while it is typed.
 
 | State | Text | Actions |
 |---|---|---|
-| received `available` | size | Baixar, Remover |
+| received `available` | size; with a reason also its sentence (D5) | Baixar, Remover |
 | `pulled`, `receiving`, `interrupted` | catalog; progress; catalog | Cancelar (`stop`) |
-| `done` | catalog | Salvar or Salvar de novo by `copyState`, Remover (`dismiss`) |
+| `done` | catalog; with a reason also its sentence (D5) | Baixar de novo (`pull`) while the feed says `again`, Remover (`dismiss`) |
 | `failed` | reason and advice | Tentar de novo (`pull`) while a session runs and the item is offered, Remover (`dismiss`) |
 | own `offered` | catalog | Remover (`remove`) |
 | `queued`, `sending`, `sent` | catalog; progress; catalog | Cancelar (`remove`) |
 | `delivered`, `declined`, `failed` | catalog; catalog; reason and advice | Remover (`remove`) |
 | text, either side | the text | Copiar, Remover |
 
-All commands for items take `ids`, so one action on a folder is one command. A received text becomes `done` directly after its offer; it has no state in its row and does not count as a file. The words for states are those of `SentState` and `DownloadState`. Received files that a session leaves unfinished become failed with the local reason `sessionEnded`, for which the catalog needs an entry.
+All commands for items take `ids`, so one action on a folder is one command, and in the browser one zip. For this reason `Baixar` on a folder leaves out its failed files: a file that cannot be read would fail the zip each time. `Tentar de novo` appears when nothing else is offered in the folder. This holds for the desktop app too, whose files do not depend on each other; the rule is one for both. A received text becomes `done` directly after its offer; it has no state in its row and does not count as a file. The words for states are those of `SentState` and `DownloadState`. Received files that a session leaves unfinished become failed with the local reason `sessionEnded`, for which the catalog needs an entry.
+
+A second `receivedState` with `done`, with or without `again`, changes the actions of the row and nothing else. The number of a folder in transfer counts the files whose bytes have all arrived, because the files of a zip become `done` only with the whole zip.
 
 During `reconnecting` a pull is allowed: change 2 keeps it as `pulled` until the peer is back. After the session has ended nothing can be pulled.
 
@@ -234,7 +244,7 @@ During `reconnecting` a pull is allowed: change 2 keeps it as `pulled` until the
 | `available` | the row goes |
 | `pulled`, `receiving`, `interrupted` | the row stays as failed with the catalog's `NoLongerOffered` |
 | `failed` | the row stays with its reason. A browser that sends a changed file sends `fail` and then `withdraw`, so this is the usual case |
-| `done`, `dismissed` | does not occur |
+| `done`, `dismissed` | does not occur: the engine keeps a finished file and only takes `again` away |
 
 A row that stays is known to this interface only. It offers no `Tentar de novo`, `Remover` deletes it without a command, and a later `reset` does not bring it back.
 
@@ -246,7 +256,7 @@ The engine keeps name and automatic download. The interface keeps the rest in on
 
 The store is given to `start`, because the desktop app cannot use `localStorage`: its port changes with each start. Its Go side counts files and starts by itself and tells the page the results, so its store ignores `countFile`. For this reason the interface asks the store whether the reminder is due and does not calculate it.
 
-A file counts for the statistics when it becomes `delivered` or `done` after `resetEnd`. A received one must have been `pulled` or `receiving` before, so files that the engine confirms from storage after a reload do not count again.
+A file counts for the statistics when it becomes `delivered` or `done` after `resetEnd`. A received one must have been `pulled` or `receiving` before, so files that the engine remembers as finished after a reload do not count again. A file that the user downloads again does.
 
 ### D8. Service workers
 
@@ -256,7 +266,8 @@ A file counts for the statistics when it becomes `delivered` or `done` after `re
 |---|---|
 | Files | On `install`: `buildFiles` (style, generated code) and `publicFiles` (the file set without preview image and screenshots) into the store `dropWeb-<version>`. On `fetch`: a `GET` whose path is in these lists is answered from the store, else from the network. Every other request is left alone |
 | Framework modules | Not stored. Their address does not change with our build, so an old worker could give an old runtime to a new page. The browser keeps them for a year anyway |
-| Update | `skipWaiting` in `install`. `activate` deletes every store except its own and `dropShare`, turns navigation preload off, calls `clients.claim` |
+| Downloads | `GET /__download__/…`: the stream of change 4a, D4, from the module `downloads.js`; 404 for an address that is not pending |
+| Update | `skipWaiting` at the end of `install`, unless a page holds the lock of a download (`navigator.locks.query`, names below `/__download__/`). Then the new worker waits. A page sends it `activate` when its last download has ended and at its own start, and the worker looks at the locks again before it calls `skipWaiting`: in Firefox a change of the worker cuts a stream and reports it as finished. `activate` deletes every store except its own and `dropShare`, turns navigation preload off, calls `clients.claim` |
 | Share | `POST /web-share-catcher/`: each file into the store `dropShare` with name, type and time in headers, then 303 to `/?shared=1`. More than 500 files or 4 GiB together with unread ones: nothing is stored |
 | Notification | `notificationclick`: close, focus the window whose id is in the data, else open `/` |
 | Window id | A page asks with a message and gets the id of its window, which it puts into the notification |
@@ -265,7 +276,7 @@ The page asks for its window id when it wants to show a notification and waits a
 
 A failed share redirects to `/?shared=failed`, so the page can tell it from a good one beside older unread files. `shared.js` reads `dropShare`, makes `File` objects, calls `addFiles`, and deletes the entries. Entries older than 24 hours are deleted unread. A `Blob` read from a store stays readable after its entry was deleted: measured with 200 MiB in Chrome.
 
-Files of the set have a hash in their address and are kept by the browser for a year in any case. The store only helps where a browser drops its own cache early, as phones do. An open page of an older build does not depend on it, see D9.
+Files of the set have a hash in their address and are kept by the browser for a year in any case. The store only helps where a browser drops its own cache early, as phones do. An open page of an older build does not depend on it, see D9. Its downloads do depend on the worker, which can be that of a newer build: the messages between them are therefore fixed (change 4a, D1).
 
 **Leaving v1.** Serving the v2 worker at the v1 address as well does not work: the browser checks that address with the type of the v1 registration (a module: SvelteKit 3.1 registers it so; older builds may have used a classic script, where `import` is a syntax error), and templstack registers its own address in any case. So `/service-worker.js` gets a separate script, `leaveV1.js`, without `import`, about 40 lines. It works as a classic script and as a module.
 
@@ -274,7 +285,7 @@ What happens in a browser with v1:
 1. The user opens `/`. The builds of v1 from 2026-08-25 to 2026-09-24 stored the page (they rendered it at build time), and their worker answers with the stored v1 page. The builds before and after, the one in production among them, do not store it: the page comes from the network and is v2 at once, under the v1 worker, and `answer.js` keeps it from being loaded again. The browser then checks `/service-worker.js` and finds other bytes, unless the page of v2 has registered its own worker first, see "Not covered".
 2. `leaveV1.js` installs with `skipWaiting`. In `activate`, inside `waitUntil`, it deletes the stores `drop-*`, calls `clients.claim`, sends each window a message with a port, and waits at most 1 second for the answers.
 3. A window that did not answer shows v1. The worker calls `navigate` for it, with its own address if the path is `/`, else with `/`. It neither waits for the result nor returns it, it only catches the error. Browsers hold a navigation until `activate` has finished, so a worker that waits for `navigate` inside `waitUntil` waits for itself, and the tab hangs.
-4. The page of v2 loads from the network. After its `load` event templstack registers our worker. A registration belongs to its scope, so the new address replaces `leaveV1.js` in the same registration, and `skipWaiting` with `clients.claim` puts it to work at once. Nothing has to be unregistered.
+4. The page of v2 loads from the network. After its `load` event templstack registers our worker. A registration belongs to its scope, so the new address replaces `leaveV1.js` in the same registration, and `skipWaiting` with `clients.claim` puts it to work at once (v2 has no download yet at that moment). Nothing has to be unregistered.
 
 **Who answers.** `answer.js` is the first element in the head after the character set, in every configuration, also when the page registers no worker of its own (the leaving script at the v1 address is served in every configuration too, so that switching the worker off never strands a v1 visitor): a classic `<script src>` without `defer` and without imports, so it runs before anything else of the page is loaded, also on a slow network. It sets `navigator.serviceWorker.onmessage` and answers on the port. Setting `onmessage` also starts the delivery of messages, which would otherwise wait until the document has been parsed. It is part of the versioned files, so the policy needs no inline script. A page without a service worker (`Config`) does not get it.
 
@@ -288,7 +299,7 @@ With `/?c=4821` the v1 worker finds no stored page, because it compares the quer
 
 Alternative considered: the own worker asks the pages as `leaveV1.js` does and loads the silent ones again. Rejected: it becomes active only after it has fetched its files, seconds after the page started, when a session can already run; a page of v2 whose thread is busy for a second would be loaded again and lose it (shown in Chrome with a blocked page). `leaveV1.js` asks at the very start of a visit, where nothing can be lost.
 
-In a browser that has no module workers, step 4 fails and `leaveV1.js` stays. It answers no requests, so everything works except the share target, which exists only in Chromium.
+In a browser that has no module workers, step 4 fails and `leaveV1.js` stays. It answers no requests, so everything works except the share target, which exists only in Chromium, and received files are kept in memory with the limit of change 4a, D5.
 
 `/service-worker.js` is served without an end date. While v1 answers from its store, no page of v2 loads, so the browser's own check of this address is the only way to reach such a visitor, and nobody can tell when the last one has returned.
 
@@ -308,25 +319,27 @@ Alternatives considered: `Clear-Site-Data` on the page never reaches a browser w
 | `GET /downloads/{file}` | client program | `no-cache` with `ETag` |
 | `GET /share`, `/share/` | 302 to `/` | `no-store` |
 | `POST /web-share-catcher/` | 303 to `/?shared=failed`; the body is read and dropped, at most 100 MiB and with a read deadline, because Chrome reports a reset connection when the server answers a large post without reading it | `no-store` |
+| `/__download__/…` | 404; only a service worker answers this address | `no-store` |
 | `/ws`, `/health` | change 1 | change 1 |
 | other | error page of the route tree, 404 | `no-store` |
 
-**Relative imports.** `ui.Files` puts one hash over all files of the set into the path: `/static/<hash>/js/feed.js`. `import "../js/feed.js"` and `new URL("./storeWorker.js", import.meta.url)` stay inside this directory. This is stronger than a build identifier in the path: the address changes exactly when a file changes. In development templstack uses plain addresses with `no-cache`.
+**Relative imports.** `ui.Files` puts one hash over all files of the set into the path: `/static/<hash>/js/feed.js`. `import "../js/feed.js"` stays inside this directory. This is stronger than a build identifier in the path: the address changes exactly when a file changes. In development templstack uses plain addresses with `no-cache`.
 
-All modules are imported statically and the storage worker starts with the page, so an open page needs no file later, when the server may have another build.
+All modules are imported statically, so an open page needs no file later, when the server may have another build.
 
 **Policy:**
 
 ```
 default-src 'none'; script-src 'self' [G]; style-src 'self'; img-src 'self' data: [G]; font-src 'self';
-connect-src 'self' <ws origin> https://api.ipify.org [G]; worker-src 'self'; manifest-src 'self';
+connect-src 'self' <ws origin> https://api.ipify.org [G]; worker-src 'self'; frame-src 'self'; manifest-src 'self';
 base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 ```
 
 - `[G]` stands for the hosts that Google names for Analytics without advertising features, and is present only when analytics is on: scripts from `www.googletagmanager.com`; images from it and `*.google-analytics.com`; connections to both and to `*.google.com`.
 - The WebSocket origin is written out (`wss://` and the host of the request), because older Safari versions do not count it as `'self'` [U]. A host with characters outside letters, digits, `.`, `-`, `:`, `[` and `]` is left out.
 - Nothing needs `'unsafe-inline'`: templstack runs under `script-src 'self'` and `style-src 'self'` as documented, our scripts set styles through the style object, and templates write no `style` attribute.
-- Downloads from object URLs and WebRTC are not covered by any directive here.
+- `frame-src 'self'` is for the hidden iframe that begins a download: without it Chrome and Firefox block the iframe (measured). `frame-ancestors 'none'` stays, because the answer of the service worker carries no policy. The desktop app needs no frame, and its policy does not change.
+- Downloads from object URLs (without a service worker) and WebRTC are not covered by any directive here.
 - No Trusted Types: the script of Google Analytics is not written for them. Our scripts use no HTML sink, which a Go test checks (`innerHTML`, `insertAdjacentHTML`, `outerHTML`, `document.write`).
 - `Strict-Transport-Security` is left to Cloudflare, where TLS ends.
 
@@ -409,15 +422,15 @@ All go through `scripts/run.sh`. The Tailwind program is downloaded at the first
 | Icon of the other device (phone or computer) | One neutral icon | The protocol does not carry the kind of a peer |
 | Text shown in 2 lines | Complete text, shortened after 12 lines with `Mostrar tudo` | From mockup A, as the owner asked. A text can have 16 KiB |
 | `Mostrar mais` | Only rows in view are drawn | D4 |
-| No way to save again | `Salvar` and `Salvar de novo` | The engine keeps copies for 1 hour; iOS needs a tap |
-| Question about unsaved files when leaving | None | They stay on the home screen |
+| No way to download again | `Baixar de novo` | A deleted file comes again from the other device while it still offers it |
+| Question about unsaved files when leaving | None | A finished file is in the downloads folder already |
 | Everything disappears after a disconnect | Trays stay when the other side ended | Received texts would be lost |
 | Name of up to 32 characters | 40 | Limit of change 1 |
 | Tabs of a phone show the count of finished files | While something runs, the tab shows the speed; the count and the bytes are in the summary of the open tray | The tab has room for one short line |
 | `1,3 de 3,2 GB`, steps of 1,000 | `1,3 GB de 3,2 GB`, steps of 1,024 | `internal/text` already writes it so for the CLI |
 | Reminder after 10 uses | 25 opens | Owner's decision |
 | No notification setting | Added to `Configurações` | New feature |
-| Home without items | A line above the two halves when items wait | Shared files and unsaved files |
+| Home without items | A line above the two halves when items wait | Shared files |
 | Badge of 13 pixels | 14 | Readable text |
 
 ### D15. Tests
@@ -426,7 +439,7 @@ All go through `scripts/run.sh`. The Tailwind program is downloaded at the first
 - **Pure modules:** the harness of change 4a runs `sessionState`, `trayModel`, `rowWindow`, `format` and `toasts` in headless Chrome.
 - **Interface with a scripted feed:** `web.New` with another entry script, which gives `start` a feed that the test drives. This covers every state of the mockup without a network, 5,000 items, and an engine without browser parts.
 - **Speed:** `Emulation.setCPUThrottlingRate` 4, and the processor time of each task of the main thread from a trace of Chrome. The rule is no task above 100 ms of processor time while a folder of 5,000 files is opened and scrolled and progress arrives, and at most 100 rows plus the focused one in the document at every moment. The page is loaded again before each try, so the first opening is what counts; a failed try is repeated once; a try in which no task was observed fails. Wall time is only logged, because it depends on the load of the computer. This misses time that the main thread spends blocked on other threads.
-- **End to end:** the real server, the browser engine, and a Go engine as the peer: host, join by link and code, both directions, text, folder, `Baixar todos`, cancel, reconnect, leaving, reload.
+- **End to end:** the real server, the browser engine, and a Go engine as the peer: host, join by link and code, both directions, text, folder, `Baixar todos`, cancel, reconnect, leaving, reload, `Baixar de novo`, a download cancelled in the browser. The page runs with its real service worker and its real policy, and the files are read from the download folder of the browser.
 - **Move from v1:** `testdata/v1/` holds a page and a worker with the install, activate and fetch code of v1. One profile and one origin: first the old files, then the new server. One case holds back every script of v2 except `answer.js` for 10 seconds.
 - **Sizes:** 380 by 800 and 1280 by 800 for all flows, 320 by 568 for layout. Chrome's accessibility tree is read for names of controls.
 - Pictures of all mockup states in both schemes are written to `.tmp/shots/` for a check by eye.
@@ -439,6 +452,8 @@ The browser tests need `DROP_WEB_TESTS=1`, as in change 4a.
 - [The structured details are not released yet, and their signatures can change] → All code that uses them is in `shell.go`, `shell.js` and the handlers of the templates. This work starts when the commit is announced. The groups 1 to 3 of the tasks use the newest commit of the main branch, and the pin is raised once.
 - [The move from v1 cannot be repeated once it went wrong for a visitor] → Tested with the real v1 build before the first push to `main`, in Chrome, Firefox and Safari. `leaveV1.js` can be changed later, because it is served with `no-cache`.
 - [Files that change at any place get a new address for the whole set, about 300 KB] → Accepted: one deployment means one download of this size.
+- [A streamed download ends with the page, the link or the worker, and starts again from 0] → The page asks before it is closed, says on phones to keep the screen open, and says in the row what happened. See change 4a, "Risks / Trade-offs".
+- [A new version waits for its worker while a tab downloads] → Accepted: only the stored files of the build and the share target are of the older version until then, and pages come from the network.
 - [Browser and system decide about hidden pages on phones, so the notification is not reliable there] → The page says to keep the screen open during a transfer on a phone. iOS shows notifications only for installed apps.
 - [Analytics hosts may change, and the policy then blocks a request] → Only the measurement is affected.
 - [The same texts exist as functions and as templates with places] → Both are in one package, and the reasons come from one function.

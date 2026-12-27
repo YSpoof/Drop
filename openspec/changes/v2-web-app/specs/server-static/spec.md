@@ -83,6 +83,13 @@ The server SHALL accept a single byte range for a client download and answer 206
 - **WHEN** a range request carries `If-Range` with the `ETag` of an older binary
 - **THEN** the server answers 200 with the whole new binary
 
+### Requirement: Download addresses of the service worker
+The server SHALL answer a request below `/__download__/` with status 404 and `Cache-Control: no-store`, and never with a file or the page, because only the service worker of a browser knows these addresses.
+
+#### Scenario: Request that passed the worker
+- **WHEN** a request for `/__download__/abc` reaches the server
+- **THEN** the server answers 404, and the browser saves no file
+
 ### Requirement: QR code of a share link
 `GET /qr?c=<code>` SHALL answer with an SVG image of a QR code that holds exactly the share link of that code. The image SHALL have dark modules on a white background, a white margin of 4 modules, and error correction level M, also when the page is dark. The answer SHALL carry `Cache-Control: no-store`. A `c` that is not 4 decimal digits SHALL be answered with 400.
 
@@ -124,14 +131,14 @@ Every answer of the server SHALL carry `X-Content-Type-Options: nosniff`, `Refer
 - **THEN** all four headers are present
 
 ### Requirement: Content Security Policy
-The policy SHALL allow scripts, workers, styles, fonts and the manifest only from the site itself, with no inline script, inline style or `eval`; images from the site and `data:`; connections to the site, its own WebSocket and `https://api.ipify.org`. It SHALL forbid embedding the page, a `base` element, plugins, and forms to other sites. Hosts of the analytics service SHALL be allowed only when analytics is on.
+The policy SHALL allow scripts, workers, styles, fonts and the manifest only from the site itself, with no inline script, inline style or `eval`; images from the site and `data:`; connections to the site, its own WebSocket and `https://api.ipify.org`; frames only of the site (`frame-src 'self'`), for downloads. It SHALL forbid embedding the page, a `base` element, plugins, and forms to other sites. Hosts of the analytics service SHALL be allowed only when analytics is on.
 
 #### Scenario: Injected script
 - **WHEN** text from a peer contains `<script>` or an event attribute and reaches the markup by mistake
 - **THEN** the browser refuses to run it
 
 #### Scenario: Normal use
-- **WHEN** a user hosts, connects, sends, receives and saves files with analytics on
+- **WHEN** a user hosts, connects, sends and downloads files with analytics on
 - **THEN** the browser reports no violation of the policy
 
 #### Scenario: Page in a frame

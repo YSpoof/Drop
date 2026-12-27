@@ -22,7 +22,7 @@ The interface SHALL learn about sessions and items only from events of `session-
 
 #### Scenario: Engine without browser parts
 - **WHEN** no `browserInfo` arrives between `reset` and `resetEnd`
-- **THEN** the page shows no action to save a file, and everything else works
+- **THEN** the page shows no action to download a finished file again, and everything else works
 
 ### Requirement: Home screen
 The home screen SHALL offer two ways to connect: `Gerar um código`, and `Possuo um código` with a field for the code of the other device. It SHALL give access to the menu with `Configurações`, `Estatísticas`, `Instalar o Drop` and `Sobre e doações`.
@@ -173,11 +173,11 @@ While the link works and the feed reports `lan` true, the strip SHALL show the l
 - **THEN** no badge is shown
 
 ### Requirement: Reconnecting
-From `reconnecting` until the link is back, the page SHALL show the transfer screen with one message: that the connection dropped, that it is trying again, and that everything continues where it stopped. Running items SHALL be shown as waiting for the other device, without speed or remaining time. The steps in between SHALL NOT be shown.
+From `reconnecting` until the link is back, the page SHALL show the transfer screen with one message: that the connection dropped, that it is trying again, and what happens to the transfers. With the browser engine this SHALL be `Se um download foi interrompido, baixe de novo quando a conexão voltar.`, with a native engine `Tudo continua de onde parou.` Items that continue SHALL be shown as waiting for the other device, without speed or remaining time.
 
 #### Scenario: Short loss
 - **WHEN** the feed reports `reconnecting`, `connecting` and `connected`
-- **THEN** the message appears once and disappears when the link is back
+- **THEN** the message appears once, without the steps in between, and disappears when the link is back
 
 ### Requirement: Hint on phones
 On a phone the page SHALL say once per session, when the first transfer starts, to keep this screen open until it has finished, because a phone can stop a page in the background.
@@ -232,7 +232,7 @@ When a session ends after a link was open and not by this user, the page SHALL s
 - **THEN** the home screen is shown at once
 
 ### Requirement: Lists on the way home
-The way to the home screen SHALL clear both lists when a link was open since the lists were last cleared, so that the next device is not offered the files of this session. When no link was open since then, it SHALL keep the items that the user wants to send. Received files that were never saved SHALL stay available on the home screen in both cases.
+The way to the home screen SHALL clear both lists when a link was open since the lists were last cleared, so that the next device is not offered the files of this session. When no link was open since then, it SHALL keep the items that the user wants to send.
 
 #### Scenario: After a session
 - **WHEN** a user leaves a session in which a link was open, and connects to another device
@@ -252,6 +252,10 @@ While transfers are running or waiting, the page SHALL let the browser ask befor
 #### Scenario: Tab closed by mistake
 - **WHEN** the user closes the tab during a transfer after having used the page
 - **THEN** the browser asks for confirmation
+
+#### Scenario: Last bytes still on the way to the disk
+- **WHEN** all content of a file has arrived and the browser has not taken the last of it yet
+- **THEN** the file still counts as running, and the browser asks
 
 ### Requirement: Update needed
 When the session ends as `updateNeeded` or `serverUnsupported`, a sheet SHALL say that the two sides have different versions, and SHALL offer `Atualizar agora`, which loads the page again from the server. It SHALL say to update Drop on the other device when the message returns.
@@ -297,15 +301,47 @@ An empty `Enviando` SHALL say what can be sent and how to add it. An empty `Rece
 - **THEN** both trays show their hint and no list
 
 ### Requirement: States of received items
-A received file SHALL show its name, size and state in the words of the shared catalog: available, `na fila`, running, `esperando quem envia voltar` while interrupted, `concluído`, or `falhou` with the reason. A file that was pulled while there is no link SHALL be shown as `na fila`.
+A received file SHALL show its name, size and state in the words of the shared catalog: available, `na fila`, running, `esperando quem envia voltar` while a native engine reports `interrupted`, `concluído`, or `falhou` with the reason. A file that was pulled while there is no link SHALL be shown as `na fila`.
 
 #### Scenario: No space
-- **WHEN** a download fails with reason `space`
+- **WHEN** a native engine reports a download as failed with reason `space`
 - **THEN** its row shows the reason of the catalog and offers `Tentar de novo`
 
 #### Scenario: Session ended during a download
 - **WHEN** a session ends while a file is being received
 - **THEN** its row is failed and says that the session ended, and offers no action to download
+
+### Requirement: Interrupted download in a row
+An offered file with a reason SHALL show below its state what happened, and SHALL offer `Baixar`: for `interrupted` `O download foi interrompido. Baixe de novo para ter o arquivo inteiro.`, for `incomplete` `O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, mesmo que o navegador mostre que terminou. Apague-o e baixe de novo.`, for `refused` `O navegador não começou o download. Permita vários downloads neste site e baixe de novo.`
+
+#### Scenario: Link lost during a download
+- **WHEN** the browser engine loses the link while a file is received
+- **THEN** the row is an offer that says that the download was interrupted, and no row says `concluído`
+
+#### Scenario: Cut file that the browser shows as finished
+- **WHEN** the feed reports a file with reason `incomplete`
+- **THEN** the row says that a file in the downloads folder is incomplete, whatever the browser shows
+
+### Requirement: Interrupted second download in a row
+A finished file with a reason SHALL stay `concluído` and SHALL show for `interrupted` and `refused` `O novo download não terminou. O arquivo do download anterior está completo.`, and for `incomplete` `O novo download não terminou, e o arquivo dele na pasta de downloads está incompleto. O do download anterior está completo.`
+
+#### Scenario: Second download cancelled
+- **WHEN** a user downloads a finished file again and cancels it in the browser
+- **THEN** the row says `concluído`, that the new download did not finish, and that the earlier file is whole
+
+### Requirement: Interrupted downloads in a folder
+A folder that holds offered files with a reason SHALL show the sentence of the most serious one: `incomplete`, then `refused`, then `interrupted`. When downloads are interrupted, one message SHALL say `O download foi interrompido.`, once for a zip and once for all that end together.
+
+#### Scenario: Folder interrupted
+- **WHEN** the link is lost while a folder of 240 files is downloaded
+- **THEN** the row of the folder is an offer that says that the download was interrupted, and one message appears
+
+### Requirement: Files of a running zip
+While several files are received as one zip, none of them SHALL be shown as `concluído` before the whole zip is complete. The row of their folder SHALL count the files that have arrived completely, and the summary of the tray SHALL count only finished files.
+
+#### Scenario: Half of a folder
+- **WHEN** 98 of 240 files of a zip have arrived
+- **THEN** the row of the folder shows `98 de 240`, and the tray says that none of these files is ready
 
 ### Requirement: Files that are no longer offered
 An offer that is withdrawn before it was pulled SHALL disappear. A waiting, running or interrupted download that is withdrawn SHALL stay as failed, saying that the other device no longer offers it. A download that had already failed SHALL keep its own reason. Such rows SHALL offer no `Tentar de novo`, and removing them SHALL send nothing.
@@ -330,10 +366,10 @@ An own item SHALL show its name, size and state in the words of the shared catal
 - **THEN** the row says that the file changed and advises to add it again
 
 ### Requirement: Advice for a failed item
-A failed item SHALL show the reason in the words that all Drop clients share. Where the user can do something, the page SHALL add advice of its own after the reason: free space for `space`, add the file again for `changed` of an own item, close the other tab or program for `inUse`.
+A failed item SHALL show the reason in the words that all Drop clients share. Where the user can do something, the page SHALL add advice of its own after the reason: free space for `space`, add the file again for `changed` of an own item, close the other program for `inUse`.
 
 #### Scenario: Disk full
-- **WHEN** a download fails with reason `space`
+- **WHEN** a native engine reports a download as failed with reason `space`
 - **THEN** the row shows the shared reason and the advice to free space and try again
 
 #### Scenario: Reason without advice
@@ -341,14 +377,14 @@ A failed item SHALL show the reason in the words that all Drop clients share. Wh
 - **THEN** the row shows the shared reason alone
 
 ### Requirement: Progress of a running item
-A running item SHALL show a progress bar, the bytes done and in total, the speed, and the remaining time. The speed SHALL be an average over about 3 seconds. The remaining time SHALL appear only when a speed is known. Bytes from an earlier attempt SHALL count as done and not as speed.
+A running item SHALL show a progress bar, the bytes done and in total, the speed, and the remaining time. The speed SHALL be an average over about 3 seconds. The remaining time SHALL appear only when a speed is known. Bytes from an earlier attempt that an engine kept SHALL count as done and not as speed.
 
 #### Scenario: Running download
 - **WHEN** a file of 3.2 GiB is at 1.3 GiB with an average of 38.3 MiB/s
 - **THEN** its row shows `1,3 GB de 3,2 GB`, `38,3 MB/s` and `51 s`
 
 #### Scenario: Continued download
-- **WHEN** a download of 1 GB continues at 300 MB
+- **WHEN** a native engine continues a download of 1 GB at 300 MB
 - **THEN** the bar starts at 30 percent, and the first speed shown does not include the 300 MB
 
 ### Requirement: Folders
@@ -374,22 +410,33 @@ A text item SHALL be shown in its tray with its complete text, with line breaks,
 - **THEN** it is shown as plain text and is no link
 
 ### Requirement: Downloading
-While a session runs, each offered file and each failed one that is still offered SHALL have an action to download it, and a folder one for all of these in it. `Baixar todos` SHALL download every offered file of the tray and name their number and size where there is room. One user action SHALL cause one `pull` command.
+While a session runs, each offered file SHALL have `Baixar`, and each failed one that is still offered `Tentar de novo`. A folder SHALL have `Baixar` for its offered files, or, when none is offered, `Tentar de novo` for its failed ones, so that one unreadable file does not fail its zip each time. One user action SHALL cause one `pull` command.
 
 #### Scenario: Folder
 - **WHEN** the user downloads a folder with 200 offered and 40 finished files
 - **THEN** one `pull` with the 200 files is sent
+
+#### Scenario: Folder with an unreadable file
+- **WHEN** a zip of 200 files failed because one of them could not be read, and the user activates `Baixar` on the folder
+- **THEN** one `pull` with the other 199 files is sent
+
+### Requirement: Downloading everything
+`Baixar todos` SHALL download every offered file of `Recebendo` with one `pull` command, and SHALL name their number and size where there is room. Failed files SHALL NOT be part of it.
 
 #### Scenario: Download all
 - **WHEN** 7 files are offered and 1 has failed, and the user activates `Baixar todos`
 - **THEN** the 7 offered files are pulled and the failed one is not
 
 ### Requirement: Cancelling
-Every waiting, running or interrupted item, and every folder that has some, SHALL have an action to cancel it, on every screen size. A cancelled download SHALL return to the offers, where it can be downloaded again. A cancelled own item SHALL leave the list. One user action SHALL cause one command, also for a folder.
+Every waiting, running or interrupted item, and every folder that has some, SHALL have an action to cancel it, on every screen size. A cancelled download SHALL return to the offers, where it can be downloaded again. A cancelled second download of a finished file SHALL leave it finished. A cancelled own item SHALL leave the list. One user action SHALL cause one command, also for a folder.
 
 #### Scenario: Cancel a download on a phone
 - **WHEN** the user cancels a running download on a phone
 - **THEN** it stops within 1 second, its row is an offer again, and the next waiting file starts
+
+#### Scenario: Cancel one file of a zip
+- **WHEN** the user cancels one waiting file of a folder that is downloaded as a zip
+- **THEN** the whole zip ends, that file is an offer without a note, and the others are offers that say that the download was interrupted
 
 #### Scenario: Cancel a folder
 - **WHEN** the user cancels a folder with 5,000 waiting files
@@ -406,42 +453,41 @@ Every item that is not waiting or running SHALL have an action to take it out of
 - **WHEN** 6 seconds pass
 - **THEN** the sender shows the item as declined
 
-### Requirement: Saving received files
-When the feed reports a stored copy as `ready` or `saved`, a finished file SHALL offer to save it, or to save it again. A folder SHALL offer this for all its finished files together. When files leave only through a tap, the page SHALL say so and offer `Salvar todos`. A copy that is `gone` SHALL offer nothing. A refused share sheet SHALL be explained.
+### Requirement: Downloading a file again
+A finished file SHALL offer `Baixar de novo` while the feed reports it with `again`, and nothing in its place otherwise. A folder SHALL offer it for all such files together when it has nothing offered or failed. It SHALL send one `pull`. The page SHALL offer no other way to save a received file, because a download goes to the downloads folder by itself.
 
-#### Scenario: Save again
-- **WHEN** a file was saved and the user activates `Salvar de novo`
-- **THEN** the browser gets the file again without a transfer
+#### Scenario: Deleted by mistake
+- **WHEN** a user activates `Baixar de novo` on a finished file
+- **THEN** one `pull` is sent, the row shows a running download, and at its end `concluído` and `Baixar de novo` again
 
-#### Scenario: iPhone home-screen app
-- **WHEN** three files have finished in an app opened from the iOS home screen
-- **THEN** each row offers `Salvar`, and `Salvar todos` saves them together
-
-#### Scenario: Share sheet refused
-- **WHEN** the feed answers `save` with `commandFailed` and reason `share`
-- **THEN** a message says that the device does not accept to share this file and that it can be received in the Safari browser instead, and the row still offers `Salvar`
+#### Scenario: Other device gone
+- **WHEN** the feed reports the finished file without `again`
+- **THEN** the row says `concluído` and offers only `Remover`
 
 ### Requirement: Items on the home screen
-When there are items without a session, the home screen SHALL say so above the two ways to connect: how many items are ready to send, and how many received files were never saved, with `Salvar` for the latter. Each of the two SHALL have an action to discard its items, which asks for a second activation. Hosting or joining SHALL keep the items to send.
+When there are items without a session, the home screen SHALL say so above the two ways to connect: how many items are ready to send. It SHALL have an action to discard them, which asks for a second activation. Hosting or joining SHALL keep the items to send.
 
 #### Scenario: Shared from another app
 - **WHEN** three photos were shared to Drop
 - **THEN** the home screen says that 3 files are ready to send, and they are offered after connecting by either way
 
-#### Scenario: Files left from a closed tab
-- **WHEN** the feed lists two finished files with a copy that was never saved and no session is running
-- **THEN** the home screen offers to save them
-
 #### Scenario: Unwanted files
 - **WHEN** a website made the browser hand files to Drop, and the user discards the items to send
 - **THEN** no copy of them is stored any more, and nothing was sent
 
-### Requirement: Limited storage
-When `browserInfo` reports storage in memory, the page SHALL say, before a file is downloaded, up to which size this browser window can receive, and SHALL name the way out: a normal window or the desktop app.
+### Requirement: Window that receives only small files
+While `browserInfo` carries a `fileLimit`, the page SHALL say in `Recebendo` up to which size this window can receive at a time, and SHALL name the way out: `Esta janela só recebe até {size} por vez. Para receber mais, use uma janela normal do navegador ou o aplicativo para computador.`
 
 #### Scenario: Private window
 - **WHEN** a peer offers files to a private window with a limit of 512 MiB
-- **THEN** `Recebendo` shows the limit and the suggestion
+- **THEN** `Recebendo` shows the limit `512 MB` and the suggestion before anything is downloaded
+
+### Requirement: Download that is too large for the window
+When the feed refuses a `pull` with reason `fileLimit`, a message SHALL say `Este download é grande demais para esta janela. Baixe menos arquivos de cada vez, ou use uma janela normal do navegador ou o aplicativo para computador.` The files SHALL stay offers.
+
+#### Scenario: Folder above the limit
+- **WHEN** a user downloads a folder of 2 GiB in a private window with a limit of 512 MiB
+- **THEN** the message appears, no file is shown as failed, and each smaller file of it can be downloaded
 
 ### Requirement: Long lists stay fast
 With 5,000 items in one tray, also all in one folder, a tray SHALL hold at most 100 rows in the document, plus the one with the focus. Opening a folder, scrolling and progress events SHALL cause no task above 100 milliseconds on the main thread, measured in headless Chrome with the processor slowed down 4 times. Scrolling position and keyboard focus SHALL survive changes of other rows.
@@ -513,7 +559,7 @@ While the user has chosen no name, the app SHALL give the engine a default name 
 - **THEN** the other device shows `Celular Android`
 
 ### Requirement: Statistics
-`Estatísticas` SHALL show files and bytes sent and received on this device since the first use. A file SHALL count once when it is delivered or received by a transfer. Texts, cancelled and failed transfers SHALL NOT count. Resetting SHALL need a second activation of the same button.
+`Estatísticas` SHALL show files and bytes sent and received on this device since the first use. A file SHALL count once for each transfer that delivered or received it completely. A file that is downloaded again SHALL count again. Texts, cancelled, interrupted and failed transfers SHALL NOT count. Resetting SHALL need a second activation of the same button.
 
 #### Scenario: Reload during a session
 - **WHEN** a page received three files, is reloaded, and the same peer offers them again
