@@ -197,7 +197,11 @@ An interrupted file SHALL stay in the list when the next link opens, and SHALL k
 - **THEN** the list shows the file once, as an offer with reason `interrupted`
 
 ### Requirement: Files pulled without a link
-Files that one command pulls while there is no link SHALL be pulled together when the same peer has returned and its `offersEnd` has arrived, as one download of those that it offered again.
+Files that one command pulls while there is no link SHALL be pulled together when the same peer has returned and its `offersEnd` has arrived, as one download of those that it offered again. The same SHALL hold for a pull given on a link before its `offersEnd` when not all of its files are offered yet; when that link is lost first, the pull SHALL wait for the next one.
+
+#### Scenario: Tapped right after the link came back
+- **WHEN** a zip of three files was interrupted, the link is open again, only the first file was offered again, and the user taps `Baixar` on the folder
+- **THEN** nothing is sent until `offersEnd`, and then one download with all three files begins
 
 #### Scenario: Pulled while reconnecting
 - **WHEN** the user pulls three offered files with one command while the session is reconnecting, and the peer returns without one of them
