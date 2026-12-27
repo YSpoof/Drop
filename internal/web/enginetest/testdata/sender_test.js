@@ -164,6 +164,17 @@ export const tests = {
     await peer.expect();
   },
 
+  async pullOfADeliveredItem() {
+    const {subject, peer, ids: [id]} = await offering(file("a", bytes(10)));
+    for (const stream of [1, 2]) {
+      peer.pull(id, 0, stream);
+      equalStreams(await peer.takeStreams(), [stream, bytes(10)]);
+      peer.tell({type: "ack", id});
+      equal(await subject.states(id), ["queued", "sending", "sent", "delivered"]);
+      await peer.expect();
+    }
+  },
+
   async pullFromAnOffset() {
     const data = bytes(100_000);
     const {peer, ids: [a, b]} = await offering(file("a", data), file("empty", bytes(0)));
@@ -410,7 +421,52 @@ export const tests = {
     const events = await subject.take();
     equal(events.map(({type, id}) => [type, id]), [["ownItemRemoved", a], ["ownState", b]]);
     engine.remove([b]);
-    await peer.expect();
+    await peer.expect(withdraw(b));
+  },
+
+  // The peer learns of every removed item that was offered on its link, whatever
+  // became of it.
+  async removedAfterItWasOffered() {
+    const answers = {
+      sent: () => [],
+      delivered: (id) => [{type: "ack", id}],
+      declined: (id) => [{type: "decline", id}],
+      "failed:space": (id) => [fail(id, "space", 1)],
+    };
+    for (const [state, answer] of Object.entries(answers)) {
+      const {subject, engine, peer, ids: [id]} = await offering(file("a", bytes(10)));
+      peer.pull(id, 0, 1);
+      equalStreams(await peer.takeStreams(), [1, bytes(10)]);
+      peer.tell(...answer(id));
+      equal((await subject.states(id)).at(-1), state);
+      engine.remove([id]);
+      await peer.expect(withdraw(id));
+      equal((await subject.take()).map(({type}) => type), ["ownItemRemoved"]);
+      peer.pull(id, 0, 2);
+      await peer.expect();
+      equal(await peer.takeStreams(), []);
+      await subject.expect();
+    }
+  },
+
+  // A returned peer does not get the answered items again, so it learns nothing
+  // of their end. A restarted one gets them.
+  async removedItemThatThisLinkDidNotOffer() {
+    const {subject, engine, peer, ids: [a, b, c]} = await offering(...["a", "b", "c"].map((name) => file(name, bytes(1))));
+    peer.tell({type: "ack", id: a}, {type: "decline", id: b}, {type: "ack", id: c});
+    await settle();
+    peer.link.lose();
+    const returned = await subject.handshake();
+    await returned.expect({type: "offersEnd"});
+    engine.remove([a, b]);
+    await returned.expect();
+    returned.link.lose();
+    const restarted = await subject.handshake("b");
+    equal((await restarted.take()).map(({type, id}) => id ?? type), [c, "offersEnd"]);
+    restarted.tell({type: "ack", id: c});
+    await settle();
+    engine.remove([c]);
+    await restarted.expect(withdraw(c));
   },
 
   async withdrawnDuringTheTransfer() {
@@ -520,6 +576,30 @@ export const tests = {
       const next = await subject.handshake("b", "other-device");
       await next.expect({type: "offersEnd"});
       await subject.expect();
+    }
+  },
+
+  async changedFileThatWasDelivered() {
+    for (const name of ["NotReadableError", "NotFoundError"]) {
+      const good = file("a", bytes(10));
+      let isBroken = false;
+      const source = {name: "a", size: 10, lastModified: 1, slice(from, to) {
+        if (isBroken) throw new DOMException("broken", name);
+        return good.slice(from, to);
+      }};
+      const {subject, engine, peer, ids: [id]} = await offering(source);
+      peer.pull(id, 0, 1);
+      await peer.takeStreams();
+      peer.tell({type: "ack", id});
+      equal((await subject.states(id)).at(-1), "delivered");
+      isBroken = true;
+      peer.pull(id, 0, 2);
+      await peer.expect(fail(id, "changed", 2), withdraw(id));
+      equal(await subject.states(id), ["queued", "sending", "failed:changed"]);
+      equal(await peer.takeStreams(), []);
+      // The peer knows already that it is gone.
+      engine.remove([id]);
+      await peer.expect();
     }
   },
 

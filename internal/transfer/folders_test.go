@@ -245,7 +245,7 @@ func TestScenarioFolderRemoved(t *testing.T) {
 		if removed := pick[OwnItemRemoved](f.takeEvents()); len(removed) != 3 {
 			t.Errorf("events %+v", removed)
 		}
-		f.peer.expect(Withdraw{ID: f.items["a.jpg"].ID}, Withdraw{ID: f.items["b.jpg"].ID})
+		f.peer.expect(Withdraw{ID: f.items["a.jpg"].ID}, Withdraw{ID: f.items["b.jpg"].ID}, Withdraw{ID: f.items["delivered.jpg"].ID})
 		write(t, f.path("c.jpg"), "c")
 		f.expectOffers()
 	})
@@ -319,7 +319,7 @@ func TestFolderOldVersionRemoved(t *testing.T) {
 		f.expectOffers("a.jpg")
 		f.engine.Remove(old.ID)
 		f.expectEvents(OwnItemRemoved{ID: old.ID, AddedID: f.addedID})
-		f.peer.expect()
+		f.peer.expect(Withdraw{ID: old.ID})
 
 		write(t, f.path("a.jpg"), "third version")
 		newer := f.items["a.jpg"].ID

@@ -507,6 +507,31 @@ func TestWithdrawOfAPulledItem(t *testing.T) {
 	})
 }
 
+// Requirement "Withdrawing an offer": a finished item stays finished.
+func TestWithdrawOfAFinishedItem(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		et := newEngineTest(t)
+		p := et.handshake()
+		data := testBytes(10)
+		offer := fileOffer("1", "a", data)
+		offerAndPull(et, p, 1, offer)
+		p.send(1, data, 10)
+		p.end(1)
+		et.expectEvents(received("1", StateReceiving), ReceivedState{ID: offer.ID, State: StateDone, SavedAs: "a"})
+		p.take()
+
+		p.tell(Withdraw{ID: offer.ID})
+		p.expect()
+		et.expectEvents()
+		et.expectFile("a", data)
+		et.inLoop(func(e *Engine) {
+			if item := e.received[offer.ID]; item == nil || item.state != StateDone || !item.finished {
+				t.Errorf("the item is %+v", item)
+			}
+		})
+	})
+}
+
 // Requirement "Finishing an item": nothing cancels the final step.
 func TestFinalStepIsNotCancelled(t *testing.T) {
 	for name, interrupt := range map[string]func(et *engineTest, p *scriptPeer){

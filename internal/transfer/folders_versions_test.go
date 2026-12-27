@@ -98,7 +98,12 @@ func TestFolderOldVersionRemovedEarly(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f, old := setUp(t)
 				step(f, old)
-				f.expectOffers("a.jpg")
+				f.takeItems()
+				messages := f.peer.take()
+				expectNames(t, messages, "a.jpg")
+				if len(messages) != 2 || messages[0] != (Withdraw{ID: old.ID}) {
+					t.Errorf("received %+v", messages)
+				}
 			})
 		})
 	}

@@ -231,14 +231,85 @@ func TestRemove(t *testing.T) {
 		p := et.handshake()
 		p.expect(OffersEnd{})
 
-		// A delivered item leaves the list and the peer keeps it.
-		delivered := et.addSource(newTestSource("b", nil))
-		p.tell(Ack{ID: delivered.ID})
-		p.take()
-		et.takeEvents()
-		et.engine.Remove(delivered.ID)
-		et.expectEvents(OwnItemRemoved{ID: delivered.ID, AddedID: delivered.AddedID})
+	})
+}
+
+// Requirement "Withdrawing an offer": the peer learns of every removed item that
+// was offered on its link, whatever became of it.
+func TestScenarioRemovedAfterItWasOffered(t *testing.T) {
+	for state, answer := range map[State]func(id string) []Message{
+		StateSent:      func(string) []Message { return nil },
+		StateDelivered: func(id string) []Message { return []Message{Ack{ID: id}} },
+		StateDeclined:  func(id string) []Message { return []Message{Decline{ID: id}} },
+		StateFailed:    func(id string) []Message { return []Message{Fail{ID: id, Reason: ReasonSpace, Stream: 1}} },
+	} {
+		t.Run(string(state), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				et := newEngineTest(t)
+				p := et.handshake()
+				item := offerOwn(et, p, newTestSource("a", testBytes(10)))[0]
+				p.pull(item.ID, 0, 1)
+				p.expectStream(p.takeFrames(), 1, testBytes(10))
+				p.tell(answer(item.ID)...)
+				if events := pick[OwnState](et.takeEvents()); events[len(events)-1].State != state {
+					t.Fatalf("events %+v, want %s at the end", events, state)
+				}
+				et.engine.Remove(item.ID)
+				et.expectEvents(OwnItemRemoved{ID: item.ID, AddedID: item.AddedID})
+				p.expect(Withdraw{ID: item.ID})
+
+				p.pull(item.ID, 0, 2)
+				p.expect()
+				et.expectEvents()
+				if frames := p.takeFrames(); len(frames) != 0 {
+					t.Errorf("received %d frames of a removed item", len(frames))
+				}
+			})
+		})
+	}
+	t.Run("delivered text", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			et := newEngineTest(t)
+			p := et.handshake()
+			if _, err := et.engine.AddText("hi"); err != nil {
+				t.Fatal(err)
+			}
+			item := only[OwnItem](t, et.takeEvents())
+			p.take()
+			p.tell(Ack{ID: item.ID})
+			synctest.Wait()
+			et.engine.Remove(item.ID)
+			p.expect(Withdraw{ID: item.ID})
+		})
+	})
+}
+
+// A returned peer does not get the answered items again, so it learns nothing of
+// their end. A restarted one gets them.
+func TestRemovedItemThatThisLinkDidNotOffer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		et := newEngineTest(t)
+		p := et.handshake()
+		items := offerOwn(et, p, newTestSource("a", nil), newTestSource("b", nil), newTestSource("c", nil))
+		p.tell(Ack{ID: items[0].ID}, Decline{ID: items[1].ID}, Ack{ID: items[2].ID})
+		synctest.Wait()
+		p.lose()
+
+		p = et.handshake()
+		p.expect(OffersEnd{})
+		et.engine.Remove(items[0].ID)
+		et.engine.Remove(items[1].ID)
 		p.expect()
+		p.lose()
+
+		p = et.handshakeWith(peerHello("b"))
+		if offer := only[FileOffer](t, p.take()[:1]); offer.ID != items[2].ID {
+			t.Errorf("received %+v", offer)
+		}
+		p.tell(Ack{ID: items[2].ID})
+		synctest.Wait()
+		et.engine.Remove(items[2].ID)
+		p.expect(Withdraw{ID: items[2].ID})
 	})
 }
 

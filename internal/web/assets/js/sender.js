@@ -220,7 +220,8 @@ export function createSender({emit, tell, isBusy, progress, newId, hash}) {
   function removeItem(item) {
     closeStream(item);
     items.delete(item.id);
-    if (conn && item.conn === conn && item.state !== "delivered") tell({type: "withdraw", id: item.id});
+    // Also when the peer has it: it could pull the item again.
+    if (conn && item.conn === conn) tell({type: "withdraw", id: item.id});
     emit({type: "ownItemRemoved", id: item.id, addedId: item.addedId});
   }
 

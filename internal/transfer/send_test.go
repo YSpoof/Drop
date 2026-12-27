@@ -2,6 +2,8 @@ package transfer
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -79,6 +81,79 @@ func TestScenarioPullOfAWithdrawnItem(t *testing.T) {
 		if frames := p.takeFrames(); len(frames) != 0 {
 			t.Errorf("received %d frames of a withdrawn item", len(frames))
 		}
+	})
+}
+
+// deliver makes the peer pull an item of 10 bytes and acknowledge it.
+func deliver(et *engineTest, p *scriptPeer, item OwnItem, stream uint32) {
+	et.Helper()
+	p.pull(item.ID, 0, stream)
+	p.expectStream(p.takeFrames(), stream, testBytes(10))
+	p.tell(Ack{ID: item.ID})
+	et.expectEvents(ownState(item, StateQueued), ownState(item, StateSending), ownState(item, StateSent), ownState(item, StateDelivered))
+	p.expect()
+}
+
+// A peer that has an item can pull it again.
+func TestPullOfADeliveredItem(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		et := newEngineTest(t)
+		p := et.handshake()
+		item := offerOwn(et, p, newTestSource("a", testBytes(10)))[0]
+		deliver(et, p, item, 1)
+		deliver(et, p, item, 2)
+	})
+}
+
+// Requirement "File changed since its offer" for an item that the peer has and
+// pulls again.
+func TestPullOfADeliveredItemThatChanged(t *testing.T) {
+	for name, change := range map[string]func(path string) error{
+		"changed": func(path string) error { return os.WriteFile(path, testBytes(11), 0o600) },
+		"gone":    os.Remove,
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				et := newEngineTest(t)
+				p := et.handshake()
+				p.take()
+				path := filepath.Join(t.TempDir(), "a")
+				if err := os.WriteFile(path, testBytes(10), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				setMTime(t, path)
+				et.engine.AddFile(path)
+				item := only[OwnItem](t, et.takeEvents())
+				p.take()
+				deliver(et, p, item, 1)
+
+				if err := change(path); err != nil {
+					t.Fatal(err)
+				}
+				p.pull(item.ID, 0, 2)
+				p.expect(Fail{ID: item.ID, Reason: ReasonChanged, Stream: 2}, Withdraw{ID: item.ID})
+				et.expectEvents(ownState(item, StateQueued), ownState(item, StateSending),
+					ownFailed(item, ReasonChanged), OwnItemRemoved{ID: item.ID, AddedID: item.AddedID})
+				if frames := p.takeFrames(); len(frames) != 0 {
+					t.Errorf("received %d frames of a changed file", len(frames))
+				}
+			})
+		})
+	}
+	// The watcher has found the change, and the new version is offered already.
+	t.Run("in a folder", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := addFolder(t, "a.jpg")
+			old := f.items["a.jpg"]
+			f.sendFile("a.jpg", 1)
+			f.peer.tell(Ack{ID: old.ID})
+			write(t, f.path("a.jpg"), "longer content")
+			f.expectOffers("a.jpg")
+			f.peer.pull(old.ID, 0, 2)
+			f.peer.expect(Fail{ID: old.ID, Reason: ReasonChanged, Stream: 2}, Withdraw{ID: old.ID})
+			f.expectOffers()
+			f.sendFile("a.jpg", 3)
+		})
 	})
 }
 

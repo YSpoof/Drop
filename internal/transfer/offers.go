@@ -188,7 +188,8 @@ func (e *Engine) removeOwn(item *ownItem) {
 	if item.folder != nil && !item.stale {
 		item.folder.replaced[item.path] = item
 	}
-	if item.conn == e.conn && item.state != StateDelivered {
+	// Also when the peer has it: it could pull the item again.
+	if item.conn == e.conn {
 		e.tell(Withdraw{ID: item.id})
 	}
 	e.onEvent(OwnItemRemoved{ID: item.id, AddedID: item.addedID})
