@@ -140,14 +140,11 @@ templ desktopSettings(session Signal[Session], desktop Signal[Desktop]) {
 	</section>
 	<section id="menuEntry" class="grid grid-cols-1 gap-2 border-t border-base-300 pt-4" aria-labelledby="menuEntryTitle" hidden?={ desktop.Get().MenuEntry == "" }>
 		<h3 id="menuEntryTitle" class="font-semibold">{ text.MenuEntryTitle }</h3>
-		<button
-			type="button"
-			id="setMenuEntry"
-			class="btn border-base-300 bg-base-100 text-base"
-			{ on.Click(func() {
-				Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry", On: desktop.Get().MenuEntry == "missing"})
-			})... }
-		>{ If(desktop.Get().MenuEntry == "added", text.RemoveFromMenu, text.AddToMenu) }</button>
+		// One button for both would undo with a second click what the first one did.
+		<div class="flex flex-wrap gap-2">
+			<button type="button" id="addToMenu" class="btn border-base-300 bg-base-100 text-base" disabled?={ desktop.Get().MenuEntry == "added" } { on.Click(func() { Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry", On: true}) })... }>{ text.AddToMenu }</button>
+			<button type="button" id="removeFromMenu" class="btn border-base-300 bg-base-100 text-base" hidden?={ desktop.Get().MenuEntry != "added" } { on.Click(func() { Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry"}) })... }>{ text.RemoveFromMenu }</button>
+		</div>
 	</section>
 }
 

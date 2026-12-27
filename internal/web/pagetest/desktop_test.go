@@ -273,15 +273,17 @@ func TestDesktopSettings(t *testing.T) {
 		"#pickDownloadDir":  {"type": "pickDownloadDir"},
 		"#resetDownloadDir": {"type": "resetDownloadDir"},
 		"#openDownloads":    {"type": "openDownloads"},
-		"#setMenuEntry":     {"type": "setMenuEntry", "on": true},
+		"#addToMenu":        {"type": "setMenuEntry", "on": true},
 	} {
 		d.click(button)
 		d.wantSent(command)
 	}
-	d.wantText("#setMenuEntry", "Adicionar ao menu")
+	d.wantText("#addToMenu", "Adicionar ao menu")
+	d.wantVisible("#removeFromMenu", false)
 	d.tell(linuxInfo(event{"menuEntry": true}))
-	d.wantText("#setMenuEntry", "Remover do menu")
-	d.click("#setMenuEntry")
+	d.wantVisible("#addToMenu:disabled", true)
+	d.wantText("#removeFromMenu", "Remover do menu")
+	d.click("#removeFromMenu")
 	d.wantSent(event{"type": "setMenuEntry", "on": false})
 	d.wantNoSidewaysScroll("settings")
 	d.press("\x1b")
