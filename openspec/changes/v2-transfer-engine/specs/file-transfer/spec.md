@@ -61,7 +61,7 @@ A receiver SHALL report a text item as finished directly after it reported the o
 - **THEN** the text is finished at once without a pull, and the client counts one received file
 
 ### Requirement: Withdrawing an offer
-The sender SHALL remove an offer with `withdraw {id}`. When the item is queued or being sent, the sender SHALL send no further frame of it. The receiver SHALL remove the item and close its stream. A receiver SHALL ignore a `withdraw` for an item it has finished, and a sender SHALL ignore an `ack` for an item it has withdrawn.
+The sender SHALL remove an offer with `withdraw {id}`, also when the item is sent, delivered or declined, and SHALL NOT send it for an item it did not offer on the present link. When the item is queued or being sent, the sender SHALL send no further frame of it. A sender SHALL ignore an `ack` for an item it has withdrawn.
 
 #### Scenario: Withdrawn before a pull
 - **WHEN** the sender withdraws an item that was not pulled
@@ -70,6 +70,17 @@ The sender SHALL remove an offer with `withdraw {id}`. When the item is queued o
 #### Scenario: Withdrawn during the transfer
 - **WHEN** the sender withdraws the item it is sending
 - **THEN** it sends no further frame of that item, the receiver ends the transfer, and the next pulled item is sent
+
+#### Scenario: Delivered item removed
+- **WHEN** the user of the sender removes an item that the receiver acknowledged on this link
+- **THEN** the sender sends `withdraw`, the receiver keeps the finished file, and a later `pull` is ignored
+
+### Requirement: Withdrawn item at the receiver
+When a `withdraw` arrives, the receiver SHALL remove the item and close its stream. A receiver SHALL keep an item it has finished, with its file, and SHALL end a new pull of it.
+
+#### Scenario: Finished item pulled again
+- **WHEN** a receiver pulls an item again that it has finished, and the sender withdraws it during this transfer
+- **THEN** the receiver ends the transfer, and the item stays finished
 
 ### Requirement: Pull
 A sender SHALL send file content only after the receiver asked for it with `pull {items: [{id, offset, stream}]}`. `offset` SHALL be the resume point, from 0 to `size`, and `stream` the number the receiver chose for this transfer. The sender SHALL ignore an `id` it does not offer. It SHALL reply `fail` with reason `protocol` when `offset` is above `size` or `stream` is not higher than every earlier one on this link.
@@ -241,7 +252,7 @@ A receiver SHALL end a running or queued transfer with `stop {id}` and close its
 - **THEN** the sender stops that item, keeps offering it, and sends the next pulled item
 
 #### Scenario: Continue later
-- **WHEN** a user stops a download after 30 MiB were stored and pulls it again
+- **WHEN** a user stops a download of a native client after 30 MiB were stored and pulls it again
 - **THEN** the pull carries the bytes held durably as `offset` and a new `stream`
 
 ### Requirement: Declining an offer
@@ -379,14 +390,14 @@ While no link is open, a receiver SHALL accept a pull of an item that is availab
 - **THEN** no `pull` for that file is sent to this device
 
 ### Requirement: Interrupted items
-An item SHALL count as interrupted when it was pulled and not finished at the loss of a link or at the end of a session. When a peer with the same `deviceId` offers it again, the receiver SHALL pull it without a user action and with the resume point as `offset`, also when automatic download is off. It SHALL recognize the item by its `id` when the peer returned, and by its content identity when the peer restarted.
+An item SHALL count as interrupted when it was pulled and not finished at the loss of a link or at the end of a session. When a peer with the same `deviceId` offers it again, a native receiver SHALL pull it without a user action and with the resume point as `offset`, also when automatic download is off. It SHALL recognize the item by its `id` when the peer returned, and by its content identity when the peer restarted.
 
 #### Scenario: Download continues
-- **WHEN** the link is lost after 300 MiB of a 1 GiB file and the same peer returns
+- **WHEN** the link of a native receiver is lost after 300 MiB of a 1 GiB file and the same peer returns
 - **THEN** the receiver pulls the file with the bytes held durably as `offset` and the file completes
 
 #### Scenario: Sender restarted
-- **WHEN** a download is interrupted, and the sender returns with another `sessionId` and offers the same content with a new `id`
+- **WHEN** a download of a native receiver is interrupted, and the sender returns with another `sessionId` and offers the same content with a new `id`
 - **THEN** the receiver pulls the new `id` with the bytes held durably as `offset`
 
 #### Scenario: Stopped while offline
@@ -394,8 +405,15 @@ An item SHALL count as interrupted when it was pulled and not finished at the lo
 - **THEN** the item is not pulled when the peer returns
 
 #### Scenario: Joined again after the end
-- **WHEN** a session ended during a download, both sides kept their state, and they connect again in a later session
+- **WHEN** a session of a native receiver ended during a download, both sides kept their state, and they connect again in a later session
 - **THEN** the receiver pulls the file with the bytes held durably as `offset`
+
+### Requirement: Interrupted items of a browser
+A browser receiver SHALL NOT pull an interrupted item again by itself, because it holds none of its content. It SHALL recognize the item as a native receiver does and offer it to its user again. The pull of the user SHALL carry `offset` 0.
+
+#### Scenario: Browser after a lost link
+- **WHEN** the link of a browser is lost after 300 MiB of a 1 GiB file and the same peer returns
+- **THEN** no `pull` is sent until the user asks for the file, and it then carries `offset` 0
 
 ### Requirement: Own items at the end of a session
 When a link or a session ends for any reason, own items that were queued, being sent, or sent without an `ack` SHALL return to offered. Delivered, declined and failed items SHALL keep their state. All of them SHALL stay in the list, and a later session SHALL offer them under the rules for a returned, restarted or new peer, unless the client cleared its state.
@@ -445,14 +463,14 @@ A receiver SHALL answer an offer with `ack {id}`, without a pull and without sho
 - **THEN** the receiver replies `ack` and no data frame is sent
 
 ### Requirement: Item in the place of an earlier one
-When an offer has the content identity of an item that the receiver lists under another `id`, and that item is interrupted, was pulled without a link, or was finished in an earlier run of the client, the receiver SHALL report that the new item takes the place of the listed one, so that a list shows the content once. When the listed item is finished and still held, the new one SHALL be shown as finished at once.
+When an offer has the content identity of an item that the receiver lists under another `id`, and that item is interrupted, was pulled without a link, or is a finished file of a browser, the receiver SHALL report that the new item takes the place of the listed one, so that a list shows the content once. When the listed item is finished and still held, the new one SHALL be shown as finished at once.
 
 #### Scenario: Interrupted item of a restarted sender
 - **WHEN** a download is interrupted and the restarted sender offers the same content with a new `id`
 - **THEN** the new item takes the place of the interrupted one, and the earlier one is not reported as removed
 
-#### Scenario: File finished before a reload
-- **WHEN** a browser lists a finished file of an earlier page and a peer offers the same content
+#### Scenario: Finished file in a browser
+- **WHEN** a browser lists a file that it finished, and the restarted sender offers the same content with a new `id`
 - **THEN** the new item takes its place, is shown as finished, and is answered with `ack`
 
 ### Requirement: Rejected names
@@ -620,7 +638,7 @@ A native client SHALL treat an offer as held when the download directory has a f
 - **THEN** the item is offered to the user as any other
 
 ### Requirement: Removing own items
-The user SHALL be able to remove an item, or a folder that was added, at any time. Removing a folder SHALL withdraw every item of it that is not delivered, and SHALL stop watching it. A single file that the user removed from an added folder SHALL NOT be offered again while the folder is watched, also when it changes.
+The user SHALL be able to remove an item, or a folder that was added, at any time. Removing a folder SHALL withdraw every item of it, and SHALL stop watching it. A single file that the user removed from an added folder SHALL NOT be offered again while the folder is watched, also when it changes.
 
 #### Scenario: Folder removed
 - **WHEN** the user removes the added folder `photos` and then creates `photos/c.jpg`

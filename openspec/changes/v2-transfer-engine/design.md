@@ -112,7 +112,7 @@ Alternatives considered: the sender numbers the streams and announces them with 
 
 Own items: `offered` → `queued` → `sending` → `sent` → `delivered`. `stop` and a lost link lead back to `offered`. `fail` leads to `failed` and `decline` to `declined`; both keep the item. A `pull` takes a `failed` item to `queued`. When a restarted or new peer connects, every item becomes `offered`. A file whose name is longer than 1,024 bytes never becomes an item: it is reported with `AddedProblem` and reason `name`.
 
-Received items: `available` → `pulled` → `receiving` → `done`. `stop` leads back to `available`, `fail` to `failed`; neither is pulled again automatically. A lost link leads from `pulled` and `receiving` to `interrupted`. `dismiss` leads to `dismissed`, which hides the item. A text is `done` directly after its offer. A `done` item can be dismissed too: nothing is sent, the file stays, and the item still counts as finished, so a later offer of it gets `ack`. An interrupted item that its sender has not offered again when `offersEnd` arrives is removed. Its partial file stays for 7 days.
+Received items: `available` → `pulled` → `receiving` → `done`. `stop` leads back to `available`, `fail` to `failed`; neither is pulled again automatically. A lost link leads from `pulled` and `receiving` to `interrupted`; a browser, which streams content into a download and holds none of it, leads them back to `available` instead and waits for its user (`v2-web-engine`). `dismiss` leads to `dismissed`, which hides the item. A text is `done` directly after its offer. A `done` item can be dismissed too: nothing is sent, the file stays, and the item still counts as finished, so a later offer of it gets `ack`. A sender serves another `pull` of a delivered item on the same link, which only a browser sends. So `withdraw` is sent for a delivered item too when its user removes it, and a receiver that has finished the item keeps it. An interrupted item that its sender has not offered again when `offersEnd` arrives is removed. Its partial file stays for 7 days.
 
 **Without a link.** Offers that were not pulled stay listed until the next link opens. Pulling one in the meantime leads to `pulled`, and the engine treats it like an interrupted item: the `pull` is sent when the same peer offers it again, and the item is removed when `offersEnd` arrives without it.
 
@@ -126,7 +126,7 @@ Received items: `available` → `pulled` → `receiving` → `done`. `stop` lead
 | received `pulled`, `receiving` | `interrupted` | `failed` with `sessionEnded` |
 | received `interrupted`, or pulled without a link | unchanged | `failed` with `sessionEnded` |
 
-`sessionEnded` is a reason of this side only. It tells the user that nothing will happen by itself for now. Inside the engine the item still counts as interrupted, so it continues when the same peer returns in a later session, as after a guest that gave up and joined again. A final step that is running ends as always.
+`sessionEnded` is a reason of this side only. It tells the user that nothing will happen by itself for now. Inside a native engine the item still counts as interrupted, so it continues when the same peer returns in a later session, as after a guest that gave up and joined again. A final step that is running ends as always.
 
 There is no timeout for `ack` or `credit`. A slow disk or a save dialog in a browser is not an error, and a dead peer is detected by the link.
 
@@ -136,11 +136,11 @@ There is no timeout for `ack` or `credit`. A slow disk or a save dialog in a bro
 
 | Peer | As sender to it | As receiver from it |
 |---|---|---|
-| returned (same `deviceId`, same `sessionId`) | offer what it has neither acknowledged nor declined | match by `id`: finished, also when dismissed later → `ack`, declined → `decline`, interrupted → `pull` |
-| restarted (same `deviceId`, other `sessionId`) | offer everything | match by content identity: finished and still held → `ack`, interrupted → `pull`; the rest is new |
+| returned (same `deviceId`, same `sessionId`) | offer what it has neither acknowledged nor declined | match by `id`: finished, also when dismissed later → `ack`, declined → `decline`, interrupted → `pull` (a browser: offered to its user) |
+| restarted (same `deviceId`, other `sessionId`) | offer everything | match by content identity: finished and still held → `ack`, interrupted → `pull` (a browser: offered to its user); the rest is new |
 | new (other `deviceId`) | offer everything | everything is new |
 
-The receiver keeps its memory of finished, declined and interrupted items per `deviceId` for the life of the engine, so a later return works also after another device was connected in between. "Still held" means for a native client that the stored file exists with the size and time it had when it was stored.
+The receiver keeps its memory of finished, declined and interrupted items per `deviceId` for the life of the engine, so a later return works also after another device was connected in between. "Still held" means for a native client that the stored file exists with the size and time it had when it was stored. A browser cannot look at its downloads, so it remembers the content identities of the files that its tab has finished and counts them as held (`v2-web-engine`, D6).
 
 A finished item is matched by content in memory only across a change of `sessionId`.
 
@@ -149,7 +149,7 @@ A native client that restarted as a receiver has no such memory, so it looks at 
 - The first 64 KiB are compared with `head` as well. Archives and build tools write many files with one fixed time, so equal size and time can hide other content. The bytes are read only when size and time already match.
 - The names `name (1).ext`, `name (2).ext` and so on are checked too, as far as they exist. A file that was stored as `photo (1).jpg` would otherwise arrive again as `photo (2).jpg`.
 
-An offer can match an item that is already listed under another `id`: an interrupted one, one that was pulled without a link, or a finished file of an earlier run. A browser lists such files after a reload; native clients list none. The new item then takes the place of the listed one (`Replaces`), so the content appears once.
+An offer can match an item that is already listed under another `id`: an interrupted one, one that was pulled without a link, or, only in a browser, a finished file that a restarted sender offers again. The new item then takes the place of the listed one (`Replaces`), so the content appears once.
 
 On a file system that stores times less exactly than milliseconds, such as FAT, the comparison fails and the file is stored again under a free name.
 
@@ -271,7 +271,7 @@ Events of the engine:
 | `LinkEnded` | none | The link of the last `LinkOpened` ended, for any reason, also `Close`. Comes before the item states that this causes; exactly one for each `LinkOpened`, except after a panic. |
 | `OffersEnded` | none | The peer's `offersEnd` arrived, every offer before it was reported or matched to an earlier item, and the removals it causes were reported. At most once per link, between `LinkOpened` and `LinkEnded`; none when the link ends earlier. |
 | `AddedProblem` | `AddedID`, `Path`, `Reason` | `read`: a file cannot be read and is not offered; also sent when an added single file is gone after its offer was withdrawn, so that a client can tell "gone" from "changed and offered again". `name`: the name is longer than 1,024 bytes and the file is not offered; there is no `OwnItem` for it. `watch`: a folder cannot be watched and is scanned every 2 seconds instead. `duplicate`: the folder is already added (the same folder after symbolic links are resolved); nothing is offered for this `AddedID` |
-| `OfferReceived` | `ID`, `Kind`, `Name` (cleaned), `Size`, `Held`, `Text`, `Replaces` | A new offer. `Held`: durable bytes. `Replaces`: `ID` of a listed item with the same content, whose row it takes over: one that is interrupted or was pulled without a link, or a finished one of an earlier run. No `OfferRemoved` follows for that item |
+| `OfferReceived` | `ID`, `Kind`, `Name` (cleaned), `Size`, `Held`, `Text`, `Replaces` | A new offer. `Held`: durable bytes. `Replaces`: `ID` of a listed item with the same content, whose row it takes over: one that is interrupted or was pulled without a link, or in a browser a finished one. No `OfferRemoved` follows for that item |
 | `OfferRemoved` | `ID` | Withdrawn, or not offered on the new link. For an interrupted item, sent when `offersEnd` arrives |
 | `ReceivedState` | `ID`, `State`, `Reason`, `SavedAs` | `State`: `available`, `pulled`, `receiving`, `interrupted`, `done`, `failed`, `dismissed`. `SavedAs`: relative path of a stored file. A text, and a file that was already in the download directory, get `OfferReceived` and at once `done` |
 | `Progress` | `ID`, `Own`, `Bytes`, `Size` | At most 10 per second and item |
