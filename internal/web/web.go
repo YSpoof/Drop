@@ -62,6 +62,9 @@ func New(cfg Config) http.Handler {
 		// when it looks for a new worker.
 		mux.Handle("GET /worker/downloads.js", fixedFile("text/javascript; charset=utf-8", []byte(workerDownloads)))
 	}
+	// Only the service worker of a browser knows these addresses. A request that
+	// passed it must save no file, and above all not the page.
+	mux.Handle("/__download__/", noStore(http.NotFoundHandler()))
 	mux.Handle("GET /robots.txt", fixedFile("text/plain; charset=utf-8", []byte(robots)))
 	if cfg.Manifest {
 		mux.Handle("GET /manifest.json", fixedFile("application/manifest+json", manifest()))

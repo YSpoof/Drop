@@ -101,6 +101,21 @@ func TestAddressesOfV1(t *testing.T) {
 	}
 }
 
+// Covers "Download addresses of the service worker", in every configuration.
+func TestDownloadAddressThatPassedTheWorker(t *testing.T) {
+	for _, cfg := range []Config{{}, {Manifest: true, ServiceWorker: true}} {
+		for _, path := range []string{"/__download__/abc", "/__download__/", "/__download__/a/b.html"} {
+			answer := uitest.New(t, New(cfg)).Get(path)
+			if answer.Status != http.StatusNotFound || answer.Header.Get("Cache-Control") != "no-store" {
+				t.Errorf("%s: %d, %q", path, answer.Status, answer.Header.Get("Cache-Control"))
+			}
+			if strings.Contains(answer.Body, "<html") || answer.Header.Get("Content-Disposition") != "" {
+				t.Errorf("%s: answered with a page or a file: %.80q", path, answer.Body)
+			}
+		}
+	}
+}
+
 // Covers an open page of v1 of the requirement "Addresses of v1", which asks for
 // the version of the site in every configuration.
 func TestVersionForV1(t *testing.T) {
