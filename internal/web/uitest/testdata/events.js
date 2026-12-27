@@ -2,7 +2,7 @@
 
 export const events = [
   {type: "reset"},
-  {type: "browserInfo", storage: "disk", saveByTap: false, missing: []},
+  {type: "browserInfo", fileLimit: 536870912, missing: []},
   {type: "settings", autoDownload: false, name: ""},
   {type: "sessionSaved", role: "host", code: "4821", ownItems: 3},
   {type: "resetEnd"},
@@ -18,8 +18,7 @@ export const events = [
   {type: "ownItemRemoved", id: "o1", addedId: "a1"},
   {type: "addedProblem", addedId: "a2", path: "b.txt", reason: "read"},
   {type: "offerReceived", id: "r1", kind: "file", name: "c.txt", size: 10, held: 0},
-  {type: "receivedState", id: "r1", state: "done", savedAs: "c.txt"},
-  {type: "copyState", ids: ["r1"], state: "ready"},
+  {type: "receivedState", id: "r1", state: "done", again: true},
   {type: "offerRemoved", id: "r1"},
   {type: "transfersEnded", received: 1, delivered: 0, failed: 0},
   {type: "commandFailed", command: "join", reason: "state"},

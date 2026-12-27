@@ -1,92 +1,11 @@
-import {createTrayModel, statusOf} from "../ui/trayModel.js";
+import {createTrayModel} from "../ui/trayModel.js";
 import {equal} from "../harness/assert.js";
 import {createClock} from "./clock.js";
 import {events} from "./events.js";
-
-const own = (id, name, size = 100, addedId = `added-${id}`) => ({type: "ownItem", id, addedId, kind: "file", name, size});
-const ownState = (id, state, reason) => ({type: "ownState", id, addedId: `added-${id}`, state, ...(reason && {reason})});
-const offer = (id, name, size = 100, fields) => ({type: "offerReceived", id, kind: "file", name, size, held: 0, ...fields});
-const received = (id, state, fields) => ({type: "receivedState", id, state, ...fields});
-const withdrawn = (id) => ({type: "offerRemoved", id});
-const progress = (id, bytes, size = 100, isOwn = false) => ({type: "progress", id, own: isOwn, bytes, size});
-const copies = (state, ...ids) => ({type: "copyState", ids, state});
-const text = (id) => [{type: "offerReceived", id, kind: "text", text: "olá"}, received(id, "done")];
-const reset = {type: "reset"};
-const resetEnd = {type: "resetEnd"};
-const session = {type: "sessionStarted", role: "guest", code: "4821"};
-const sessionEnded = {type: "sessionEnded", outcome: "lost"};
-const range = (count) => Array.from({length: count}, (_, index) => index);
-
-function start(...first) {
-  const clock = createClock();
-  const sent = [];
-  const finished = [];
-  let notices = 0;
-  const model = createTrayModel({
-    timers: clock.timers,
-    send: (command) => sent.push(command),
-    onChange: () => notices++,
-    onFinished: (side, bytes) => finished.push([side, bytes]),
-  });
-  const test = {
-    clock,
-    finished,
-    model,
-    get notices() {
-      return notices;
-    },
-    apply(...list) {
-      for (const event of list) model.apply(event);
-      return test;
-    },
-    keys: (side = "received", key = "") => model.level(side, key).rows.map((row) => row.key),
-    actions: (key, side = "received") => model.actionsOf(model.row(side, key)),
-    status: (key, side = "received") => statusOf(model.row(side, key)),
-    // Compares the named numbers only.
-    totals(want, key = "", side = "received") {
-      const {totals} = model.row(side, key);
-      equal(Object.fromEntries(Object.keys(want).map((name) => [name, totals[name] ?? 0])), want);
-      return test;
-    },
-    sent(...want) {
-      equal(sent.splice(0), want);
-      return test;
-    },
-  };
-  return test.apply(reset, resetEnd, session, ...first);
-}
-
-// Counts everything again from the rows and compares.
-function checkConsistency(model) {
-  for (const side of ["own", "received"]) {
-    const places = new Set();
-    const visit = (folder) => {
-      const sums = {};
-      let moved = 0;
-      for (const row of folder.children) {
-        if (row.parent !== folder || places.has(row.key)) throw new Error(`${row.key} is in two places`);
-        places.add(row.key);
-        if (row.children) visit(row);
-        if (row.children && row.children.size === 0) throw new Error(`${row.key} is empty`);
-        for (const name in row.totals) sums[name] = (sums[name] ?? 0) + row.totals[name];
-        moved += row.moved;
-      }
-      for (const name in folder.totals) {
-        if (folder.totals[name] !== (sums[name] ?? 0)) {
-          throw new Error(`${side} ${folder.key}: ${name} is ${folder.totals[name]}, want ${sums[name]}`);
-        }
-      }
-      if (folder.moved < moved) throw new Error(`${folder.key}: moved is ${folder.moved}, below ${moved}`);
-      const {files, texts} = folder.totals;
-      const byStatus = ["running", "waiting", "failed", "offered", "declined", "finished"]
-        .reduce((sum, status) => sum + folder.totals[status], 0);
-      if (byStatus !== files) throw new Error(`${folder.key}: ${byStatus} statuses of ${files} files`);
-      const seen = model.level(side, folder.key);
-      if (files + texts > 0 && seen.folder !== folder) throw new Error(`${folder.key} is not shown`);
-    };
-    visit(model.row(side, ""));
-  }
-}
+import {
+  checkConsistency, offer, own, ownState, progress, range, received, reset, resetEnd, session, sessionEnded, start, text,
+  withdrawn,
+} from "./trayFeed.js";
 
 const sampleEvents = () => range(5000).map((index) =>
   offer(`r${index}`, `Fotos/${index % 10}/${index % 50}/IMG_${index}.jpg`, 1000));
@@ -132,29 +51,6 @@ export const tests = {
     equal([test.actions("r1"), test.actions("r2"), test.actions("")], [["remove"], ["remove"], ["remove"]]);
     test.model.act("received", "r2", "download");
     test.sent();
-  },
-
-  withdrawnOffer() {
-    equal(start(offer("r1", "a"), withdrawn("r1")).keys(), []);
-  },
-  withdrawnDownload() {
-    for (const state of ["pulled", "receiving", "interrupted"]) {
-      const test = start(offer("r1", "a"), received("r1", state), withdrawn("r1"));
-      equal([test.status("r1"), test.model.row("received", "r1").reason], ["failed", "noLongerOffered"]);
-      equal(test.actions("r1"), ["remove"]);
-      test.model.act("received", "r1", "retry");
-      test.model.act("received", "r1", "remove");
-      equal(test.keys(), []);
-      test.clock.pass(6000);
-      test.sent();
-      equal(test.model.row("received", "").children.size, 0);
-    }
-  },
-  withdrawnFailure() {
-    const test = start(offer("r1", "a"), received("r1", "pulled"), received("r1", "failed", {reason: "changed"}), withdrawn("r1"));
-    equal([test.model.row("received", "r1").reason, test.actions("r1")], ["changed", ["remove"]]);
-    test.apply(reset, session, resetEnd);
-    equal(test.keys(), []);
   },
 
   ownStates() {
@@ -288,37 +184,6 @@ export const tests = {
     equal(test.model.act("received", "t", "copy"), undefined);
     test.sent();
     equal(test.finished, []);
-  },
-
-  downloadFolder() {
-    const ids = range(240).map((index) => `r${index}`);
-    const test = start(...ids.map((id) => offer(id, `f/${id}`)), ...ids.slice(200).map((id) => received(id, "done")));
-    equal(test.actions("f/"), ["download", "remove"]);
-    test.model.act("received", "f/", "download");
-    test.sent({type: "pull", ids: ids.slice(0, 200)});
-    test.apply(received("r0", "failed", {reason: "read"}));
-    test.model.act("received", "f/", "download");
-    test.sent({type: "pull", ids: ids.slice(0, 200)});
-  },
-  downloadAll() {
-    const ids = range(8).map((index) => `r${index}`);
-    const test = start(...ids.map((id) => offer(id, `${id}`)), received("r7", "pulled"), received("r7", "failed", {reason: "read"}));
-    test.model.act("received", "", "download");
-    test.sent({type: "pull", ids: ids.slice(0, 7)});
-    test.apply(...ids.slice(0, 7).map((id) => received(id, "done")));
-    equal(test.actions(""), ["remove"]);
-  },
-  cancel() {
-    const ids = range(5000).map((index) => `r${index}`);
-    const test = start(...ids.map((id) => offer(id, `f/${id}`)), ...ids.map((id) => received(id, "pulled")));
-    equal(test.actions("f/"), ["cancel"]);
-    test.model.act("received", "f/", "cancel");
-    test.sent({type: "stop", ids});
-    test.apply(own("o1", "g/a"), own("o2", "g/b"), ownState("o1", "sending"));
-    test.model.act("own", "g/", "cancel");
-    test.sent({type: "remove", ids: ["o1"]});
-    test.apply({type: "ownItemRemoved", id: "o1", addedId: "added-o1"});
-    equal([test.keys("own", "g/"), test.actions("g/", "own")], [["o2"], ["remove"]]);
   },
 
   undo() {
@@ -457,52 +322,6 @@ export const tests = {
     test.sent({type: "stop", ids: ["n1"]});
   },
 
-  saving() {
-    const test = start(...["r1", "r2", "r3"].map((id) => offer(id, `f/${id}`)),
-      ...["r1", "r2"].map((id) => received(id, "done")));
-    equal(test.actions("r1"), ["remove"]);
-    test.apply(copies("ready", "r1", "r2")).totals({unsaved: 2});
-    equal(test.actions("r1"), ["save", "remove"]);
-    test.apply(copies("saved", "r1")).totals({unsaved: 1, saved: 1});
-    equal(test.actions("r1"), ["saveAgain", "remove"]);
-    test.model.act("received", "f/", "save");
-    test.model.act("received", "", "save");
-    test.model.act("received", "r1", "saveAgain");
-    test.sent({type: "save", ids: ["r1", "r2"]}, {type: "save", ids: ["r2"]}, {type: "save", ids: ["r1"]});
-    test.apply(copies("gone", "r1", "r2")).totals({unsaved: 0, saved: 0});
-    equal(test.actions("r1"), ["remove"]);
-  },
-
-  statistics() {
-    const test = start(offer("r1", "a", 7), received("r1", "pulled"), received("r1", "receiving"), received("r1", "done"));
-    equal(test.finished, [["received", 7]]);
-    // Held already, so nothing was transferred.
-    test.apply(offer("r2", "b", 7), received("r2", "done"), own("o1", "c", 9), ownState("o1", "delivered"));
-    test.apply(own("o2", "d", 9), ownState("o2", "sent"), ownState("o2", "offered"));
-    equal(test.finished.length, 1);
-    test.apply(ownState("o2", "delivered"), ownState("o2", "delivered"));
-    equal(test.finished, [["received", 7], ["own", 9]]);
-  },
-  // A second pull of a delivered file does not count, however it ends.
-  statisticsOfASecondPull() {
-    const test = start();
-    const pull = ["queued", "sending", "sent", "delivered"].map((state) => ownState("o1", state));
-    test.apply(own("o1", "a", 9), ...pull, ...pull);
-    equal([test.finished, test.model.row("own", "").moved], [[["own", 9]], 9]);
-    test.totals({finished: 1, bytes: 9}, "", "own");
-    // Another peer gets it too.
-    test.apply(ownState("o1", "offered"), ...pull);
-    equal(test.finished, [["own", 9], ["own", 9]]);
-  },
-  statisticsAfterAReload() {
-    const ids = ["r1", "r2", "r3"];
-    const first = start(...ids.flatMap((id) => [offer(id, id), received(id, "receiving"), received(id, "done")]));
-    equal(first.finished.length, 3);
-    const second = start(reset, ...ids.flatMap((id) => [offer(id, id), received(id, "done")]), resetEnd, session,
-      ...ids.flatMap((id) => [offer(`new-${id}`, id, 100, {replaces: id}), received(`new-${id}`, "done")]));
-    equal([second.finished, second.keys()], [[], ids]);
-  },
-
   attachedAgain() {
     const list = [session, offer("r1", "f/a"), received("r1", "receiving"), progress("r1", 50), offer("r2", "b"), own("o1", "c")];
     const test = start(...list);
@@ -545,7 +364,7 @@ export const tests = {
     const test = start();
     for (const event of events) test.apply(JSON.parse(JSON.stringify(event)));
     checkConsistency(test.model);
-    test.totals({files: 1, unsaved: 1});
+    test.totals({files: 1, again: 1});
   },
 
   manyItems() {
@@ -585,6 +404,10 @@ export const tests = {
 // Plays an engine that knows its items, and a user, and checks after each step
 // that the rows are the items of the engine without those the user removed.
 function runRandomEngine(random) {
+  const receivedStates = [
+    ["available"], ["pulled"], ["receiving"], ["interrupted"], ["done"], ["failed"], ["done", {again: true}],
+    ...["interrupted", "refused"].flatMap((reason) => [["available", {reason}], ["done", {reason}], ["done", {again: true, reason}]]),
+  ];
   const pick = (list) => list[Math.floor(random() * list.length)];
   const chance = (part) => random() < part;
   const clock = createClock();
@@ -656,9 +479,10 @@ function runRandomEngine(random) {
     if (!item) return;
     items.received.delete(id);
     dropped.push(id);
-    if (!["available", "done"].includes(item.state?.state ?? "available")) forgotten.add(id);
+    const {state = "available", reason} = item.state ?? {};
+    if (state !== "done" && (state !== "available" || reason)) forgotten.add(id);
     // A finished item is never withdrawn.
-    events.push(item.state?.state === "done" ? received(id, "dismissed") : withdrawn(id));
+    events.push(state === "done" ? received(id, "dismissed") : withdrawn(id));
   }
 
   function replaceSome() {
@@ -680,7 +504,7 @@ function runRandomEngine(random) {
     if (!item) return;
     if (chance(0.4) && item.first.kind === "file") change(item, progress(id, Math.floor(random() * 101), 100, side === "own"));
     else if (side === "own") change(item, ownState(id, pick(["offered", "queued", "sending", "sent", "delivered", "declined", "failed"])));
-    else change(item, received(id, pick(["available", "pulled", "receiving", "interrupted", "done", "failed"])));
+    else change(item, received(id, ...pick(receivedStates)));
   }
 
   // The visible items below a row.
@@ -766,7 +590,6 @@ function runRandomEngine(random) {
     withdrawSome,
     replaceSome,
     offerAgain,
-    () => events.push(copies(pick(["ready", "saved", "gone"]), some("received")[0] ?? "none")),
     act,
     act,
     undo,

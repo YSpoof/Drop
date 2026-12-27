@@ -4,7 +4,9 @@
 /** @typedef {import("./sessionState.js").FeedCommand} FeedCommand */
 /** @typedef {"own" | "received"} Side */
 /** @typedef {"running" | "waiting" | "failed" | "offered" | "declined" | "finished"} Status */
-/** @typedef {"download" | "retry" | "cancel" | "save" | "saveAgain" | "copy" | "remove"} Action */
+/** @typedef {"download" | "downloadAgain" | "retry" | "cancel" | "copy" | "remove"} Action */
+/** @typedef {"refused" | "interrupted" | "interruptedAgain"} Note how a download ended early;
+ *   `interruptedAgain` is the second one of a finished file */
 
 /**
  * Numbers of the files below a folder. The row of a file has the same, where an
@@ -20,8 +22,12 @@
  * @property {number} declined
  * @property {number} finished
  * @property {number} retryable failed files that can be pulled again
- * @property {number} unsaved finished files with a copy that was never saved
- * @property {number} saved finished files with a copy that was saved
+ * @property {number} again finished files that can be downloaded again
+ * @property {number} arrived files that are finished or running with all their bytes
+ * @property {number} refused files with this note, as the next two
+ * @property {number} interrupted
+ * @property {number} interruptedAgain
+ * @property {number} unsaved always 0, until the shell no longer asks for it
  * @property {number} size bytes of all files
  * @property {number} offeredSize bytes of the offered files
  * @property {number} held bytes of the offered files that are stored already
@@ -48,7 +54,8 @@
  * @property {string} state as in the feed
  * @property {string} [reason] of the feed, or `noLongerOffered`
  * @property {boolean} withdrawn failed and not offered any more
- * @property {"ready" | "saved" | "gone"} [copy]
+ * @property {Note} [note]
+ * @property {boolean} again finished and still offered, so that it can be downloaded again
  * @property {unknown} [removal] set while the row is hidden, only for the model
  * @property {boolean} [transferred] pulled and not finished yet, only for the model
  * @property {boolean} [delivered] the peer has it, also while it pulls it again, only for the model
@@ -92,8 +99,15 @@ const urgency = ["running", "waiting", "failed", "offered", "declined", "finishe
 
 const noTotals = {
   files: 0, texts: 0, running: 0, waiting: 0, failed: 0, offered: 0, declined: 0, finished: 0,
-  retryable: 0, unsaved: 0, saved: 0, size: 0, offeredSize: 0, held: 0, wantedSize: 0, bytes: 0,
+  retryable: 0, again: 0, arrived: 0, refused: 0, interrupted: 0, interruptedAgain: 0, unsaved: 0,
+  size: 0, offeredSize: 0, held: 0, wantedSize: 0, bytes: 0,
 };
+
+/** @type {Note[]} */
+const noteOrder = ["refused", "interrupted", "interruptedAgain"];
+
+// The files that each of these actions pulls, by their number in `Totals`.
+const pulls = {download: "offered", retry: "retryable", downloadAgain: "again"};
 
 /**
  * The status of a visible row, for a folder the most urgent one of its files.
@@ -105,20 +119,40 @@ export function statusOf({totals}) {
   return urgency.find((status) => totals[status] > 0);
 }
 
+/**
+ * What a visible row says about downloads that ended early, for a folder the
+ * most important one of its files.
+ *
+ * @param {Folder | Item} row
+ * @returns {Note | undefined}
+ */
+export function noteOf({totals}) {
+  return noteOrder.find((note) => totals[note] > 0);
+}
+
+/** @returns {Note | undefined} the note for a state and a reason of the feed */
+function noteFor(state, reason) {
+  if (state !== "available" && state !== "done") return undefined;
+  if (reason === "interrupted" && state === "done") return "interruptedAgain";
+  return noteOrder.find((note) => note === reason);
+}
+
 /** @param {Item} item */
 function totalsOf(item) {
   if (item.removal) return undefined;
   if (item.kind === "text") return {texts: 1};
-  const {size, bytes, copy} = item;
+  const {size, bytes, note} = item;
   const status = statuses[item.state];
   const totals = {files: 1, size, [status]: 1};
+  if (note) totals[note] = 1;
   // Not `bytes`: what is stored of an offer is no progress of the tray.
   if (status === "offered") return {...totals, offeredSize: size, held: bytes};
   if (status === "declined") return totals;
   Object.assign(totals, {wantedSize: size, bytes});
   if (status === "failed" && item.side === "received" && !item.withdrawn) totals.retryable = 1;
-  if (status === "finished" && copy === "ready") totals.unsaved = 1;
-  if (status === "finished" && copy === "saved") totals.saved = 1;
+  if (item.again) totals.again = 1;
+  // The files of a zip finish together, long after their bytes have come.
+  if (status === "finished" || (status === "running" && bytes >= size)) totals.arrived = 1;
   return totals;
 }
 
@@ -146,7 +180,7 @@ function newTray(side) {
   return {root, items: new Map(), rows: new Map([["", root]])};
 }
 
-const newLists = () => ({own: newTray("own"), received: newTray("received"), inSession: false});
+const newLists = () => ({own: newTray("own"), received: newTray("received"), inSession: false, inBrowser: false});
 const newSideChanges = () => ({levels: new Set(), rows: new Set()});
 const newChanges = () => ({all: false, own: newSideChanges(), received: newSideChanges()});
 
@@ -246,7 +280,7 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
     Object.assign(item, {
       id, addedId, kind, name: names.join("/"), text, size, bytes: held, withdrawn: false,
       state: side === "own" ? "offered" : "available",
-      reason: undefined, copy: undefined, removal: undefined,
+      reason: undefined, note: undefined, again: false, removal: undefined,
     });
     // An item can leave and return while its removal waits. Under a new id it is
     // the same content after a new link, or a changed file of a removed folder.
@@ -269,20 +303,23 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
     } while (row.parent && row.children.size === 0);
   }
 
-  function changeState(item, {state, reason}) {
+  function changeState(item, {state, reason, again = false, note = noteFor(state, reason)}) {
     const status = statuses[state];
     if (!status) return;
-    Object.assign(item, {state, reason});
+    Object.assign(item, {state, reason, note, again});
     let moved = 0;
     if (item.kind === "file") item.height = undefined;
     if (isTransfer(status)) item.transferred = true;
     if (status === "waiting") item.started = false;
     // The next receiver can hold less of the file, or nothing.
     if (state === "offered" || state === "queued") item.bytes = 0;
+    // A browser keeps no part of a download that ended.
+    if ((draft ?? lists).inBrowser && (state === "available" || state === "pulled")) item.bytes = 0;
     if (state === "offered") item.delivered = false;
     if (status === "finished") {
-      // Without a transfer, the content was there before.
-      if (item.transferred && !item.delivered) {
+      // Without a transfer, the content was there before. With a reason, the
+      // transfer was a second one that ended early.
+      if (item.transferred && !item.delivered && !reason) {
         moved = item.size - item.bytes;
         if (item.kind === "file" && !draft) onFinished(item.side, item.size);
       }
@@ -304,23 +341,15 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
   function withdraw(tray, item) {
     switch (statuses[item.state]) {
       case "offered":
-        return drop(tray, item);
+        if (!item.note) return drop(tray, item);
+        // Falls through: a cut file can lie in the downloads folder.
       case "running":
       case "waiting":
         item.withdrawn = true;
-        return changeState(item, {state: "failed", reason: "noLongerOffered"});
+        return changeState(item, {state: "failed", reason: "noLongerOffered", note: item.note});
       case "failed":
         item.withdrawn = true;
         return count(item);
-    }
-  }
-
-  function changeCopies({ids, state}) {
-    for (const id of ids) {
-      const item = (draft ?? lists).received.items.get(id);
-      if (!item) continue;
-      item.copy = state;
-      count(item);
     }
   }
 
@@ -378,8 +407,8 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
   }
 
   /**
-   * What a visible row offers, the main action first. `download` and `save` on
-   * the tray itself are the actions for all of its files.
+   * What a visible row offers, the main action first. On the tray itself,
+   * `download` is the action for all of its offered files.
    *
    * @param {Folder | Item} row
    * @returns {Action[]}
@@ -391,17 +420,16 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
     if (side === "received" && lists.inSession) {
       if (totals.offered > 0) actions.push("download");
       else if (totals.retryable > 0 && key) actions.push("retry");
+      else if (totals.again > 0 && !totals.failed && key) actions.push("downloadAgain");
     }
-    if (totals.unsaved > 0) actions.push("save");
-    else if (totals.saved > 0 && key) actions.push("saveAgain");
     actions.push(isTransfer(statusOf(row)) ? "cancel" : "remove");
     return actions;
   }
 
   return {
     /**
-     * Applies an event. Events that say nothing about items are ignored, and so
-     * are those of items that are gone.
+     * Applies an event. Those of items that are gone are ignored, and so are
+     * events that the lists do not depend on.
      *
      * @param {FeedEvent} event
      */
@@ -440,8 +468,8 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
         case "progress":
           if (item) changeProgress(item, event);
           break;
-        case "copyState":
-          changeCopies(event);
+        case "browserInfo":
+          target.inBrowser = true;
           break;
       }
     },
@@ -509,14 +537,11 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
       switch (action) {
         case "download":
         case "retry":
-          request("pull", select(({offered, retryable}) => offered || (key && retryable)));
+        case "downloadAgain":
+          request("pull", select((totals) => totals[pulls[action]]));
           break;
         case "cancel":
           request(side === "own" ? "remove" : "stop", select(({running, waiting}) => running || waiting));
-          break;
-        case "save":
-        case "saveAgain":
-          request("save", select(({unsaved, saved}) => unsaved || (key && saved)));
           break;
         case "remove":
           return remove(row, onCommit);

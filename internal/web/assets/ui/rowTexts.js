@@ -1,7 +1,7 @@
 // What a row and a tray say, in the words of the catalog.
 
 import {fill, plural, remaining, size, speed, wordsFor} from "./format.js";
-import {statusOf} from "./trayModel.js";
+import {noteOf, statusOf} from "./trayModel.js";
 
 /** @typedef {import("./trayModel.js").Folder} Folder */
 /** @typedef {import("./trayModel.js").Item} Item */
@@ -13,6 +13,7 @@ import {statusOf} from "./trayModel.js";
  * @property {import("./trayModel.js").Status} [status]
  * @property {string} detail
  * @property {string} word the state, which continues `detail`
+ * @property {string} note the sentence below the state about a download that ended early, or empty
  * @property {boolean} moving whether `detail` holds a speed
  * @property {number} [progress] from 0 to 1, absent without a bar
  */
@@ -57,6 +58,9 @@ function partOf(status, {bytes = 0, held = 0}) {
 /** @param {object} texts `TrayTexts` of the catalog */
 export function createRowTexts(texts) {
   const words = {own: texts.sent, received: texts.download};
+  const notes = {
+    refused: texts.note.refused, interrupted: texts.note.interrupted, interruptedAgain: texts.noteDone.interrupted,
+  };
   const join = (...parts) => parts.filter(Boolean).join(texts.separator);
   const partly = (done, total) => fill(texts.sizeProgress, {done, total});
   const speedOf = (estimate) => (estimate.speed > 0 ? speed(estimate.speed) : "");
@@ -81,7 +85,7 @@ export function createRowTexts(texts) {
 
   function amountOf({children, totals}, status, part) {
     // A folder in a transfer counts its files, not their bytes.
-    if (children && part !== undefined && status !== "offered") return partly(totals.finished, totals.files);
+    if (children && part !== undefined && status !== "offered") return partly(totals.arrived, totals.files);
     const amount = part === undefined ? size(totals.size) : partly(size(part), size(totals.size));
     return children ? fill(texts.filesSize, {files: plural(totals.files, texts.files), size: amount}) : amount;
   }
@@ -97,7 +101,7 @@ export function createRowTexts(texts) {
       if (row.kind === "text") {
         const failed = row.state === "failed";
         const word = failed ? failureOf(row) : words.own[row.state];
-        return {status: failed ? "failed" : undefined, detail: "", moving: false,
+        return {status: failed ? "failed" : undefined, detail: "", note: "", moving: false,
           word: row.side === "own" ? texts.separator + word : ""};
       }
       const status = statusOf(row);
@@ -110,6 +114,7 @@ export function createRowTexts(texts) {
         status,
         detail: join(amountOf(row, status, part), speedText, left),
         word: texts.separator + wordOf(row, status, paused),
+        note: notes[noteOf(row)] ?? "",
         moving: speedText !== "",
         progress: part === undefined ? undefined : progressOf({bytes: part, wantedSize: whole}),
       };
