@@ -1,24 +1,11 @@
 {
   "events": [
     {"name": "reset", "json": {"type": "reset"}},
+    {"name": "browserInfo", "browserOnly": true, "json": {"type": "browserInfo", "missing": []}},
     {
-      "name": "browserInfo with private storage",
+      "name": "browserInfo without a service worker and WebRTC",
       "browserOnly": true,
-      "json": {"type": "browserInfo", "storage": "disk", "saveByTap": false, "missing": []}
-    },
-    {
-      "name": "browserInfo without private storage and WebRTC, on the iOS home screen",
-      "browserOnly": true,
-      "json": {
-        "type": "browserInfo", "storage": "memory", "fileLimit": 536870912, "saveByTap": true, "missing": ["webRtc"]
-      }
-    },
-    {
-      "name": "browserInfo of a page whose storage cannot start",
-      "browserOnly": true,
-      "json": {
-        "type": "browserInfo", "storage": "memory", "fileLimit": 536870912, "saveByTap": false, "missing": ["storage"]
-      }
+      "json": {"type": "browserInfo", "fileLimit": 536870912, "missing": ["webRtc"]}
     },
     {"name": "settings", "json": {"type": "settings", "autoDownload": false, "name": ""}},
     {"name": "settings of the user", "json": {"type": "settings", "autoDownload": true, "name": "Ana"}},
@@ -161,6 +148,32 @@
         "type": "receivedState", "id": "44444444444444444444444444444444", "state": "failed", "reason": "sessionEnded"
       }
     },
+    {
+      "name": "receivedState of a finished file that can be pulled again",
+      "browserOnly": true,
+      "json": {"type": "receivedState", "id": "33333333333333333333333333333333", "state": "done", "again": true}
+    },
+    {
+      "name": "receivedState of an interrupted download",
+      "browserOnly": true,
+      "json": {
+        "type": "receivedState", "id": "11111111111111111111111111111111", "state": "available", "reason": "interrupted"
+      }
+    },
+    {
+      "name": "receivedState of a download that the browser did not begin",
+      "browserOnly": true,
+      "json": {
+        "type": "receivedState", "id": "11111111111111111111111111111111", "state": "available", "reason": "refused"
+      }
+    },
+    {
+      "name": "receivedState of an interrupted second download, no longer offered",
+      "browserOnly": true,
+      "json": {
+        "type": "receivedState", "id": "33333333333333333333333333333333", "state": "done", "reason": "interrupted"
+      }
+    },
     {"name": "offerRemoved", "json": {"type": "offerRemoved", "id": "55555555555555555555555555555555"}},
     {
       "name": "progress",
@@ -183,24 +196,14 @@
       "json": {"type": "commandFailed", "command": "", "reason": "invalid"}
     },
     {
-      "name": "copyState ready",
+      "name": "commandFailed for a file above the limit",
       "browserOnly": true,
-      "json": {"type": "copyState", "ids": ["33333333333333333333333333333333"], "state": "ready"}
+      "json": {"type": "commandFailed", "command": "pull", "reason": "fileLimit"}
     },
     {
-      "name": "copyState saved",
+      "name": "commandFailed for files that are too large together",
       "browserOnly": true,
-      "json": {"type": "copyState", "ids": ["33333333333333333333333333333333"], "state": "saved", "name": "c.mp4"}
-    },
-    {
-      "name": "copyState saved before the page was loaded",
-      "browserOnly": true,
-      "json": {"type": "copyState", "ids": ["77777777777777777777777777777777"], "state": "saved"}
-    },
-    {
-      "name": "copyState gone",
-      "browserOnly": true,
-      "json": {"type": "copyState", "ids": ["33333333333333333333333333333333"], "state": "gone"}
+      "json": {"type": "commandFailed", "command": "pull", "reason": "zipLimit"}
     }
   ],
   "commands": [
@@ -217,7 +220,6 @@
     {"name": "dismiss", "json": {"type": "dismiss", "ids": ["22222222222222222222222222222222"]}},
     {"name": "clear", "json": {"type": "clear"}},
     {"name": "setAutoDownload", "json": {"type": "setAutoDownload", "on": true}},
-    {"name": "setName", "json": {"type": "setName", "name": "Ana"}},
-    {"name": "save", "browserOnly": true, "json": {"type": "save", "ids": ["33333333333333333333333333333333"]}}
+    {"name": "setName", "json": {"type": "setName", "name": "Ana"}}
   ]
 }

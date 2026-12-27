@@ -3,15 +3,14 @@
 // takes commands, and repeats the state when an interface attaches.
 
 import {createAlive} from "./alive.js";
+import {createDownloads, memoryLimit} from "./download.js";
 import {createEngine} from "./engine.js";
 import {createFeedFiles} from "./feedFiles.js";
 import {createLink, newLinkId} from "./link.js";
 import {filesOf, filesOfDrop} from "./pick.js";
-import {release, releaseAll, saveByTap} from "./save.js";
 import {createSession} from "./session.js";
 import {connectSignaling} from "./signaling.js";
-import {memoryLimit, openStore, randomId} from "./store.js";
-import {clientKinds, roles, validCode} from "./wire.js";
+import {clientKinds, idLength, roles, validCode} from "./wire.js";
 
 // More than the server keeps of a name, and no name makes the hello too long.
 const maxNameLength = 100;
@@ -23,9 +22,12 @@ const isList = (value) => Array.isArray(value) && value.every(isString);
 const sessionTypes = ["sessionStarted", "server", "code", "linkState", "sessionEnded"];
 
 // The states in which the last progress still says how much is transferred.
-const movingStates = new Set(["sending", "sent", "pulled", "receiving", "interrupted"]);
+const movingStates = new Set(["sending", "sent", "pulled", "receiving"]);
 
-const browserParts = {openStore, connectSignaling, createLink, createAlive, timers: globalThis, now: Date.now};
+// The most bytes of one download, for each mode of download.js.
+const limits = {stream: Infinity, memory: memoryLimit};
+
+const browserParts = {createDownloads, connectSignaling, createLink, createAlive, timers: globalThis, now: Date.now};
 
 /**
  * @typedef {{type: string, [field: string]: any}} FeedMessage an event or a
@@ -49,8 +51,7 @@ const browserParts = {openStore, connectSignaling, createLink, createAlive, time
  *   sends the state from `reset` to `resetEnd`, and then each event. It returns
  *   the function that ends this
  * @property {(command: FeedMessage) => void} send carries out a command, at once
- *   unless a listener sends it while it handles an event. `save` has to be sent
- *   within the tap
+ *   unless a listener sends it while it handles an event
  * @property {(files: ArrayLike<File>) => void} addFiles adds chosen files
  * @property {(dataTransfer: DataTransfer) => void} addDropped adds the files of a
  *   drop or a paste. It must be called within the event
@@ -81,20 +82,19 @@ function keep(key, value) {
   }
 }
 
+const toHex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
 const readSettings = () => ({autoDownload: readKept("autoDownload") === "true", name: readKept("deviceName") ?? ""});
 
 function keptDeviceId() {
   const kept = readKept("deviceId");
   if (/^[0-9a-f]{32}$/.test(kept)) return kept;
-  const drawn = randomId();
+  const drawn = toHex(crypto.getRandomValues(new Uint8Array(idLength / 2)));
   keep("deviceId", drawn);
   return drawn;
 }
 
-async function sha256(data) {
-  const digest = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
+const sha256 = async (data) => toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", data)));
 
 // What the browser lacks to run a session.
 function missingParts() {
@@ -118,30 +118,27 @@ export function createFeed({
   addressUrl,
   parts,
 }) {
-  const {openStore, connectSignaling, createLink, createAlive, timers, now} = {...browserParts, ...parts};
+  const {createDownloads, connectSignaling, createLink, createAlive, timers, now} = {...browserParts, ...parts};
   const missing = missingParts();
   const deviceId = keptDeviceId();
   const settings = readSettings();
 
   const listeners = new Set();
   const jobs = []; // what was asked for and has to wait
-  let isOpen = false; // the state is complete and can be sent
   let isDelivering = false;
 
-  let items; // {first, state, progress, copy, order} by id: the last events of each
+  let items = new Map(); // {first, state, progress, order} by id: the last events of each
   let lastOrder = 0;
   const sessionEvents = new Map(); // the last one of each type
   let wasLinked = false; // a link was open since the last clear
   let wasStarted = false; // a session was started on this page
 
-  let store, engine, session, files;
+  let downloads, engine, session, files;
+  let mode; // of the downloads, as the engine and the interface know it
 
   const alive = createAlive({
     onReturned: () => session?.returned(),
-    onHidden: () => {
-      store?.checkpoint();
-      session?.hidden();
-    },
+    onHidden: () => session?.hidden(),
     onClose: () => session?.closed(),
   });
 
@@ -163,7 +160,7 @@ export function createFeed({
 
   function publish(event) {
     record(event);
-    if (isOpen) deliver([event], listeners);
+    deliver([event], listeners);
   }
 
   function record(event) {
@@ -188,9 +185,6 @@ export function createFeed({
         // One that arrives in another state is passed on but not replayed.
         if (movingStates.has(item.state?.state)) item.progress = event;
         break;
-      case "copyState":
-        for (const one of event.ids) items.get(one).copy = {...event, ids: [one]};
-        break;
       case "ownItemRemoved":
       case "offerRemoved":
         items.delete(id);
@@ -201,16 +195,13 @@ export function createFeed({
     }
   }
 
+  function browserInfo() {
+    return {type: "browserInfo", ...(limits[mode] < Infinity && {fileLimit: limits[mode]}), missing: [...missing]};
+  }
+
   function* snapshot() {
     yield {type: "reset"};
-    const inMemory = store?.inMemory ?? true;
-    yield {
-      type: "browserInfo",
-      storage: inMemory ? "memory" : "disk",
-      ...(inMemory && {fileLimit: memoryLimit}),
-      saveByTap: saveByTap(),
-      missing: [...missing],
-    };
+    yield browserInfo();
     yield {type: "settings", ...settings};
     const saved = wasStarted ? null : session?.saved();
     if (saved) yield {type: "sessionSaved", ...saved};
@@ -218,17 +209,14 @@ export function createFeed({
       const event = sessionEvents.get(type);
       if (event) yield type === "sessionStarted" && wasLinked ? {...event, linked: true} : event;
     }
-    for (const {first, state, progress, copy} of [...items.values()].sort((a, b) => a.order - b.order)) {
-      yield* [first, state, progress, copy].filter(Boolean);
+    for (const {first, state, progress} of [...items.values()].sort((a, b) => a.order - b.order)) {
+      yield* [first, state, progress].filter(Boolean);
     }
     yield {type: "resetEnd"};
   }
 
   function onEngineEvent(event) {
-    if (event.type === "offersEnd") {
-      files.offersEnd();
-      return;
-    }
+    if (event.type === "offersEnd") return;
     const {kind} = items.get(event.id)?.first ?? event;
     publish(event);
     if (kind === "file") files.apply(event);
@@ -242,60 +230,51 @@ export function createFeed({
     if (type === "sessionEnded") files.sessionEnded();
   }
 
-  function onCopies(ids, state, name) {
-    const listed = ids.filter((id) => items.has(id));
-    if (listed.length > 0) publish({type: "copyState", ids: listed, state, ...(name && {name})});
+  // The way of the next download is known, or is another one. Only the limit
+  // matters to the interface.
+  function takeMode() {
+    const last = browserInfo();
+    mode = downloads.mode;
+    const info = browserInfo();
+    if (info.fileLimit !== last.fileLimit) publish(info);
+    engine.setLimit(limits[mode]);
   }
 
   // The modules
 
-  // Starts with empty lists and sends the state to every listener. What is asked
-  // for in the meantime waits.
-  async function begin() {
-    isOpen = false;
+  // Starts with empty lists.
+  function begin() {
     const own = new Map();
     items = own;
     sessionEvents.clear();
     wasLinked = false;
     files?.close();
-    // Without these parts of the language no other module works.
-    if (!store && !missing.includes("language")) {
-      const onRemoved = (ids) => {
-        release(ids);
-        onCopies(ids, "gone");
-      };
-      store = await openStore({onRemoved, now, timers}).catch(() => undefined);
-      if (!store) missing.push("storage");
-    }
-    if (store) {
-      const unsaved = await store.listUnsaved().catch(() => []);
-      files = createFeedFiles({
-        store,
-        timers,
-        inSession: () => session.active,
-        emit: publish,
-        onCopies,
-        onRunning: alive.transfers,
-        onUndelivered: (count) => session.setOwnItems(count),
-      });
-      engine = createEngine({
-        deviceId,
-        autoDownload: settings.autoDownload,
-        store,
-        // An engine before the last clear can still end some work.
-        emit: (event) => {
-          if (own === items) onEngineEvent(event);
-        },
-        hash: sha256,
-        random: (bytes) => crypto.getRandomValues(bytes),
-        timers,
-      });
-      session = newSession();
-      engine.addFinished(unsaved);
-    }
-    isOpen = true;
-    deliver(snapshot(), listeners);
-    if (jobs.length > 0) queueMicrotask(runNext);
+    files = createFeedFiles({
+      timers,
+      emit: publish,
+      onRunning: alive.transfers,
+      onUndelivered: (count) => session.setOwnItems(count),
+    });
+    engine = createEngine({
+      deviceId,
+      autoDownload: settings.autoDownload,
+      open: downloads.open,
+      now,
+      limit: limits[mode],
+      hasFinished: (key) => session.hasFinished(key),
+      addFinished: (keys) => {
+        session.addFinished(keys);
+        files.completed(keys.length);
+      },
+      // An engine before the last clear can still end some work.
+      emit: (event) => {
+        if (own === items) onEngineEvent(event);
+      },
+      hash: sha256,
+      random: (bytes) => crypto.getRandomValues(bytes),
+      timers,
+    });
+    session = newSession();
   }
 
   function newSession() {
@@ -330,16 +309,15 @@ export function createFeed({
   // Runs what the interface asks for, in its order. During an event it waits
   // until every listener has the event and the engine has done its work.
   function perform(job) {
-    if (isOpen && !isDelivering && jobs.length === 0) {
+    if (!isDelivering && jobs.length === 0) {
       job();
       return;
     }
     jobs.push(job);
-    if (isOpen && jobs.length === 1) queueMicrotask(runNext);
+    if (jobs.length === 1) queueMicrotask(runNext);
   }
 
   function runNext() {
-    if (!isOpen || jobs.length === 0) return; // begin goes on after a clear
     const job = jobs.shift();
     if (jobs.length > 0) queueMicrotask(runNext);
     job();
@@ -379,24 +357,15 @@ export function createFeed({
     end: {run: () => session.end()},
     addText: {fields: {text: isString}, run: ({text}) => (engine.addText(text) === null ? "text" : undefined)},
     remove: {fields: {ids: isList}, run: ({ids}) => engine.remove(ids)},
-    pull: {fields: {ids: isList}, run: ({ids}) => files.pull(() => engine.pull(ids))},
-    stop: {fields: {ids: isList}, run: ({ids}) => engine.stop(ids)},
-    dismiss: {
-      fields: {ids: isList},
-      run({ids}) {
-        engine.dismiss(ids);
-        release(ids);
-      },
-    },
-    save: {
-      fields: {ids: isList},
-      run: ({ids}) => void files.save([...new Set(ids)].filter((id) => items.has(id))),
-    },
+    pull: {fields: {ids: isList}, run: ({ids}) => engine.pull(ids)},
+    stop: {fields: {ids: isList}, run: ({ids}) => files.stop(ids, engine.stop)},
+    dismiss: {fields: {ids: isList}, run: ({ids}) => engine.dismiss(ids)},
     clear: {
       run() {
         if (session.active) return "state";
-        releaseAll();
-        void begin();
+        session.clearFinished(); // Also from the entry, which the next session reads.
+        begin();
+        deliver(snapshot(), listeners);
         return undefined;
       },
     },
@@ -438,7 +407,13 @@ export function createFeed({
   addEventListener("storage", ({key}) => {
     if ([null, "autoDownload", "deviceName"].includes(key)) perform(takeSettings);
   });
-  void begin();
+  // Without these parts of the language no other module works.
+  if (!missing.includes("language")) {
+    // The download whose worker did not answer ends right after the mode has
+    // changed, and what it says has to come first.
+    downloads = createDownloads({timers, onMode: () => timers.setTimeout(takeMode, 0)});
+    begin();
+  }
 
   return {
     subscribe(listener) {

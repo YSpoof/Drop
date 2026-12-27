@@ -1,12 +1,12 @@
-// A page with a feed whose network, store, clock and events of the browser are
+// A page with a feed whose network, downloads, clock and events of the browser are
 // replaced. The engine, the session and the storage of the site are the real
 // ones. The test speaks for the signaling server and for the peer.
 
 import {equal} from "../harness/assert.js";
 import {createFeed} from "../js/feed.js";
 import {decodeControl, encodeControl} from "../js/wire.js";
+import {createDownloadDouble} from "./downloadDouble.js";
 import {createClock, memLinks, settle, track} from "./memLink.js";
-import {join, MemStore} from "./memStore.js";
 import {bytes, fileOffer, repeatId, textOffer} from "./scriptPeer.js";
 import {offerOf, peerHello} from "./sessionDoubles.js";
 
@@ -22,14 +22,11 @@ SubtleCrypto.prototype.digest = function trackedDigest(...args) {
   return track(digest.apply(this, args));
 };
 
-/** The names of the downloads, which are only recorded. */
-export const downloads = [];
-HTMLAnchorElement.prototype.click = function click() {
-  downloads.push(this.download);
-};
-
 // Fields that tell forms of one type apart.
-const forms = ["role", "kind", "state", "storage"];
+const forms = ["role", "kind", "state"];
+// The reasons that a state of an item can have. A failed one always has a reason.
+const early = [undefined, "interrupted", "refused"];
+const reasonsOf = {available: early, done: early};
 const kindOf = (value) => (Array.isArray(value) ? "list" : typeof value);
 
 // Fails unless the examples show an event of this form: with no other fields,
@@ -47,10 +44,15 @@ function checkForm(event) {
   const alike = sameType.filter((example) => forms.every((name) => example[name] === event[name]));
   const [first, ...others] = alike.length > 0 ? alike : sameType;
   for (const name of Object.keys(first)) {
-    if (!(name in event) && others.every((example) => name in example)) fail(`no ${name}`);
+    if (!(name in event) && name !== "reason" && others.every((example) => name in example)) fail(`no ${name}`);
   }
-  const isItemState = event.type === "ownState" || event.type === "receivedState";
-  if (isItemState && "reason" in event !== (event.state === "failed")) fail("reason belongs to failed");
+  if (event.type === "ownState" || event.type === "receivedState") checkItemState(event, fail);
+}
+
+function checkItemState({state, reason, again = true}, fail) {
+  if (state === "interrupted") fail("a state of native engines");
+  if (again !== true) fail("again is true or absent");
+  if (state === "failed" ? !reason : !(reasonsOf[state] ?? [undefined]).includes(reason)) fail("wrong reason");
 }
 
 // What several test modules compare events with.
@@ -61,51 +63,6 @@ export const link = (state, details) => (
 );
 export const typesOf = (events) => events.map(({type}) => type);
 export const find = (events, type) => events.find((event) => event.type === type);
-
-/** The store of memStore.js with what the feed needs beyond the receiver. */
-export class FeedStore extends MemStore {
-  inMemory = false;
-  /** Set by the feed. */
-  onRemoved = () => {};
-  checkpoints = 0;
-  #lists = 0;
-
-  #copy(id) {
-    return this.files.find(({done, owners}) => done && owners.has(id));
-  }
-
-  file(id) {
-    const file = this.#copy(id);
-    if (!file) return undefined;
-    const {identity: key, content, saved = 0} = file;
-    return {key, content, crc: 0, saved, file: new Blob([join(file.chunks)])};
-  }
-
-  async listUnsaved() {
-    const digit = "ef"[this.#lists++ % 2];
-    for (const {owners} of this.files) owners.clear();
-    return this.files.filter(({done, saved}) => done && !saved).map(({content, owners}, i) => {
-      const id = String(i).padStart(32, digit);
-      owners.add(id);
-      return {id, content};
-    });
-  }
-
-  async markSaved(ids) {
-    for (const id of ids) this.#copy(id).saved = 1;
-  }
-
-  /** Deletes the copy of an item for its age. */
-  remove(id) {
-    this.files = this.files.filter((file) => file !== this.#copy(id));
-    this.onRemoved([id]);
-  }
-
-  checkpoint() {
-    this.checkpoints++;
-    super.checkpoint();
-  }
-}
 
 /** One connection to the signaling server. */
 class Connection {
@@ -150,10 +107,16 @@ class Connection {
 /** A file of the peer, whose content follows from the digit of its id. */
 export const peerFile = (digit, name, size = 1000) => ({id: repeatId(digit), digit, name, data: bytes(size, parseInt(digit, 16))});
 
+/** The offer of a file of so many MiB, whose content the peer never sends. */
+export const largeOffer = (digit, mebibytes) => ({
+  type: "offer", kind: "file", id: repeatId(digit), name: `${digit}.bin`, size: mebibytes << 20, mtime: 1000,
+  head: "0".repeat(64),
+});
+
 /** The device at the other end of a link. */
 class Peer {
   messages = [];
-  /** The stream and the offset of each pulled file, by its id. */
+  /** The stream of each pulled file and the bytes sent on it, by its id. */
   pulls = new Map();
   /** The last messages of the page are still on their way after its close. */
   isSlow = false;
@@ -169,7 +132,10 @@ class Peer {
       control: (text) => {
         const message = decodeControl(text);
         this.messages.push(message);
-        for (const {id, stream, offset} of message.items ?? []) this.pulls.set(id, {stream, offset});
+        for (const {id, stream, offset} of message.items ?? []) {
+          equal(offset, 0);
+          this.pulls.set(id, {stream, sent: 0});
+        }
       },
     });
     this.link = {
@@ -213,14 +179,21 @@ class Peer {
     return this.tell(textOffer(digit, text));
   }
 
-  /** Sends pulled files, or only their bytes up to `to`. */
+  /** Sends the rest of pulled files and their ends, or only their bytes up to `to`. */
   async send(files, to) {
     for (const {id, data} of files) {
-      const {stream, offset} = this.pulls.get(id);
-      this.#frame(stream, data.subarray(offset, to));
-      if (to === undefined) this.#frame(stream, new Uint8Array(0));
+      const pull = this.pulls.get(id);
+      const content = data.subarray(pull.sent, to);
+      if (content.length > 0) this.#frame(pull.stream, content);
+      pull.sent += content.length;
+      if (to === undefined) this.#frame(pull.stream, new Uint8Array(0));
     }
     await settle();
+  }
+
+  /** Fails a file that is being downloaded. */
+  fail(id, reason) {
+    return this.tell({type: "fail", id, reason, stream: this.pulls.get(id).stream});
   }
 
   #frame(stream, content) {
@@ -282,11 +255,15 @@ export class FeedPage {
   peers = [];
   /** Whether the engine asks for the screen to stay on. */
   isRunning = false;
+  downloads = createDownloadDouble();
+  #mode;
+  #onMode;
 
   /**
    * Loads a page of a new tab, or with `earlier` the next page of the same tab.
    * With `keepsStart` its first events are not dropped, and with `keepsStorage`
-   * it is another tab, or one where the storage of the site throws.
+   * it is another tab, or one where the storage of the site throws. `mode` is that
+   * of its downloads, null for one that is not known yet.
    */
   static async load({earlier, ...options} = {}) {
     if (earlier) {
@@ -296,15 +273,13 @@ export class FeedPage {
       localStorage.clear();
       sessionStorage.clear();
     }
-    downloads.length = 0;
     const page = new FeedPage();
     page.clock = earlier?.clock ?? createClock();
-    page.store = options.store ?? earlier?.store ?? new FeedStore(page.clock);
     page.feed = createFeed({
       version: "build-1",
       defaultName: "Celular Android",
       parts: {
-        openStore: options.openStore ?? (async ({onRemoved}) => Object.assign(page.store, {onRemoved})),
+        createDownloads: ({onMode}) => page.#createDownloads(onMode),
         connectSignaling: (config) => {
           page.connections.push(new Connection(config));
           return page.server;
@@ -322,8 +297,39 @@ export class FeedPage {
       },
     });
     page.ui = new Interface(page.feed);
+    const {mode = "stream"} = options;
+    if (mode) await page.changeMode(mode);
     if (!options.keepsStart) await page.ui.take();
     return page;
+  }
+
+  // What createDownloads returns, with a mode that the test changes.
+  #createDownloads(onMode) {
+    this.#onMode = onMode;
+    const page = this;
+    return {
+      ...this.downloads.downloads,
+      get mode() {
+        return page.#mode;
+      },
+    };
+  }
+
+  /** The service worker came or went. */
+  async changeMode(mode) {
+    this.setMode(mode);
+    await this.pass(0);
+  }
+
+  /** As changeMode, within the work of the download module. */
+  setMode(mode) {
+    this.#mode = mode;
+    this.#onMode(mode);
+  }
+
+  /** The names and the ends of the downloads so far. */
+  get downloaded() {
+    return this.downloads.opened.map(({name, state}) => [name, state]);
   }
 
   get server() {
@@ -339,13 +345,13 @@ export class FeedPage {
     await settle();
   }
 
-  /** Attaches a second interface and returns the state it gets. */
-  async attach() {
+  /** Attaches a second interface and returns the state it gets, without browserInfo. */
+  async attach(withInfo = false) {
     const ui = new Interface(this.feed);
     const events = await ui.take();
     ui.end();
     equal([events[0].type, events[1].type, events.at(-1).type], ["reset", "browserInfo", "resetEnd"]);
-    return events.slice(2, -1);
+    return events.slice(withInfo ? 1 : 2, -1);
   }
 
   // The usual steps.

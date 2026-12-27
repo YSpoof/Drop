@@ -94,14 +94,12 @@ func TestMessageExamplesOfEvents(t *testing.T) {
 	for _, event := range allEvents {
 		types[event.messageType()] = reflect.TypeOf(event)
 	}
-	seen := map[string]bool{}
+	seen, onlyInBrowser := map[string]bool{}, map[string]bool{}
 	for _, path := range []string{sharedExamples, ownExamples} {
 		for _, e := range readExamples(t, path).Events {
 			name := e.messageType(t)
 			if e.BrowserOnly {
-				if types[name] != nil {
-					t.Errorf("%s exists only in a browser", name)
-				}
+				onlyInBrowser[name] = true
 				continue
 			}
 			seen[name] = true
@@ -128,7 +126,11 @@ func TestMessageExamplesOfEvents(t *testing.T) {
 		}
 	}
 	for name := range types {
-		if !seen[name] {
+		switch {
+		case seen[name]:
+		case onlyInBrowser[name]:
+			t.Errorf("%s exists only in a browser", name)
+		default:
 			t.Errorf("no example of the event %q", name)
 		}
 	}

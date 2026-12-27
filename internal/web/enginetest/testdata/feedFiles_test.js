@@ -1,21 +1,25 @@
-// The files of the feed: the end of all transfers, copies, batches and saving,
-// with a test for each scenario of session-feed and browser-transfer, under its
-// name.
+// The files of the feed: received ones on their way into downloads of the browser,
+// and the end of all transfers, with a test for each scenario of session-feed and
+// browser-transfer, under its name.
 
 import {equal} from "../harness/assert.js";
-import {code, downloads, FeedPage, peerFile} from "./feedDoubles.js";
-import {settle} from "./memLink.js";
+import {code, FeedPage, largeOffer, peerFile, typesOf} from "./feedDoubles.js";
 import {repeatId} from "./scriptPeer.js";
 
 export const timeout = 60_000;
 
 const ended = (received, delivered, failed) => ({type: "transfersEnded", received, delivered, failed});
-const copy = (state, digits, name) => (
-  {type: "copyState", ids: [...digits].map(repeatId), state, ...(name && {name})}
-);
 const filesOf = (digits, folder = "") => [...digits].map((digit) => peerFile(digit, `${folder}${digit}.txt`));
 const idsOf = (files) => files.map(({id}) => id);
 const pull = (files) => ({type: "pull", ids: idsOf(files)});
+const stop = (files) => ({type: "stop", ids: idsOf(files)});
+const pullOf = (...digits) => ({type: "pull", ids: digits.map(repeatId)});
+const state = (digit, name, fields) => ({type: "receivedState", id: repeatId(digit), state: name, ...fields});
+const interrupted = {reason: "interrupted"};
+const again = {again: true};
+const refusedPull = (reason) => ({type: "commandFailed", command: "pull", reason});
+const limited = {type: "browserInfo", fileLimit: 536870912, missing: []};
+const offersEnd = {type: "offersEnd"};
 
 /** A guest with an open link on which the peer has offered files. */
 async function offered(files, options) {
@@ -26,10 +30,27 @@ async function offered(files, options) {
   return page;
 }
 
+/** A guest that has downloaded the file 1, whose transfer is over. */
+async function finished() {
+  const files = filesOf("1");
+  const page = await offered(files);
+  await page.send(pull(files));
+  await page.peer.send(files);
+  await page.pass(1000);
+  await page.ui.take();
+  return {page, files};
+}
+
 /** The session is lost: the host does not come back. */
 async function loseSession(page) {
   await page.peer.lose();
   await page.server.tell({type: "peerLeft", reason: "disconnected"}, {type: "joinFailed", reason: "invalid"});
+}
+
+// The next transfersEnded, when nothing runs any more.
+async function nextEnd(page) {
+  await page.pass(1000);
+  return page.ui.take("transfersEnded");
 }
 
 const endOfTransfers = {
@@ -37,14 +58,13 @@ const endOfTransfers = {
     const files = filesOf("12345");
     const page = await offered(files);
     const [own] = await page.add("own");
-    await page.send(pull(files));
+    await page.send(...files.map((file) => pull([file])));
     await page.peer.pull(own);
     await page.peer.send(files.slice(0, 4));
     await page.peer.tell({type: "ack", id: own});
     await page.pass(2000);
     equal([await page.ui.take("transfersEnded"), page.isRunning], [[], true]);
-    const {stream} = page.peer.pulls.get(files[4].id);
-    await page.peer.tell({type: "fail", id: files[4].id, reason: "read", stream});
+    await page.peer.fail(files[4].id, "read");
     equal(page.isRunning, false);
     await page.pass(999);
     equal(await page.ui.take("transfersEnded"), []);
@@ -63,48 +83,41 @@ const endOfTransfers = {
     await page.send(pull(files.slice(1)));
     await page.pass(900);
     await page.peer.send(files.slice(1));
-    await page.pass(1000);
-    equal(await page.ui.take("transfersEnded"), [ended(2, 0, 0)]);
+    equal(await nextEnd(page), [ended(2, 0, 0)]);
   },
 
   async failedFileThatIsPulledAgain() {
-    const [file] = filesOf("1");
-    const page = await offered([file]);
-    await page.send(pull([file]));
-    await page.peer.tell({type: "fail", id: file.id, reason: "read", stream: 1});
-    await page.send(pull([file]));
-    await page.peer.send([file]);
-    await page.pass(1000);
-    equal(await page.ui.take("transfersEnded"), [ended(1, 0, 0)]);
+    const files = filesOf("1");
+    const page = await offered(files);
+    await page.send(pull(files));
+    await page.peer.fail(files[0].id, "read");
+    await page.send(pull(files));
+    await page.peer.send(files);
+    equal(await nextEnd(page), [ended(1, 0, 0)]);
   },
 
-  async linkLostInBetween() {
-    const [file] = filesOf("1");
-    const page = await offered([file]);
+  // An own file goes on when a native peer pulls it again.
+  async ownFileThatWaitsForItsPeer() {
+    const page = await offered([]);
     const [own] = await page.add("own");
-    await page.send(pull([file]));
     await page.peer.pull(own);
     await page.peer.lose();
     await page.pass(20_000);
     equal([await page.ui.take("transfersEnded"), page.isRunning], [[], true]);
     await page.peer.open();
     await page.peer.tell({type: "ack", id: own});
-    await page.peer.offer(file);
-    await page.peer.send([file]);
-    await page.pass(1000);
-    equal(await page.ui.take("transfersEnded"), [ended(1, 1, 0)]);
+    equal(await nextEnd(page), [ended(0, 1, 0)]);
   },
 
   async sessionEndsWithUnfinishedFiles() {
     const files = filesOf("1234");
     const page = await offered(files);
     const [own] = await page.add("own");
-    await page.send(pull(files));
+    await page.send(...files.map((file) => pull([file])));
     await page.peer.pull(own);
     await page.peer.send(files.slice(0, 3));
     await loseSession(page);
-    await page.pass(1000);
-    equal(await page.ui.take("transfersEnded"), [ended(3, 0, 2)]);
+    equal(await nextEnd(page), [ended(3, 0, 2)]);
     equal((await page.attach()).find(({type, id}) => type === "ownState" && id === own).state, "offered");
   },
 
@@ -126,22 +139,23 @@ const endOfTransfers = {
   },
 
   async linkWithAnotherDevice() {
-    const files = filesOf("12");
+    const files = filesOf("1");
     const page = await FeedPage.load();
+    const [own] = await page.add("own");
     await page.host();
     await page.visited();
     await page.peer.open();
     await page.peer.offer(...files);
     await page.send(pull(files));
-    await page.peer.send(files.slice(0, 1));
+    await page.peer.send(files);
+    await page.peer.pull(own);
     await page.peer.lose();
     await page.server.tell({type: "peerLeft", reason: "disconnected"});
     await page.pass(5000);
-    equal([await page.ui.take("transfersEnded"), downloads], [[], []]);
+    equal(await page.ui.take("transfersEnded"), []);
     await page.visited("other-device", "00000000000000bb");
     await page.peer.open({deviceId: "other-device"});
-    await page.pass(1000);
-    equal([await page.ui.take("transfersEnded"), downloads], [[ended(1, 0, 1)], ["1.txt"]]);
+    equal(await nextEnd(page), [ended(1, 0, 1)]);
   },
 
   async onlyAText() {
@@ -151,493 +165,425 @@ const endOfTransfers = {
     const {id} = page.peer.take("offer")[0];
     await page.peer.tell({type: "ack", id});
     await page.pass(5000);
-    equal(await page.ui.take("transfersEnded", "copyState"), []);
+    equal(await page.ui.take("transfersEnded"), []);
   },
 
   async stoppedTransfers() {
-    const [file] = filesOf("1");
-    const page = await offered([file]);
+    const files = filesOf("1");
+    const page = await offered(files);
     const [first, second] = await page.add("first", "second");
-    await page.send(pull([file]));
+    await page.send(pull(files));
     await page.peer.pull(first, second);
-    await page.send({type: "stop", ids: [file.id]}, {type: "remove", ids: [second]});
+    await page.send(stop(files), {type: "remove", ids: [second]});
     equal(page.isRunning, true);
     await page.peer.tell({type: "stop", id: first});
     equal(page.isRunning, false);
-    await page.pass(1000);
-    equal(await page.ui.take("transfersEnded"), [ended(0, 0, 0)]);
+    equal(await nextEnd(page), [ended(0, 0, 0)]);
   },
 
   // The peer has the file already, however its second pull ends.
-  async deliveredFileThatIsPulledAgain() {
+  async secondPullStopped() {
     const page = await offered([]);
     const [own] = await page.add("own");
     await page.peer.pull(own);
     await page.peer.tell({type: "ack", id: own});
-    await page.pass(1000);
-    equal(await page.ui.take("transfersEnded"), [ended(0, 1, 0)]);
-    for (const type of ["ack", "stop"]) {
+    equal(await nextEnd(page), [ended(0, 1, 0)]);
+    for (const [i, end] of [{type: "ack"}, {type: "stop"}, {type: "fail", reason: "space"}].entries()) {
       await page.peer.pull(own);
       equal(page.isRunning, true);
-      await page.peer.tell({type, id: own});
+      await page.peer.tell({...end, id: own, ...(end.reason && {stream: i + 2})});
       equal(page.isRunning, false);
-      await page.pass(1000);
-      equal(await page.ui.take("transfersEnded"), [ended(0, 0, 0)]);
+      equal((await page.ui.take("ownState")).at(-1).state, "delivered");
+      equal(await nextEnd(page), [ended(0, 0, 0)]);
     }
   },
 
-  async onlyStoppedFiles() {
-    const [file] = filesOf("1");
-    const page = await offered([file]);
-    await page.send(pull([file]), {type: "stop", ids: [file.id]});
-    await page.pass(1000);
-    equal(await page.ui.take("transfersEnded"), [ended(0, 0, 0)]);
-  },
-
-  async senderReloadsDuringADownload() {
-    const files = filesOf("123");
-    const page = await offered(files);
-    await page.send(pull(files.slice(0, 2)));
-    await page.peer.send(files.slice(0, 1), 300);
-    await page.relinked({sessionId: repeatId("b")});
-    await page.peer.tell({type: "offersEnd"});
-    equal(page.isRunning, false);
-    await page.pass(1000);
-    equal(await page.ui.take("transfersEnded"), [ended(0, 0, 2)]);
+  // It leaves the list of the peer, but the peer has the content.
+  async deliveredFileThatHasChanged() {
+    const page = await offered([]);
+    const content = new File(["0123456789"], "own");
+    let isGone = false;
+    page.feed.addFiles([{
+      name: "own",
+      size: content.size,
+      lastModified: 1000,
+      slice(...range) {
+        if (isGone) throw new DOMException("changed", "NotReadableError");
+        return content.slice(...range);
+      },
+    }]);
+    const [{id}] = await page.ui.take("ownItem");
+    await page.peer.pull(id);
+    await page.peer.tell({type: "ack", id});
+    equal(await nextEnd(page), [ended(0, 1, 0)]);
+    isGone = true;
+    await page.peer.pull(id);
+    equal((await page.ui.take("ownState")).at(-1).reason, "changed");
+    equal(await nextEnd(page), [ended(0, 0, 0)]);
   },
 
   async clearedWithinTheSecond() {
-    const [file] = filesOf("1");
-    const page = await offered([file]);
-    await page.send(pull([file]));
-    await page.peer.send([file]);
+    const files = filesOf("1");
+    const page = await offered(files);
+    await page.send(pull(files));
+    await page.peer.send(files);
     await page.send({type: "end"}, {type: "clear"});
     await page.pass(5000);
     equal(await page.ui.take("transfersEnded"), []);
   },
 };
 
-const batches = {
-  async threeFilesSavedAsOneZip() {
-    const files = filesOf("123", "photos/");
+const countingOfDownloads = {
+  async senderReloadsDuringADownload() {
+    const files = filesOf("123");
     const page = await offered(files);
-    await page.send(pull(files));
-    await page.peer.send(files.slice(0, 2));
-    equal([await page.ui.take("copyState"), downloads], [[copy("ready", "1"), copy("ready", "2")], []]);
-    await page.peer.send(files.slice(2));
-    equal(await page.ui.take("copyState"), [copy("ready", "3"), copy("saved", "123", "photos.zip")]);
-    equal(downloads, ["photos.zip"]);
-    // Each item has its last state for an interface that attaches later.
-    equal((await page.attach()).filter(({type}) => type === "copyState"), [
-      copy("saved", "1", "photos.zip"), copy("saved", "2", "photos.zip"), copy("saved", "3", "photos.zip"),
-    ]);
-  },
-
-  async folderWithFailedFiles() {
-    const files = filesOf("1234", "photos/");
-    const page = await offered(files);
-    await page.send(pull(files));
-    await page.peer.send(files.slice(0, 2));
-    await page.peer.tell({type: "fail", id: files[2].id, reason: "read", stream: 3});
-    await page.send({type: "stop", ids: [files[3].id]});
-    equal((await page.ui.take("copyState")).at(-1), copy("saved", "12", "photos.zip"));
-  },
-
-  async automaticDownloadOfManySmallFiles() {
-    const page = await offered([]);
-    await page.send({type: "setAutoDownload", on: true});
-    const files = Array.from({length: 100}, (_, i) => (
-      {...peerFile("1", `photos/${i}`, 10), id: String(i).padStart(32, "0")}
-    ));
-    const offers = files.map(({id, name}) => (
-      {type: "offer", kind: "file", id, name, size: 10, mtime: 1000, head: "0".repeat(64)}
-    ));
-    for (const [i, file] of files.entries()) {
-      await page.peer.tell(offers[i]);
-      await page.peer.send([file]);
-      await page.pass(20);
-    }
-    await page.pass(5000);
-    equal(downloads, []);
-    await page.peer.tell({type: "offersEnd"});
-    await page.pass(1000);
-    equal(downloads, ["photos.zip"]);
-    equal((await page.ui.take("copyState")).at(-1).ids, idsOf(files));
-  },
-
-  async linkLostDuringABatch() {
-    const files = filesOf("1234", "photos/");
-    const page = await offered(files);
-    await page.send(pull(files));
-    await page.peer.send(files.slice(0, 2));
-    await page.relinked();
-    await page.peer.offer(...files);
-    await page.peer.tell({type: "offersEnd"});
-    await page.peer.send(files.slice(2, 3));
-    await page.pass(5000);
-    equal(downloads, []);
-    await page.peer.send(files.slice(3));
-    equal((await page.ui.take("copyState")).at(-1), copy("saved", "1234", "photos.zip"));
-  },
-
-  async restartedPeerDuringABatch() {
-    const files = filesOf("12", "photos/");
-    const page = await offered(files);
-    await page.send(pull(files));
-    await page.peer.send(files.slice(0, 1));
+    await page.send(pull(files.slice(0, 2)));
+    await page.peer.send(files.slice(0, 1), 300);
     await page.relinked({sessionId: repeatId("b")});
-    const next = {...files[1], id: repeatId("3"), digit: "3"};
-    await page.peer.offer(next);
-    await page.peer.send([next]);
-    equal((await page.ui.take("copyState")).at(-1), copy("saved", "13", "photos.zip"));
+    await page.peer.tell(offersEnd);
+    equal(page.isRunning, false);
+    equal(await nextEnd(page), [ended(0, 0, 2)]);
   },
 
-  async sessionEndsDuringABatch() {
-    const files = filesOf("123", "photos/");
-    const page = await offered(files);
-    await page.send(pull(files));
-    await page.peer.send(files.slice(0, 2));
-    await loseSession(page);
-    equal(downloads, ["photos.zip"]);
-    // The third continues in the next session, in a batch of its own.
-    await page.send({type: "join", code});
-    await page.server.welcome();
-    await page.paired();
-    await page.peer.open();
-    await page.peer.offer(...files);
-    await page.peer.send(files.slice(2));
-    await page.pass(5000);
-    equal(downloads.length, 1);
-    await page.peer.tell({type: "offersEnd"});
-    await page.pass(1000);
-    equal(downloads, ["photos.zip", "3.txt"]);
-  },
-
-  async pulledBeforeTheLinkIsBack() {
-    const files = filesOf("12", "photos/");
+  // The offer of a file that waits for its peer is removed.
+  async pulledFileThatIsNotOfferedAgain() {
+    const files = filesOf("1");
     const page = await offered(files);
     await page.peer.lose();
     await page.send(pull(files));
-    equal(page.isRunning, true);
+    await page.pass(20_000);
+    equal([await page.ui.take("transfersEnded"), page.isRunning], [[], true]);
     await page.peer.open();
-    await page.peer.offer(...files);
-    await page.peer.send(files);
-    equal(downloads, ["photos.zip"]);
+    await page.peer.tell(offersEnd);
+    equal(await nextEnd(page), [ended(0, 0, 1)]);
   },
 
-  async oneFileSavedEarlier() {
+  async linkLostDuringADownloadInABrowser() {
+    const files = filesOf("1");
+    const page = await offered(files);
+    await page.send(pull(files));
+    await page.peer.send(files, 300);
+    await page.peer.lose();
+    equal(page.isRunning, false);
+    equal(await nextEnd(page), [ended(0, 0, 1)]);
+    equal((await page.attach()).find(({type}) => type === "linkState").state, "connecting");
+    // Offered again with its reason, it does not count a second time.
+    await page.peer.open();
+    await page.peer.offer(...files);
+    await page.pass(5000);
+    equal(await page.ui.take("transfersEnded"), []);
+  },
+
+  async refusedDownload() {
+    const files = filesOf("1");
+    const page = await offered(files);
+    page.downloads.refuse("refused");
+    await page.send(pull(files));
+    await page.peer.send(files);
+    equal(await nextEnd(page), [ended(0, 0, 1)]);
+  },
+
+  async interruptedFileThatIsPulledAgainAtOnce() {
+    const files = filesOf("1");
+    const page = await offered(files);
+    await page.send(pull(files));
+    await page.relinked({sessionId: repeatId("b")});
+    const next = {...files[0], digit: "2", id: repeatId("2")};
+    await page.peer.offer(next);
+    await page.send(pull([next]));
+    await page.peer.send([next]);
+    equal(await nextEnd(page), [ended(1, 0, 0)]);
+  },
+
+  async onlyStoppedFiles() {
+    const files = filesOf("1");
+    const page = await offered(files);
+    await page.send(pull(files), stop(files));
+    equal(await nextEnd(page), [ended(0, 0, 0)]);
+  },
+
+  // The files that the user did not stop are interrupted.
+  async oneFileOfAZipStopped() {
+    const files = filesOf("123");
+    const page = await offered(files);
+    await page.send(pull(files), stop(files.slice(0, 1)));
+    equal(await nextEnd(page), [ended(0, 0, 2)]);
+    await page.send(pull(files), {type: "dismiss", ids: [files[0].id]});
+    equal(await nextEnd(page), [ended(0, 0, 2)]);
+  },
+
+  async secondDownloads() {
+    const {page, files} = await finished();
+    await page.send(pull(files));
+    equal(page.isRunning, true);
+    await page.peer.send(files);
+    equal(await nextEnd(page), [ended(1, 0, 0)]);
+    await page.send(pull(files), stop(files));
+    equal(await nextEnd(page), [ended(0, 0, 0)]);
+    await page.send(pull(files));
+    await page.peer.send(files, 300);
+    page.downloads.opened.at(-1).fail("canceled");
+    equal(await nextEnd(page), [ended(0, 0, 1)]);
+    await page.send(pull(files), {type: "dismiss", ids: idsOf(files)});
+    equal(await nextEnd(page), [ended(0, 0, 0)]);
+  },
+};
+
+const downloads = {
+  async linkLostDuringADownload() {
+    const files = filesOf("1");
+    const page = await offered(files);
+    await page.send(pull(files));
+    await page.peer.send(files, 300);
+    await page.ui.take();
+    await page.peer.lose();
+    equal(await page.ui.take("receivedState"), [state("1", "available", interrupted)]);
+    equal(page.downloaded, [["1.txt", "aborted"]]);
+    // The reason stays with the file on the next link.
+    await page.peer.open();
+    await page.peer.offer(...files);
+    equal(await page.ui.take("offerRemoved", "receivedState"), []);
+    equal((await page.attach()).at(-1), state("1", "available", interrupted));
+    await page.send(pull(files)); // pulledAgain
+    await page.ui.expect(state("1", "pulled"));
+  },
+
+  async severalDownloadsNotAllowed() {
+    const files = filesOf("1");
+    const page = await offered(files);
+    page.downloads.refuse("refused");
+    await page.send(pull(files));
+    await page.peer.send(files);
+    equal((await page.ui.take("receivedState")).at(-1), state("1", "available", {reason: "refused"}));
+  },
+
+  // Its last frame never comes, so no clock of the download ends it: that is the
+  // same as a sender that pauses, and what ends such a download ends this one.
+  async fileWhoseEndIsNeverAnnounced() {
+    const files = filesOf("1");
+    const page = await offered(files);
+    await page.send(pull(files));
+    await page.peer.send(files, 1000);
+    await page.pass(600_000);
+    equal((await page.ui.take("receivedState")).at(-1), state("1", "receiving"));
+    await page.peer.lose();
+    await page.ui.take();
+    equal([(await page.attach()).at(-1), page.downloaded], [state("1", "available", interrupted), [["1.txt", "aborted"]]]);
+    await page.peer.open();
+    await page.peer.offer(...files);
+    await page.send(pull(files));
+    await page.peer.send(files, 1000);
+    await page.ui.take();
+    await page.send({type: "end"});
+    equal(await page.ui.take("receivedState"), [state("1", "failed", {reason: "sessionEnded"})]);
+    equal(page.downloaded.at(-1), ["1.txt", "aborted"]);
+  },
+
+  async fileFinished() {
+    const files = filesOf("1");
+    const page = await offered(files);
+    await page.send(pull(files));
+    await page.peer.send(files);
+    equal(await page.ui.take("receivedState"), [state("1", "pulled"), state("1", "receiving"), state("1", "done", again)]);
+    equal(page.downloads.opened[0].bytes(), files[0].data);
+    equal((await page.attach()).at(-1), state("1", "done", again));
+    await page.send(pull(files));
+    await page.peer.send(files);
+    equal(await page.ui.take("receivedState"), [state("1", "pulled"), state("1", "receiving"), state("1", "done", again)]);
+    equal(page.downloaded, [["1.txt", "ended"], ["1.txt", "ended"]]);
+  },
+
+  async offerGone() {
+    for (const lose of [
+      (page) => page.peer.lose(),
+      (page) => page.peer.tell({type: "withdraw", id: repeatId("1")}),
+    ]) {
+      const {page, files} = await finished();
+      await lose(page);
+      equal(await page.ui.take("receivedState", "offerRemoved"), [state("1", "done")]);
+      equal((await page.attach()).at(-1), state("1", "done"));
+      await page.send(pull(files));
+      await page.ui.expect();
+      equal(page.isRunning, false);
+    }
+  },
+
+  async linkLostAfterACutSecondDownload() {
+    const {page, files} = await finished();
+    await page.send(pull(files));
+    await page.peer.send(files, 300);
+    page.downloads.opened.at(-1).fail("canceled");
+    equal((await page.ui.take("receivedState")).at(-1), state("1", "done", {...interrupted, ...again}));
+    await page.peer.lose();
+    equal(await page.ui.take("receivedState"), [state("1", "done", interrupted)]);
+    equal((await page.attach()).at(-1), state("1", "done", interrupted));
+  },
+
+  async secondDownloadStopped() {
+    const {page, files} = await finished();
+    await page.send(pull(files));
+    await page.peer.send(files, 300);
+    await page.ui.take();
+    await page.send(stop(files));
+    await page.ui.expect(state("1", "done", {...interrupted, ...again}));
+  },
+
+  async twoOfThreeFilesArrived() {
     const files = filesOf("123", "photos/");
     const page = await offered(files);
     await page.send(pull(files));
-    await page.peer.send(files.slice(0, 1));
-    await page.send({type: "save", ids: [files[0].id]});
-    await page.peer.send(files.slice(1));
-    await page.pass(200);
-    equal((await page.ui.take("copyState")).filter(({state}) => state === "saved"), [
-      copy("saved", "1", "1.txt"), copy("saved", "23", "photos.zip"),
-    ]);
+    await page.peer.send(files.slice(0, 2));
+    await page.peer.send(files.slice(2), 500);
+    await page.pass(100);
+    const events = await page.ui.take("receivedState", "progress");
+    equal(events.some((event) => event.state === "done"), false);
+    const last = files.map(({id}) => events.findLast((event) => event.type === "progress" && event.id === id).bytes);
+    equal(last, [1000, 1000, 500]);
+    await page.peer.send(files.slice(2));
+    equal(await page.ui.take("receivedState"), [..."123"].map((digit) => state(digit, "done", again)));
+    equal(page.downloaded, [["photos.zip", "ended"]]);
   },
 
-  // The stop ends the batch before the save has an answer.
-  async savedAndStoppedInOneTask() {
-    const files = filesOf("123");
+  async secondAttempt() {
+    const files = filesOf("1");
     const page = await offered(files);
     await page.send(pull(files));
-    await page.peer.send(files.slice(0, 2));
-    page.feed.send({type: "save", ids: [files[0].id]});
-    page.feed.send({type: "stop", ids: [files[2].id]});
-    await page.pass(200);
-    equal(downloads, ["1.txt", "2.txt"]);
+    await page.peer.send(files, 300);
+    await page.pass(100);
+    await page.relinked();
+    await page.peer.offer(...files);
+    await page.send(pull(files));
+    await page.ui.take();
+    await page.peer.send(files, 10);
+    await page.pass(100);
+    equal(await page.ui.take("progress"), [{type: "progress", id: files[0].id, own: false, bytes: 10, size: 1000}]);
+  },
+};
+
+const limits = {
+  async downloadTooLargeForThisWindow() {
+    const page = await offered([], {mode: "memory"});
+    await page.peer.tell(largeOffer("1", 600));
+    await page.ui.take();
+    page.peer.take();
+    await page.send(pullOf("1"));
+    await page.ui.expect(refusedPull("fileLimit"));
+    equal([page.peer.messages, page.isRunning], [[], false]);
   },
 
-  async pulledBetweenTwoSessions() {
-    const files = filesOf("12", "photos/");
-    const page = await offered(files);
-    await page.send({type: "end"}, {type: "setAutoDownload", on: true});
-    await page.linkedGuest();
-    await page.peer.offer(...files, peerFile("3", "3.txt"));
-    await page.peer.tell({type: "offersEnd"});
-    await page.peer.send([...files, peerFile("3", "3.txt")]);
-    await page.pass(1200);
-    equal(downloads, ["photos.zip", "3.txt"]);
+  async severalFilesTooLargeTogether() {
+    const page = await offered([], {mode: "memory"});
+    await page.peer.tell(...[..."123"].map((digit) => largeOffer(digit, 200)));
+    await page.ui.take();
+    await page.send(pullOf("1", "2", "3"));
+    await page.ui.expect(refusedPull("zipLimit"));
+    await page.send(pullOf("1"), pullOf("2"), pullOf("3"));
+    await page.ui.expect(...[..."123"].map((digit) => state(digit, "pulled")));
   },
 
-  async allFilesSavedEarlier() {
+  // Until then nobody knows whether there is a limit.
+  async pullWithinTheSearch() {
+    const page = await offered(filesOf("1"), {mode: null});
+    await page.peer.tell(largeOffer("2", 600), offersEnd);
+    await page.ui.take();
+    await page.send(pullOf("1"), pullOf("2"));
+    await page.ui.expect(state("1", "pulled"), state("2", "pulled"));
+    equal(page.peer.take("pull"), []);
+    await page.changeMode("memory");
+    await page.ui.expect(limited, state("2", "available"), refusedPull("fileLimit"));
+    equal(page.peer.take("pull").flatMap(({items}) => items).map(({id}) => id), [repeatId("1")]);
+  },
+
+  // The download module changes its mode right before it rejects.
+  async workerSilentAtTheFirstContent() {
     const page = await offered([]);
-    await page.send({type: "setAutoDownload", on: true});
-    await page.peer.offer(...filesOf("12"));
-    await page.peer.tell({type: "offersEnd"});
-    await page.peer.send(filesOf("12"));
-    await page.send({type: "save", ids: idsOf(filesOf("1"))}, {type: "save", ids: idsOf(filesOf("2"))});
-    await page.pass(5000);
-    equal(downloads, ["1.txt", "2.txt"]);
-  },
-};
-
-/** A guest whose files finish at once, each in a batch of its own. */
-async function finishedTogether(digits, folder) {
-  const files = filesOf(digits, folder);
-  const page = await offered(files);
-  await page.send(...files.map((file) => pull([file])));
-  await page.peer.send(files);
-  return page;
-}
-
-const savedCopies = async (page) => (await page.ui.take("copyState")).filter(({state}) => state === "saved");
-
-const automaticSaves = {
-  async manyBatchesEndAtOnce() {
-    const digits = "123456789abcd";
-    const page = await finishedTogether(digits);
-    equal(downloads, ["1.txt"]);
-    const copies = await page.ui.take("copyState");
-    equal(copies.filter(({state}) => state === "ready").length, 13);
-    equal(copies.filter(({state}) => state === "saved"), [copy("saved", "1", "1.txt")]);
-    for (const digit of digits.slice(1)) {
-      const {length} = downloads;
-      await page.pass(199);
-      equal([downloads.length, await page.ui.take("copyState")], [length, []]);
-      await page.pass(1);
-      equal(downloads.slice(length), [`${digit}.txt`]);
-      equal(await page.ui.take("copyState"), [copy("saved", digit, `${digit}.txt`)]);
-    }
-    await page.pass(5000);
-    equal(downloads.length, 13);
-  },
-
-  async savedByTheUserWhileOthersWait() {
-    const page = await finishedTogether("1234");
-    await page.pass(100);
+    await page.peer.tell(largeOffer("1", 2000), largeOffer("2", 700));
+    const files = filesOf("3");
+    await page.peer.offer(...files);
+    await page.send(pullOf("1"), pullOf("2"), pull(files));
     await page.ui.take();
-    page.feed.send({type: "save", ids: [repeatId("3")]});
-    equal(downloads, ["1.txt", "3.txt"]);
-    // The next one keeps its distance to this save too.
-    await page.pass(199);
-    equal(await savedCopies(page), [copy("saved", "3", "3.txt")]);
-    await page.pass(1);
-    equal(await savedCopies(page), [copy("saved", "2", "2.txt")]);
-    await page.pass(5000);
-    equal(await savedCopies(page), [copy("saved", "4", "4.txt")]);
-    equal(downloads, ["1.txt", "3.txt", "2.txt", "4.txt"]);
-  },
-
-  async partOfAWaitingBatchSavedByTheUser() {
-    const files = filesOf("1234", "photos/");
-    const page = await offered(files);
-    await page.send(pull(files.slice(0, 1)), pull(files.slice(1)));
+    page.downloads.refuse("memory");
+    page.downloads.hold("open");
+    await page.peer.send([{id: repeatId("1"), data: new Uint8Array(10)}], 10);
+    await page.ui.expect(state("1", "receiving"));
+    page.setMode("memory");
+    page.downloads.release("open");
+    await page.pass(0);
+    await page.ui.expect(
+      state("1", "available"), refusedPull("fileLimit"), limited, state("2", "available"), refusedPull("fileLimit"),
+    );
     await page.peer.send(files);
-    await page.send({type: "save", ids: [files[1].id]});
-    await page.pass(5000);
-    equal(await savedCopies(page), [
-      copy("saved", "1", "1.txt"), copy("saved", "2", "2.txt"), copy("saved", "34", "photos.zip"),
-    ]);
+    equal((await page.ui.take("receivedState")).at(-1), state("3", "done", again));
+    equal(await nextEnd(page), [ended(1, 0, 0)]);
   },
 
-  async dismissedWhileWaiting() {
-    const page = await finishedTogether("123");
-    await page.send({type: "dismiss", ids: [repeatId("2")]});
-    await page.pass(200);
-    equal(downloads, ["1.txt", "3.txt"]);
-    await page.pass(5000);
-    equal(downloads.length, 2);
-  },
-
-  // The interface clears the lists as soon as it has the end of the session.
-  async clearedOnTheEndOfTheSession() {
-    const files = filesOf("1234", "photos/");
-    const page = await offered(files);
-    await page.send(pull(files.slice(0, 2)), pull(files.slice(2)));
-    await page.peer.send([files[0], files[2]]);
-    page.feed.subscribe((event) => {
-      if (event.type === "sessionEnded") page.feed.send({type: "clear"});
-    });
-    await page.send({type: "end"});
-    await page.pass(5000);
-    equal((await page.ui.take("sessionEnded", "resetEnd")).map(({type}) => type), ["sessionEnded", "resetEnd"]);
-    equal(downloads, ["1.txt", "3.txt"]);
-  },
-
-  async sessionEndsWhileFilesWait() {
-    const page = await finishedTogether("12345", "photos/");
-    await page.pass(100);
-    equal(downloads, ["1.txt"]);
-    await page.send({type: "end"});
-    equal(downloads, ["1.txt", "photos.zip"]);
-    equal(await savedCopies(page), [copy("saved", "1", "1.txt"), copy("saved", "2345", "photos.zip")]);
-    await page.pass(5000);
-    equal([downloads.length, await savedCopies(page)], [2, []]);
-  },
-
-  async clearedWhileFilesWait() {
-    const page = await finishedTogether("123456", "photos/");
-    await page.send({type: "end"});
-    await page.ui.take();
-    await page.send({type: "clear"});
-    const events = await page.ui.take();
-    await page.pass(5000);
-    equal(downloads, ["1.txt", "photos.zip"]);
-    // All are saved, so none is left to be listed.
-    equal(events.filter(({type}) => type === "offerReceived" || type === "copyState"), []);
-    await page.ui.expect();
+  // It leaves the file as it was, so nothing was received.
+  async workerSilentForASecondDownload() {
+    const {page, files} = await finished();
+    page.downloads.refuse("memory");
+    await page.send(pull(files));
+    await page.peer.send(files);
+    equal((await page.ui.take()).slice(-2), [state("1", "done", again), refusedPull("fileLimit")]);
+    equal(await nextEnd(page), [ended(0, 0, 0)]);
   },
 };
 
-/** A guest that has received files, which are saved together. */
-async function done(digits) {
-  const files = filesOf(digits);
-  const page = await offered(files);
-  await page.send(pull(files));
-  await page.peer.send(files);
-  await page.ui.take();
-  downloads.length = 0;
-  return page;
-}
-
-const saving = {
-  async saveAgain() {
-    const page = await done("1");
-    await page.pass(600_000);
-    await page.ui.take();
-    // The download starts before send returns.
-    page.feed.send({type: "save", ids: [repeatId("1")]});
-    equal(downloads, ["1.txt"]);
-    await page.ui.expect(copy("saved", "1", "1.txt"));
-    await page.send({type: "save", ids: [repeatId("1"), repeatId("1"), repeatId("9")]});
-    equal(downloads, ["1.txt", "1.txt"]);
-  },
-
-  async copyRemoved() {
-    const page = await done("12");
-    page.store.remove(repeatId("1"));
-    await page.ui.expect(copy("gone", "1"));
-    await page.send({type: "save", ids: [repeatId("1"), repeatId("2")]});
-    await page.ui.expect(copy("gone", "1"), copy("saved", "2", "2.txt"));
-    equal(downloads, ["2.txt"]);
-    equal((await page.attach()).filter(({type}) => type === "copyState").map(({state}) => state), ["gone", "saved"]);
-  },
-
-  async dismissedFile() {
-    const page = await done("1");
-    await page.send({type: "dismiss", ids: [repeatId("1")]}, {type: "save", ids: [repeatId("1")]});
-    equal((await page.ui.take()).map(({state}) => state), ["dismissed"]);
-    equal([downloads, page.store.files], [[], []]);
-  },
-
-  async listsCleared() {
+const finishedFiles = {
+  async receiverReloaded() {
     const files = filesOf("12");
     const page = await offered(files);
     await page.send(pull(files.slice(0, 1)));
     await page.peer.send(files.slice(0, 1));
-    navigator.standalone = true;
-    try {
-      await page.send(pull(files.slice(1)));
-      await page.peer.send(files.slice(1));
-      await page.send({type: "end"});
-      await page.ui.take();
-      await page.send({type: "clear"});
-      const events = (await page.ui.take()).slice(3);
-      const [{id}] = events;
-      equal(events, [
-        {type: "offerReceived", id, kind: "file", name: "2.txt", size: 1000, held: 1000},
-        {type: "receivedState", id, state: "done"},
-        {type: "copyState", ids: [id], state: "ready"},
-        {type: "resetEnd"},
-      ]);
-    } finally {
-      delete navigator.standalone;
-    }
-    const next = await FeedPage.load({earlier: page, keepsStart: true});
-    const [{ids}] = await next.ui.take("copyState");
-    await next.send({type: "save", ids});
-    equal(downloads, ["2.txt"]);
-  },
-
-  // The browser gets a minute to start a download, which passes at once here.
-  async objectURLOfAReplacedItem() {
-    const page = await offered(filesOf("1"));
-    navigator.standalone = true;
-    await page.send(pull(filesOf("1")));
-    await page.peer.send(filesOf("1"));
-    delete navigator.standalone;
-    const next = await FeedPage.load({earlier: page, keepsStart: true});
-    const [{ids}] = await next.ui.take("copyState");
-    const {setTimeout} = globalThis;
-    const {createObjectURL, revokeObjectURL} = URL;
-    const urls = new Set();
-    globalThis.setTimeout = (run, limit, ...args) => setTimeout(run, limit === 60_000 ? 0 : limit, ...args);
-    URL.createObjectURL = (blob) => {
-      const url = createObjectURL.call(URL, blob);
-      urls.add(url);
-      return url;
-    };
-    URL.revokeObjectURL = (url) => urls.delete(url);
-    try {
-      await next.send({type: "save", ids});
-      equal(urls.size, 1);
-      await next.linkedGuest();
-      await next.peer.offer({...filesOf("1")[0], id: repeatId("2"), digit: "2"});
-      equal((await next.ui.take("offerReceived"))[0].replaces, ids[0]);
-      const later = Promise.withResolvers();
-      setTimeout(later.resolve, 20);
-      await later.promise;
-      equal(urls.size, 0);
-    } finally {
-      globalThis.setTimeout = setTimeout;
-      Object.assign(URL, {createObjectURL, revokeObjectURL});
-    }
-  },
-
-  // A file that was saved before a reload is not shown as one to save.
-  async savedFileOfferedAfterAReload() {
-    const page = await done("1");
     const next = await FeedPage.load({earlier: page});
     await next.linkedGuest();
     await next.ui.take();
-    await next.peer.offer({...filesOf("1")[0], id: repeatId("2"), digit: "2"});
-    equal((await next.ui.take("receivedState", "copyState")).map(({state}) => state), ["done", "saved"]);
+    await next.peer.offer(...files);
+    equal(typesOf(await next.ui.take()), ["offerReceived", "receivedState", "offerReceived"]);
+    equal(next.peer.take("ack").map(({id}) => id), [files[0].id]);
+    await next.pass(5000);
+    equal(await next.ui.take("transfersEnded"), []);
+    await next.send(pull(files.slice(0, 1)));
+    await next.peer.send(files.slice(0, 1));
+    equal(next.downloaded, [["1.txt", "ended"]]);
   },
 
-  async homeScreen() {
-    const own = ["canShare", "share"].map((name) => [name, Object.getOwnPropertyDescriptor(navigator, name)]);
-    const shared = [];
-    let share = async () => {};
-    const replace = (name, value) => Object.defineProperty(navigator, name, {value, configurable: true, writable: true});
-    replace("standalone", true);
-    replace("canShare", () => true);
-    replace("share", (data) => {
-      shared.push(data.files[0].name);
-      return share();
-    });
-    try {
-      const page = await offered(filesOf("12"));
-      await page.send(pull(filesOf("12")));
-      await page.peer.send(filesOf("12"));
-      equal(await page.ui.take("copyState"), [copy("ready", "1"), copy("ready", "2")]); // fileFinished
-      equal([shared, downloads], [[], []]);
-      const save = {type: "save", ids: [repeatId("1")]};
-      share = () => Promise.reject(new DOMException("closed", "AbortError")); // shareSheetClosed
-      await page.send(save);
-      await page.ui.expect();
-      share = () => Promise.reject(new DOMException("refused", "NotAllowedError"));
-      await page.send(save);
-      navigator.canShare = () => false; // fileThatCannotBeShared
-      await page.send(save);
-      const refused = {type: "commandFailed", command: "save", reason: "share"};
-      await page.ui.expect(refused, refused);
-      navigator.canShare = () => true;
-      share = async () => {};
-      page.feed.send(save);
-      equal([shared, downloads], [["1.txt", "1.txt", "1.txt"], []]);
-      await settle();
-      await page.ui.expect(copy("saved", "1", "1.txt"));
-    } finally {
-      delete navigator.standalone;
-      for (const [name, descriptor] of own) {
-        if (descriptor) Object.defineProperty(navigator, name, descriptor);
-        else delete navigator[name];
-      }
-    }
+  async listsCleared() {
+    const {page, files} = await finished();
+    await page.send({type: "end"}, {type: "join", code});
+    await page.server.welcome();
+    await page.paired();
+    await page.peer.open();
+    await page.ui.take();
+    // The page remembers it until the lists are cleared.
+    const next = {...files[0], digit: "2", id: repeatId("2")};
+    await page.peer.offer(next);
+    equal((await page.ui.take("receivedState")), [state("2", "done", again)]);
+    await page.send({type: "end"}, {type: "clear"});
+    await page.linkedGuest();
+    await page.ui.take();
+    await page.peer.offer(...files);
+    equal(typesOf(await page.ui.take()), ["offerReceived"]);
+    equal(page.peer.take("ack"), []);
+  },
+
+  // Only the server was out of reach, so the tab keeps the entry of the session.
+  async listsClearedWithAKeptEntry() {
+    const {page, files} = await finished();
+    const next = await FeedPage.load({earlier: page});
+    // The entry of a session without a link so far.
+    const {peerDeviceId, ...entry} = JSON.parse(sessionStorage.getItem("session"));
+    sessionStorage.setItem("session", JSON.stringify(entry));
+    await next.send({type: "join", code});
+    await next.server.lose();
+    equal((await next.ui.take("sessionEnded")).map(({outcome}) => outcome), ["serverUnreachable"]);
+    equal(JSON.parse(sessionStorage.getItem("session")).finished.length, 1);
+    await next.send({type: "clear"});
+    equal(JSON.parse(sessionStorage.getItem("session")).finished, undefined);
+    await next.linkedGuest();
+    await next.ui.take();
+    await next.peer.offer(...files);
+    equal(typesOf(await next.ui.take()), ["offerReceived"]);
   },
 };
 
-export const tests = {...endOfTransfers, ...batches, ...automaticSaves, ...saving};
+export const tests = {...endOfTransfers, ...countingOfDownloads, ...downloads, ...limits, ...finishedFiles};

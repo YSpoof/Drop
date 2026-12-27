@@ -1,11 +1,11 @@
 // The feed with a scripted server and a scripted peer, with a test for each
 // scenario of session-feed, under its name. Those about attaching are in
-// feedAttach_test.js, those about copies and the end of transfers in
+// feedAttach_test.js, those about downloads and the end of transfers in
 // feedFiles_test.js.
 
 import {equal} from "../harness/assert.js";
 import {
-  code, examples, FeedPage, FeedStore, find, folderFile, Interface, link, lost, minute, noName, peerFile, typesOf,
+  code, examples, FeedPage, find, folderFile, Interface, largeOffer, link, minute, noName, peerFile, typesOf,
 } from "./feedDoubles.js";
 import {settle} from "./memLink.js";
 import {brokenFile, repeatId} from "./scriptPeer.js";
@@ -14,11 +14,13 @@ export const timeout = 60_000;
 
 const ended = {type: "sessionEnded", outcome: "ended"};
 const failed = (command, reason) => ({type: "commandFailed", command, reason});
+const info = (fileLimit) => ({type: "browserInfo", ...(fileLimit && {fileLimit}), missing: []});
 const received = (digit, state, reason) => (
   {type: "receivedState", id: repeatId(digit), state, ...(reason && {reason})}
 );
 
-const textOf = (event) => JSON.stringify(Object.entries(event).sort());
+// Only a native engine has bytes of an offer, so held is not compared.
+const textOf = ({held, ...event}) => JSON.stringify(Object.entries(event).sort());
 
 /** Runs test with values that every draw of random bytes repeats: 0, 1, 2, ... */
 async function withCountedIds(test) {
@@ -70,10 +72,10 @@ async function playExamples(produced) {
   await page.paired();
   await page.relinked({sessionId: repeatId("b")});
   const again = {...video, digit: "3", id: repeatId("3")};
-  await page.peer.offer(again);
+  const next = peerFile("4", "d.txt");
+  await page.peer.offer(again, next);
+  await page.send({type: "pull", ids: [again.id]}, {type: "pull", ids: [next.id]});
   await page.peer.send([again]);
-  await page.send(command("save"));
-  page.store.remove(repeatId("3"));
   await page.send(command("end"), command("remove"));
   await page.pass(1000);
   produced.push(...(await page.attach()));
@@ -101,39 +103,39 @@ async function playExamples(produced) {
   await host.peer.open();
   await watch(host);
   await host.add("a", "b", "c");
-  const next = await FeedPage.load({earlier: host, keepsStart: true});
-  await next.send({type: "host"});
-  await watch(next);
+  const reloaded = await FeedPage.load({earlier: host, keepsStart: true});
+  await reloaded.send({type: "host"});
+  await watch(reloaded);
 
-  const saver = await FeedPage.load();
-  await saver.send({});
-  await saver.linkedGuest();
-  await saver.peer.offer(video);
-  await saver.send({type: "pull", ids: [video.id]}, {type: "stop", ids: [video.id]});
-  await saver.pass(1000);
-  await saver.send({type: "pull", ids: [video.id]});
-  await saver.peer.send([video]);
-  await watch(saver);
-  const later = await FeedPage.load({earlier: saver});
-  await later.linkedGuest();
-  await later.peer.offer({...video, digit: "7", id: repeatId("7")});
-  await watch(later);
-
-  await watch(await FeedPage.load({openStore: () => Promise.reject(new Error("no worker")), keepsStart: true}));
+  const other = await FeedPage.load();
+  await other.send({});
+  await other.linkedGuest();
+  await other.peer.offer(video, again);
+  const [first, second] = [video, again].map(({id}) => ({type: "pull", ids: [id]}));
+  await other.send(first, {...first, type: "stop"});
+  await other.pass(1000);
+  other.downloads.refuse("refused");
+  await other.send(first);
+  await other.peer.send([video]);
+  await other.send(second);
+  await other.peer.send([again]);
+  await other.send(second);
+  await other.peer.lose();
+  await watch(other);
 
   const {RTCPeerConnection} = globalThis;
   delete globalThis.RTCPeerConnection;
   try {
-    const store = new FeedStore();
-    store.inMemory = true;
-    const bare = await FeedPage.load({store});
-    navigator.standalone = true;
-    await bare.send({type: "clear"});
-    await watch(bare);
+    await watch(await FeedPage.load({mode: "memory", keepsStart: true}));
   } finally {
     globalThis.RTCPeerConnection = RTCPeerConnection;
-    delete navigator.standalone;
   }
+
+  const small = await FeedPage.load({mode: "memory"});
+  await small.linkedGuest();
+  await small.peer.tell(largeOffer("1", 600), largeOffer("2", 300), largeOffer("3", 300));
+  await small.send({type: "pull", ids: [repeatId("1")]}, {type: "pull", ids: [repeatId("2"), repeatId("3")]});
+  await watch(small);
 }
 
 const messages = {
@@ -185,42 +187,6 @@ const items = {
     equal(states.map(({state}) => state), ["queued", "sending", "sent", "delivered"]);
   },
 
-  async offerWithStoredBytes() {
-    const page = await FeedPage.load();
-    await page.linkedGuest();
-    const file = peerFile("1", "a");
-    const {data} = file;
-    await page.peer.offer(file);
-    await page.send({type: "pull", ids: [file.id]});
-    await page.peer.send([file], 300);
-    await page.peer.lose();
-    // A receiver that has restarted knows only what is stored.
-    const next = await FeedPage.load({store: page.store});
-    await next.linkedGuest();
-    await next.ui.take();
-    await next.peer.offer({...file, digit: "2", id: repeatId("2"), data});
-    await next.ui.expect({type: "offerReceived", id: repeatId("2"), kind: "file", name: "a", size: 1000, held: 300});
-    await next.send({type: "pull", ids: [repeatId("2")]});
-    await next.peer.send([{...file, id: repeatId("2")}]);
-    equal((await next.ui.take("receivedState")).map(({state}) => state), ["pulled", "receiving", "done"]);
-    equal(next.store.finished(repeatId("2")), data);
-  },
-
-  async progressOfAResumedDownload() {
-    const page = await FeedPage.load();
-    await page.linkedGuest();
-    const file = peerFile("1", "a");
-    await page.peer.offer(file);
-    await page.send({type: "pull", ids: [file.id]});
-    await page.peer.send([file], 300);
-    await page.relinked();
-    await page.peer.offer(file);
-    await page.ui.take();
-    await page.peer.send([file], 310);
-    await page.pass(100);
-    equal(await page.ui.take("progress"), [{type: "progress", id: file.id, own: false, bytes: 310, size: 1000}]);
-  },
-
   async interruptedItemOfferedAgainByARestartedPeer() {
     const page = await FeedPage.load();
     await page.linkedGuest();
@@ -232,11 +198,11 @@ const items = {
     const next = {...files[0], digit: "3", id: repeatId("3")};
     await page.peer.offer(next);
     const offer = {type: "offerReceived", id: next.id, kind: "file", name: "a", size: 1000, held: 0};
-    await page.ui.expect({...offer, replaces: files[0].id}, received("3", "pulled"));
+    const state = received("3", "available", "interrupted");
+    await page.ui.expect({...offer, replaces: files[0].id}, state);
     // It has the place of the earlier one, which no event mentions any more.
-    const offers = (await page.attach()).filter(({type}) => type === "offerReceived");
-    equal(offers.map(({id}) => id), [next.id, files[1].id]);
-    equal(offers[0], offer);
+    const [first, last, {id}] = (await page.attach()).slice(-4);
+    equal([first, last, id], [offer, state, files[1].id]);
   },
 
   async textArrives() {
@@ -261,11 +227,10 @@ const items = {
     await page.linkedGuest();
     await page.peer.offer(peerFile("1", "a"));
     await page.send({type: "pull", ids: [repeatId("1")]});
-    await page.peer.lose();
     await page.ui.take();
-    await page.server.tell({type: "peerLeft", reason: "disconnected"}, {type: "joinFailed", reason: "invalid"});
+    await page.peer.tell({type: "bye"});
     const events = await page.ui.take("receivedState", "sessionEnded");
-    equal(events, [received("1", "failed", "sessionEnded"), lost]);
+    equal(events, [received("1", "failed", "sessionEnded"), ended]);
   },
 
   async pullOfAWithdrawnItem() {
@@ -441,7 +406,7 @@ const sessions = {
     const files = [..."12345"].map((digit) => peerFile(digit, digit));
     await page.peer.offer(...files);
     await page.send({type: "pull", ids: files.map(({id}) => id)});
-    await page.peer.send(files); // They are saved together.
+    await page.peer.send(files);
     await page.send({type: "end"});
     equal((await page.attach()).filter(({type}) => type === "ownItem" || type === "offerReceived").length, 10);
     const other = new Interface(page.feed);
@@ -491,6 +456,8 @@ const settings = {
     const page = await FeedPage.load();
     await page.linkedGuest();
     await page.peer.offer(peerFile("1", "a"), peerFile("2", "b"), peerFile("3", "c"));
+    await page.peer.tell({type: "offersEnd"});
+    await page.pass(1000);
     await page.ui.take();
     await page.send({type: "setAutoDownload", on: true});
     const pulled = ["1", "2", "3"].map((digit) => received(digit, "pulled"));
@@ -505,11 +472,15 @@ const settings = {
     await next.linkedGuest();
     await next.ui.take();
     await next.peer.offer(peerFile("1", "a"));
+    await next.peer.tell({type: "offersEnd"});
+    await next.pass(1000);
     equal(typesOf(await next.ui.take()), ["offerReceived", "receivedState"]);
     // It also holds for the engine after a clear.
     await next.send({type: "end"}, {type: "clear"});
     await next.linkedGuest();
     await next.peer.offer(peerFile("2", "b"));
+    await next.peer.tell({type: "offersEnd"});
+    await next.pass(1000);
     equal(next.peer.take("pull").length, 1);
   },
 
@@ -545,6 +516,8 @@ const settings = {
     const other = await FeedPage.load({keepsStorage: true});
     await other.linkedGuest();
     await other.peer.offer(peerFile("1", "a"));
+    await other.peer.tell({type: "offersEnd"});
+    await other.pass(1000);
     await other.ui.take();
 
     await page.send({type: "setName", name: "Ana"});
@@ -560,6 +533,7 @@ const settings = {
     await stored("autoDownload");
     await other.ui.expect({...both, autoDownload: false});
     await other.peer.offer(peerFile("2", "b"));
+    await other.pass(1000);
     equal(typesOf(await other.ui.take()), ["offerReceived"]);
     equal(other.peer.take("pull").flatMap(({items}) => items).length, 1);
 
@@ -655,7 +629,6 @@ const keptSession = {
     const page = await FeedPage.load();
     await page.linkedGuest();
     page.browser.onHidden();
-    equal(page.store.checkpoints, 1);
     const {time} = JSON.parse(sessionStorage.getItem("session"));
     await page.pass(1000);
     page.browser.onHidden();
@@ -669,26 +642,6 @@ const keptSession = {
 };
 
 const browser = {
-  async storageWorkerBlocked() {
-    const openStore = () => Promise.reject(new Error("no worker"));
-    const page = await FeedPage.load({openStore, keepsStart: true});
-    await page.ui.expect(
-      {type: "reset"},
-      {type: "browserInfo", storage: "memory", fileLimit: 536870912, saveByTap: false, missing: ["storage"]},
-      noName,
-      {type: "resetEnd"},
-    );
-    page.feed.addFiles([new File(["a"], "a")]);
-    for (const {json} of examples.commands) {
-      await page.send(json);
-      const events = await page.ui.take();
-      equal(events.length, 1);
-      if (json.type.startsWith("set")) equal(events[0].type, "settings");
-      else equal(events, [failed(json.type, "unsupported")]);
-    }
-    equal(await page.attach(), [{type: "settings", autoDownload: true, name: "Ana"}]);
-  },
-
   async pageThatCannotRunASession() {
     const {RTCPeerConnection} = globalThis;
     delete globalThis.RTCPeerConnection;
@@ -704,13 +657,30 @@ const browser = {
     }
   },
 
-  async privateWindowWithoutStorage() {
-    const store = new FeedStore();
-    store.inMemory = true;
-    const page = await FeedPage.load({store, keepsStart: true});
-    equal((await page.ui.take())[1], {
-      type: "browserInfo", storage: "memory", fileLimit: 536870912, saveByTap: false, missing: [],
-    });
+  async privateWindowWithoutAServiceWorker() {
+    const page = await FeedPage.load({mode: null, keepsStart: true});
+    await page.pass(10_000);
+    // The interface does not wait for the search of the download module.
+    await page.ui.expect({type: "reset"}, info(), noName, {type: "resetEnd"});
+    await page.changeMode("memory");
+    await page.ui.expect(info(536870912));
+    // It is a part of the state from now on.
+    const later = new Interface(page.feed);
+    equal((await later.take())[1], info(536870912));
+    await page.send({type: "clear"});
+    equal((await page.ui.take())[1], info(536870912));
+    // A worker comes, and goes again.
+    for (const [mode, limit] of [["stream", undefined], ["memory", 536870912]]) {
+      await page.changeMode(mode);
+      await page.ui.expect(info(limit));
+    }
+  },
+
+  async firstVisit() {
+    const page = await FeedPage.load({mode: null, keepsStart: true});
+    await page.pass(3000);
+    await page.changeMode("stream");
+    equal((await page.ui.take("browserInfo")), [info()]);
   },
 };
 

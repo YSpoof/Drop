@@ -4,17 +4,26 @@
 import {equal} from "../harness/assert.js";
 import {code, FeedPage, find, Interface, link, lost, noName, peerFile, typesOf} from "./feedDoubles.js";
 import {brokenFile, repeatId} from "./scriptPeer.js";
-import {generator} from "./storeTools.js";
 
 export const timeout = 60_000;
 
+// A repeatable stream of numbers below n.
+function generator(seed) {
+  let state = seed;
+  return (n) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return (state >>> 8) % n;
+  };
+}
+
 // What an interface shows after these events: the lists in their order, the last
-// progress of what moves, the copies and the session.
+// progress of what moves, the session and the limit of a download.
 function shownAfter(events) {
-  const moving = ["sending", "sent", "pulled", "receiving", "interrupted"];
+  const moving = ["sending", "sent", "pulled", "receiving"];
   let items = [];
   let session = {};
   let settings;
+  let info;
   let linked = false;
   const at = (id) => items.findIndex((item) => item.first.id === id);
   for (const event of events) {
@@ -22,6 +31,9 @@ function shownAfter(events) {
     switch (type) {
       case "reset":
         [items, session, linked] = [[], {}, false];
+        break;
+      case "browserInfo":
+        info = event;
         break;
       case "settings":
         settings = event;
@@ -48,9 +60,6 @@ function shownAfter(events) {
       case "offerRemoved":
         items.splice(at(id), 1);
         break;
-      case "copyState":
-        for (const one of event.ids) items[at(one)].copy = {state, name: rest.name ?? ""};
-        break;
       case "sessionStarted":
         linked ||= rest.linked ?? false;
         session = {role: rest.role, code: rest.code};
@@ -66,7 +75,7 @@ function shownAfter(events) {
         break;
     }
   }
-  return {items, session, settings, linked};
+  return {items, session, settings, info, linked};
 }
 
 // Lets both sides do anything, also what does not fit the state, and attaches
@@ -90,7 +99,6 @@ async function playRandomly(seed) {
     () => page.send({type: "pull", ids: received()}),
     () => page.send({type: "pull", ids: received()}),
     () => page.send({type: "stop", ids: received()}),
-    () => page.send({type: "save", ids: received()}),
     () => page.send({type: "dismiss", ids: received().slice(0, 1)}),
     () => page.send({type: "remove", ids: some(itemIds("ownItem")).slice(0, 1)}),
     () => page.send({type: "setAutoDownload", on: random(2) === 0}),
@@ -114,7 +122,10 @@ async function playRandomly(seed) {
     () => page.peer.tell(...some(itemIds("ownItem")).map((id) => ({type: pick(["ack", "decline", "stop"]), id}))),
     () => page.peer.tell({type: "credit", bytes: 10}),
     () => page.peer.tell(...some(files()).slice(0, 1).map(({id}) => ({type: "withdraw", id}))),
-    () => page.store.remove(pick(itemIds("offerReceived")) ?? ""),
+    () => page.peer.tell({type: "offersEnd"}),
+    () => page.downloads.opened.at(-1)?.fail(pick(["canceled", "worker"])),
+    () => page.downloads.refuse(pick(["refused", "memory"])),
+    () => page.changeMode(pick(["stream", "memory"])),
     // The link is lost. A restarted peer offers the same content under new ids.
     async () => {
       const isRestarted = random(2) === 0;
@@ -140,7 +151,7 @@ async function playRandomly(seed) {
   for (let n = 0; n < 60; n++) {
     await pick(steps)();
     all.push(...(await page.ui.take()));
-    const replayed = await page.attach();
+    const replayed = await page.attach(true);
     equal(shownAfter(replayed), shownAfter(all));
     // A progress of an item that does not move is nowhere in the replay.
     const kept = shownAfter(replayed).items.filter(({progress}) => progress).length;
@@ -200,14 +211,12 @@ export const tests = {
     await ui.expect();
   },
 
-  async commandsBeforeTheStoreIsOpen() {
-    const late = Promise.withResolvers();
-    const page = await FeedPage.load({openStore: () => late.promise, keepsStart: true});
-    await page.send({type: "addText", text: "a"});
-    page.feed.addFiles([new File(["b"], "b")]);
-    await page.ui.expect();
-    late.resolve(page.store);
-    equal(typesOf(await page.ui.take()), ["reset", "browserInfo", "settings", "resetEnd", "ownItem", "ownItem"]);
+  // Before the page knows whether there is a service worker.
+  async stateIsSentAtOnce() {
+    const page = await FeedPage.load({mode: null});
+    const seen = [];
+    page.feed.subscribe(({type}) => seen.push(type));
+    equal(seen, ["reset", "browserInfo", "settings", "resetEnd"]);
   },
 
   async interfaceAttachesDuringATransfer() {
@@ -215,11 +224,11 @@ export const tests = {
     await page.linkedGuest();
     const files = [peerFile("1", "a"), peerFile("2", "b"), peerFile("3", "c")];
     await page.peer.offer(...files);
-    await page.send({type: "pull", ids: files.map(({id}) => id)});
+    await page.send(...files.map(({id}) => ({type: "pull", ids: [id]})));
     await page.peer.send(files.slice(0, 2));
     await page.peer.send([files[2]], 300);
     await page.pass(100);
-    const events = (await page.attach()).filter(({type}) => type !== "copyState").slice(-7);
+    const events = (await page.attach()).slice(-7);
     equal(typesOf(events), [
       "offerReceived", "receivedState", "offerReceived", "receivedState", "offerReceived", "receivedState", "progress",
     ]);
@@ -231,7 +240,7 @@ export const tests = {
     const page = await FeedPage.load({keepsStart: true});
     await page.ui.expect(
       {type: "reset"},
-      {type: "browserInfo", storage: "disk", saveByTap: false, missing: []},
+      {type: "browserInfo", missing: []},
       noName,
       {type: "resetEnd"},
     );
@@ -286,15 +295,18 @@ export const tests = {
     equal(find(await page.attach(), "sessionStarted"), {type: "sessionStarted", role: "guest", code});
   },
 
+  // An interface that attaches within an event gets the state after it.
   async detachedWithinTheReplay() {
-    const page = await FeedPage.load({keepsStart: true}); // The store is not open yet.
+    const page = await FeedPage.load();
     const seen = [];
-    const end = page.feed.subscribe(({type}) => {
-      seen.push(type);
-      if (type === "browserInfo") end();
+    page.feed.subscribe((event) => {
+      if (event.type !== "ownItem" || seen.length > 0) return;
+      const end = page.feed.subscribe(({type}) => {
+        seen.push(type);
+        if (type === "browserInfo") end();
+      });
     });
-    await page.ui.take();
-    await page.send({type: "addText", text: "a"});
+    await page.send({type: "addText", text: "a"}, {type: "addText", text: "b"});
     equal(seen, ["reset", "browserInfo"]);
   },
 
@@ -325,7 +337,7 @@ export const tests = {
     equal((await page.attach()).at(-1), {type: "receivedState", id: file.id, state: "failed", reason: "read"});
   },
 
-  // The bytes stay, so the next pull goes on with them.
+  // Nothing of it is kept, so the next pull begins at 0.
   async interruptedDownloadThatIsPulledAgain() {
     const page = await FeedPage.load();
     await page.linkedGuest();
@@ -334,12 +346,13 @@ export const tests = {
     await page.send({type: "pull", ids: [file.id]});
     await page.peer.send([file], 400);
     await page.pass(100);
-    for (const state of ["interrupted", "pulled"]) {
-      if (state === "interrupted") await page.peer.lose();
-      else await page.peer.open().then(() => page.peer.offer(file));
-      const [last, progress] = (await page.attach()).slice(-2);
-      equal([last.state, progress.bytes], [state, 400]);
-    }
+    const last = {type: "receivedState", id: file.id};
+    await page.peer.lose();
+    equal((await page.attach()).at(-1), {...last, state: "available", reason: "interrupted"});
+    await page.peer.open();
+    await page.peer.offer(file);
+    await page.send({type: "pull", ids: [file.id]});
+    equal((await page.attach()).at(-1), {...last, state: "pulled"});
   },
 
   async replayOfRandomEvents() {
