@@ -47,12 +47,18 @@ func sampleEvents() []event {
 // interruptedEvents are downloads that ended early: a file, a second download, one
 // that the browser did not begin, a folder, and a file that is not offered any more.
 func interruptedEvents() []event {
-	return []event{
+	return append([]event{
 		offer("r1", "Aniversário da Bia.mp4", 32*gib/10), because(received("r1", "available"), "interrupted"),
 		offer("r2", "Contrato de aluguel.pdf", 24*mib/10), because(again("r2"), "interrupted"),
 		offer("r3", "Áudio da reunião.m4a", 18*mib), because(received("r3", "available"), "refused"),
 		offer("r4", "Backup das notas.zip", 512*mib), because(received("r4", "available"), "interrupted"), withdrawn("r4"),
 		offer("r5", "Planilha de gastos.xlsx", 88_000), again("r5"),
+	}, interruptedFolder()...)
+}
+
+// interruptedFolder is a zip that ended early.
+func interruptedFolder() []event {
+	return []event{
 		offer("p1", "Fotos Viagem/1.jpg", 4*mib), because(received("p1", "available"), "interrupted"),
 		offer("p2", "Fotos Viagem/2.jpg", 4*mib), because(received("p2", "available"), "interrupted"),
 	}

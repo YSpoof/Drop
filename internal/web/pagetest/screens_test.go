@@ -24,6 +24,15 @@ func (s screen) isStatement() bool { return strings.HasSuffix(s.then, ";") }
 // isMessage tells whether a message makes the screen, which leaves by itself.
 func (s screen) isMessage() bool { return strings.Contains(s.shows, "[data-kind") }
 
+// pictureWidths are the widths of its pictures. The longest sentences of a row are
+// also looked at on the smallest phone.
+func (s screen) pictureWidths() []int64 {
+	if s.name == "transferInterrupted" || s.name == "transferInterruptedFolder" {
+		return append([]int64{320}, widths...)
+	}
+	return widths
+}
+
 // exists tells whether a window of this width has the screen.
 func (s screen) exists(width int64) bool { return s.name != "transferAddMenu" || width < 900 }
 
@@ -83,6 +92,7 @@ func allScreens() []screen {
 		openText    = `dispatchEvent(new CustomEvent("drop:sheet", {detail: {Name: "text", Text: %s, PasteThere: %t}}));`
 		openSheet   = `dispatchEvent(new CustomEvent("drop:sheet", {detail: {Name: %q, Text: "", PasteThere: false}}));`
 		inBrowser   = `dispatchEvent(new CustomEvent("drop:browser", {detail: {Missing: [], DefaultName: "iPhone", InstallWay: %q, Installed: false, Phone: true, CanNotify: true}}));`
+		refusePull  = `feed.push([{type: "commandFailed", command: "pull", reason: %q}]);`
 		showNotices = `for (const detail of %s) dispatchEvent(new CustomEvent("drop:notice", {detail}));`
 	)
 	host := []event{hostSession, codeIs("4821")}
@@ -116,6 +126,10 @@ func allScreens() []screen {
 		{"transferLongText", "#receivedTray [data-part=expand]", [][]event{guest, offerText("t1", longText)}, ""},
 		{"transferAddMenu", "#addMenu:popover-open", transfer, `if (innerWidth < 900) document.querySelector("#addMenu").showPopover();`},
 		{"transferMemoryLimit", "[data-part=memoryLimit]", [][]event{guest, {browserInfo(512 * mib), offer("r1", "b.pdf", 10)}}, ""},
+		{"transferTooLarge", "#toasts [data-kind=error]", [][]event{guest, {browserInfo(512 * mib), offer("r1", "Aniversário da Bia.mp4", 600*mib)}}, fmt.Sprintf(refusePull, "fileLimit")},
+		{"transferTooLargeZip", "#toasts [data-kind=error]", [][]event{guest, {browserInfo(512 * mib), offer("r1", "Fotos Viagem/1.jpg", 300*mib), offer("r2", "Fotos Viagem/2.jpg", 300*mib)}}, fmt.Sprintf(refusePull, "zipLimit")},
+		{"transferDone", receivedTray + " [data-action=downloadAgain]", [][]event{guest, {offer("r1", "Planilha de gastos.xlsx", 88_000), again("r1"), offer("p1", "Fotos Viagem/1.jpg", 4*mib), again("p1")}}, ""},
+		{"transferInterruptedFolder", receivedTray + " [data-part=note]", [][]event{guest, interruptedFolder()}, ""},
 		{"transferInterrupted", receivedTray + " [data-part=note]", [][]event{guest, interruptedEvents()}, ""},
 		{"endedInterrupted", receivedTray + " [data-part=note]", [][]event{guest, interruptedEvents(), {ended("ended", nil)}}, ""},
 		{"reconnecting", "#reconnecting", then(linkState("reconnecting")), ""},

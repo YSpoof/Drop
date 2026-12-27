@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -33,6 +34,42 @@ type foxPage struct {
 	wide bool
 	// told are the lines of the console that the test has seen.
 	told map[string]bool
+	// saved are the names in the download folder that the test has looked at.
+	saved []string
+}
+
+// openFirefox starts Firefox for a visit of the site in a window of this width.
+func openFirefox(t *testing.T, binary string, site *liveSite, width int, prefs ...string) *foxPage {
+	t.Helper()
+	f := enginetest.StartFirefox(t, binary, slices.Concat(firefoxPrefs, prefs)...)
+	f.Timeout = liveTimeout
+	p := &foxPage{Firefox: f, t: t, site: site, told: map[string]bool{}}
+	// The first page of Firefox is one of its own, which takes no scripts.
+	p.Open(t, "about:blank")
+	p.resize(width)
+	return p
+}
+
+// firstVisit is livePage.firstVisit.
+func (p *foxPage) firstVisit() {
+	p.t.Helper()
+	p.open("/")
+	p.tap(setupNext)
+	p.waitText(setupNext, text.SetupStart)
+	p.tap(setupNext)
+	p.waitVisible(setupSheet, false)
+}
+
+// join lets the page host, and a new Go peer join it.
+func (p *foxPage) join() *goPeer {
+	p.t.Helper()
+	p.stubAddress()
+	p.tap(hostButton)
+	p.waitVisible("[data-part=code]", true)
+	other := newGoPeer(p.t, p.site)
+	other.join(p.text("[data-part=code]"))
+	p.waitConnected(other, 0)
+	return other
 }
 
 // TestEndToEndInFirefox is a visit of the real page with the Firefox of
@@ -55,15 +92,11 @@ func visitInFirefox(t *testing.T, binary string, width int) {
 		words    = "Rua das Palmeiras, 120\nO interfone está quebrado 🎉"
 		size     = 3*mib + 7
 	)
-	dir := writeLive(t, map[string]int64{received: size, sent: size})
+	inFolder := []string{"Fotos da Viagem/capa.jpg", "Fotos da Viagem/Praia/ação 1.jpg"}
+	dir := writeLive(t, map[string]int64{received: size, sent: size, inFolder[0]: 300_000, inFolder[1]: mib + 3})
 	site := newLiveSite(t)
 	other := newGoPeer(t, site)
-	f := enginetest.StartFirefox(t, binary, firefoxPrefs...)
-	f.Timeout = liveTimeout
-	p := &foxPage{Firefox: f, t: t, site: site, told: map[string]bool{}}
-	// The first page of Firefox is one of its own, which takes no scripts.
-	p.Open(t, "about:blank")
-	p.resize(width)
+	p := openFirefox(t, binary, site, width)
 
 	// step runs one step of the visit, which reports its own failures.
 	step := func(name string, run func()) bool {
@@ -120,9 +153,28 @@ func visitInFirefox(t *testing.T, binary string, width int) {
 		p.waitRow("received", received, text.Size(size))
 		p.waitRow("received", received, text.DownloadState(string(transfer.StateAvailable)))
 		p.act("received", received, "download")
-		p.wantSaved(received, path)
+		wantSame(p.t, p.waitSaved(received, size), path)
 		p.waitRow("received", received, text.DownloadState(string(transfer.StateDone)))
 		other.waitOwn(0, own.ID, transfer.StateDelivered)
+		p.wantStreamed(1)
+	})
+
+	step("download it again", func() {
+		p.act("received", received, "downloadAgain")
+		wantSame(p.t, p.waitSaved("Áudio da reunião(1).m4a", size), filepath.Join(dir, received))
+		p.waitRow("received", received, text.DownloadState(string(transfer.StateDone)))
+		p.waitVisible(p.rowOf("received", received)+" [data-action=downloadAgain]", true)
+		p.wantStreamed(2)
+	})
+
+	step("receive a folder", func() {
+		const folder = "Fotos da Viagem"
+		other.addFolder(filepath.Join(dir, folder), inFolder...)
+		p.waitRow("received", folder, "2 arquivos")
+		p.act("received", folder, "download")
+		p.waitRow("received", folder, text.DownloadState(string(transfer.StateDone)))
+		wantZip(p.t, p.waitSaved(folder+".zip", 300_000+mib+3), dir, inFolder...)
+		p.wantStreamed(3)
 	})
 
 	step("send a text", func() {
@@ -450,34 +502,41 @@ func (p *foxPage) act(tray, name, action string) {
 	p.tap(p.rowOf(tray, name) + " [data-action=" + action + "]")
 }
 
-// wantSaved waits until the download folder holds the finished file with this
-// name alone, with the content of another file.
-func (p *foxPage) wantSaved(name, content string) {
+// waitSaved waits until the download folder holds the finished file with this name
+// and at least so many bytes, beside those that the test has looked at and nothing
+// else. It returns its path.
+func (p *foxPage) waitSaved(name string, size int64) string {
 	p.t.Helper()
-	info, err := os.Stat(content)
-	if err != nil {
-		p.t.Fatal(err)
-	}
+	want := slices.Sorted(slices.Values(append(slices.Clone(p.saved), name)))
+	path := filepath.Join(p.Downloads, name)
 	for limit := time.Now().Add(liveTimeout); ; time.Sleep(50 * time.Millisecond) {
 		entries, err := os.ReadDir(p.Downloads)
 		if err != nil {
 			p.t.Fatal(err)
 		}
 		var found []string
-		// Until a download has ended, its content is in a .part file and the file
-		// itself is empty.
-		if len(entries) == 1 && entries[0].Name() == name {
-			if saved, err := entries[0].Info(); err == nil && saved.Size() == info.Size() {
-				wantSame(p.t, filepath.Join(p.Downloads, name), content)
-				return
-			}
-		}
 		for _, entry := range entries {
 			found = append(found, entry.Name())
+		}
+		slices.Sort(found)
+		// Until a download has ended, its content is in a .part file and the file
+		// itself is empty.
+		if info, err := os.Stat(path); err == nil && info.Size() >= size && slices.Equal(found, want) {
+			p.saved = want
+			return path
 		}
 		if time.Now().After(limit) {
 			p.t.Fatalf("Firefox did not save %q: it holds %q, and the page shows %q", name, found, p.shows())
 		}
+	}
+}
+
+// wantStreamed wants so many downloads of this document from the service worker.
+// Their frames stay for some minutes.
+func (p *foxPage) wantStreamed(count int) {
+	p.t.Helper()
+	if got := enginetest.EvalFirefox[int](p.t, p.Firefox, `document.querySelectorAll("iframe[src^='`+downloadPrefix+`']").length`); got != count {
+		p.t.Errorf("%d downloads came through the service worker, want %d", got, count)
 	}
 }
 

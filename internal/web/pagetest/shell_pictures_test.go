@@ -42,7 +42,7 @@ func (p *feedPage) capture(name string) {
 func TestShellPictures(t *testing.T) {
 	page := openScreens(t)
 	for _, screen := range allScreens() {
-		for _, width := range widths {
+		for _, width := range screen.pictureWidths() {
 			if !screen.exists(width) {
 				continue
 			}
