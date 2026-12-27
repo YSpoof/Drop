@@ -145,6 +145,7 @@ templ desktopSettings(session Signal[Session], desktop Signal[Desktop]) {
 			<button type="button" id="addToMenu" class="btn border-base-300 bg-base-100 text-base" disabled?={ desktop.Get().MenuEntry == "added" } { on.Click(func() { Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry", On: true}) })... }>{ text.AddToMenu }</button>
 			<button type="button" id="removeFromMenu" class="btn border-base-300 bg-base-100 text-base" hidden?={ desktop.Get().MenuEntry != "added" } { on.Click(func() { Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry"}) })... }>{ text.RemoveFromMenu }</button>
 		</div>
+		<p id="menuEntryAdded" class="text-sm text-muted" hidden?={ desktop.Get().MenuEntry != "added" }>{ text.MenuEntryAdded }</p>
 	</section>
 }
 

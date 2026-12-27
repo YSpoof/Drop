@@ -3,6 +3,7 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"drop/internal/text"
@@ -26,11 +27,20 @@ func TestEndToEndMenuEntry(t *testing.T) {
 		}
 	}
 
+	added := element("#menuEntryAdded")
+	shown := added + "?.checkVisibility()"
+
 	wantFiles("at first", false)
+	ua.until("!" + shown)
 	ua.tap(add)
 	place := ua.centerOf(element("#menuEntry button"))
 	ua.reads(remove, text.RemoveFromMenu)
 	wantFiles("added", true)
+	ua.reads(added, text.MenuEntryAdded)
+	// The test runs Chrome or Chromium.
+	if got := read(t, filepath.Join(data, entryName)); !strings.Contains(got, "\nStartupWMClass=chrome-_text_html,Drop-Default\n") {
+		t.Errorf("entry =\n%s", got)
+	}
 
 	ua.clickAt(place)
 	// The app does this after what the click before asked for.
@@ -40,6 +50,7 @@ func TestEndToEndMenuEntry(t *testing.T) {
 
 	ua.tap(remove)
 	ua.until("!(" + remove + ")")
+	ua.until("!" + shown)
 	wantFiles("removed", false)
 
 	if err := os.Remove(filepath.Join(data, "applications")); err != nil {

@@ -11,6 +11,7 @@ const (
 		"Baixe a versão nova, abra e conecte de novo."
 	DownloadDirInSession = "Para mudar a pasta, saia da sessão."
 	MenuEntryTitle       = "Menu de aplicativos"
+	MenuEntryAdded       = "O Drop está no menu de aplicativos."
 )
 
 // What covers the page when it has no app any more.

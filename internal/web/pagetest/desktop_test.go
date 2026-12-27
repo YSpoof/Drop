@@ -120,6 +120,7 @@ func TestDesktopControlsAreNotPublic(t *testing.T) {
 			text.ChooseFiles, text.ChooseFolder, text.ShowInFolder, text.WatchedFolder, text.OpenDownloads, text.DownloadDir,
 			text.AddToMenu, text.RemoveFromMenu, text.QuitDrop, text.FallbackNotice, text.DownloadNewVersion,
 			text.UpdateAvailable(""), text.AppUnreachable, text.AppEnded, text.OpenElsewhere, text.UpdateApp,
+			text.MenuEntryAdded,
 		}
 		wantNone := func(screen string) {
 			p.t.Helper()
@@ -280,11 +281,15 @@ func TestDesktopSettings(t *testing.T) {
 	}
 	d.wantText("#addToMenu", "Adicionar ao menu")
 	d.wantVisible("#removeFromMenu", false)
+	d.wantVisible("#menuEntryAdded", false)
 	d.tell(linuxInfo(event{"menuEntry": true}))
+	d.wantText("#menuEntryAdded", text.MenuEntryAdded)
 	d.wantVisible("#addToMenu:disabled", true)
 	d.wantText("#removeFromMenu", "Remover do menu")
 	d.click("#removeFromMenu")
 	d.wantSent(event{"type": "setMenuEntry", "on": false})
+	d.tell(linuxInfo(event{"menuEntry": false}))
+	d.wantVisible("#menuEntryAdded", false)
 	d.wantNoSidewaysScroll("settings")
 	d.press("\x1b")
 
