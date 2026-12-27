@@ -214,20 +214,30 @@ func TestLeavingASession(t *testing.T) {
 		p.connectedGuest(offer("r1", "a.txt", 10))
 		p.push(received("r1", "pulled"))
 		p.click(leaveButton)
-		p.wantText(leaveSheet+" p", "1 arquivo ainda não terminou. Os arquivos que já chegaram continuam com você.")
+		p.wantText(leaveSheet+" p", "1 arquivo ainda não terminou. Os arquivos concluídos continuam com você.")
 		p.wantScreen("transfer")
+	})
+
+	// All is lost with the zip, also the files whose content has arrived.
+	page.atEachSize(t, "Zip that is not complete", "/", func(p *feedPage, wide bool) {
+		folder, ids := files("fotos", 3)
+		p.connectedGuest(append(folder, inState("receiving", ids)...)...)
+		p.push(progress(ids[0], false, mib, mib), progress(ids[1], false, mib, mib))
+		p.wantText(row("received", 1)+" [data-part=detail]", "2 de 3")
+		p.click(leaveButton)
+		p.wantText(leaveSheet+" p", "3 arquivos ainda não terminaram. Os arquivos concluídos continuam com você.")
 	})
 
 	page.atEachSize(t, "Running transfers", "/", func(p *feedPage, wide bool) {
 		p.connectedGuest(running...)
 		p.click(leaveButton)
 		p.wantText(leaveSheet+" h2", "Sair da sessão?")
-		p.wantText(leaveSheet+" p", "3 arquivos ainda não terminaram. Os arquivos que já chegaram continuam com você.")
+		p.wantText(leaveSheet+" p", "3 arquivos ainda não terminaram. Os arquivos concluídos continuam com você.")
 		p.wantAsked()
 		p.wantScreen("transfer")
 		p.push(received("r1", "done"), received("r2", "done"))
 		p.pass(250)
-		p.wantText(leaveSheet+" p", "1 arquivo ainda não terminou. Os arquivos que já chegaram continuam com você.")
+		p.wantText(leaveSheet+" p", "1 arquivo ainda não terminou. Os arquivos concluídos continuam com você.")
 
 		for _, stay := range []func(){
 			func() { p.click("#stay") }, func() { p.press("\x1b") }, func() { p.click(leaveSheet + " [title=Fechar]") },
@@ -400,6 +410,16 @@ func TestClosingThePageDuringADownload(t *testing.T) {
 		if asks := !p.is(`dispatchEvent(new Event("beforeunload", {cancelable: true}))`); asks != step.asks {
 			t.Errorf("%s: the browser asks: %v, want %v", step.what, asks, step.asks)
 		}
+	}
+
+	// All content of a zip has arrived, and none of its files is finished.
+	folder, ids := files("fotos", 3)
+	p.push(append(folder, inState("receiving", ids)...)...)
+	for _, id := range ids {
+		p.push(progress(id, false, mib, mib))
+	}
+	if p.is(`dispatchEvent(new Event("beforeunload", {cancelable: true}))`) {
+		t.Error("a zip that is not complete: the browser does not ask")
 	}
 }
 

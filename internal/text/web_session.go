@@ -3,7 +3,7 @@ package text
 // The question before a session with unfinished transfers is left, whose title
 // is ConfirmLeaveTitle.
 const (
-	LeaveKeeps = "Os arquivos que já chegaram continuam com você."
+	LeaveKeeps = "Os arquivos concluídos continuam com você."
 	LeaveStay  = "Continuar na sessão"
 )
 
