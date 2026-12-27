@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -108,7 +109,8 @@ func (m MenuEntry) Remove() error {
 
 // Correct writes the entry again when it starts another program than
 // Executable, which has then been moved, or when its StartupWMClass is not
-// WMClass, as after another browser showed the window. It adds no entry.
+// WMClass, as after another browser showed the window. A run without a window
+// keeps the class that the entry has. Correct adds no entry.
 func (m MenuEntry) Correct() error {
 	lines, err := m.read()
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errForeignEntry) {
@@ -123,6 +125,7 @@ func (m MenuEntry) Correct() error {
 			class = value
 		}
 	}
+	m.WMClass = cmp.Or(m.WMClass, class)
 	exec, err := m.execLine()
 	if err != nil || slices.Contains(lines, exec) && class == m.WMClass {
 		return err

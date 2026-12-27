@@ -213,7 +213,6 @@ func TestMenuEntryForAnotherWindow(t *testing.T) {
 		{"of an earlier build", "br.com.lzart.drop", chrome},
 		{"of another browser", chrome, edge},
 		{"without a class", "", chrome},
-		{"no window any more", chrome, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			m := testEntry(t, "/opt/Drop")
@@ -249,6 +248,34 @@ func TestMenuEntryThatIsRightIsLeftAlone(t *testing.T) {
 
 	if got := read(t, m.entryPath()); got != edited {
 		t.Fatalf("entry =\n%s", got)
+	}
+}
+
+// A run without a window has no class of its own and leaves that of the entry,
+// and with it what the user changed. It keeps the class when it has to correct
+// the program.
+func TestMenuEntryInARunWithoutWindow(t *testing.T) {
+	m := testEntry(t, "/opt/Drop")
+	m.WMClass = "chrome-_text_html,Drop-Default"
+	write(t, m)
+	edited := read(t, m.entryPath()) + "NoDisplay=true\n"
+	if err := os.WriteFile(m.entryPath(), []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.WMClass = ""
+
+	correct(t, m)
+
+	if got := read(t, m.entryPath()); got != edited {
+		t.Fatalf("entry =\n%s", got)
+	}
+
+	m.Executable = "/opt/moved/Drop"
+	correct(t, m)
+
+	got := read(t, m.entryPath())
+	if !strings.Contains(got, "\nExec=\"/opt/moved/Drop\" %F\n") || !strings.Contains(got, "\nStartupWMClass=chrome-_text_html,Drop-Default\n") {
+		t.Errorf("entry of the moved program =\n%s", got)
 	}
 }
 
