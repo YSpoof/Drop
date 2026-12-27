@@ -392,7 +392,7 @@ func desktopNotices(session Signal[Session], desktop Signal[Desktop]) templ.Comp
 			return templ_7745c5c3_Err
 		}
 		templstackref.VaryIn(ctx)
-		if templ_7745c5c3_Err = templstackref.BlockOpen(ctx, templ_7745c5c3_Buffer, "c157f672.44", desktop); templ_7745c5c3_Err != nil {
+		if templ_7745c5c3_Err = templstackref.BlockOpen(ctx, templ_7745c5c3_Buffer, "c157f672.47", desktop); templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if templ_7745c5c3_Err = templstackref.RowsOpen(ctx, templ_7745c5c3_Buffer); templ_7745c5c3_Err != nil {
@@ -926,6 +926,22 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
+		changing := templstackref.SeedKeys(State(ctx, false), "8d26be52:0")
+		templ_7745c5c3_Err = templstackref.EffectRef("c157f672.22", "c157f672.23", func() any { return desktop.Get().MenuEntry }, func(entry string) {
+			if !changing.Get() {
+				return
+			}
+			changing.Set(false)
+			if entry == "added" {
+				ElementByID("menuEntryAdded").Focus()
+			} else {
+				// Not on the other button, where a second Enter would undo the first.
+				ElementByID("menuEntryTitle").Focus()
+			}
+		}, []any{desktop}, []any{changing}).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
 		{
 			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 			templ_7745c5c3_Buffer := templ.GetBuffer()
@@ -934,7 +950,7 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "section", templstackref.AttrRef(ctx, "hidden", "c157f672.22", !onDesktop(desktop.Get()), desktop))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "section", templstackref.AttrRef(ctx, "hidden", "c157f672.24", !onDesktop(desktop.Get()), desktop))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -955,7 +971,7 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 		var templ_7745c5c3_Var24 string
 		templ_7745c5c3_Var24, templ_7745c5c3_Err = templ.JoinStringErrs(text.DownloadDir)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 129, Col: 68}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 144, Col: 68}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var24))
 		if templ_7745c5c3_Err != nil {
@@ -965,7 +981,7 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templstackref.TextRef("c157f672.23", desktop.Get().DownloadDir, desktop).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = templstackref.TextRef("c157f672.25", desktop.Get().DownloadDir, desktop).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -981,7 +997,7 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "p", templstackref.AttrRef(ctx, "hidden", "c157f672.24", folderTrouble(desktop.Get()) == "", desktop))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "p", templstackref.AttrRef(ctx, "hidden", "c157f672.26", folderTrouble(desktop.Get()) == "", desktop))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -999,7 +1015,7 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templstackref.TextRef("c157f672.25", folderTrouble(desktop.Get()), desktop).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = templstackref.TextRef("c157f672.27", folderTrouble(desktop.Get()), desktop).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1019,7 +1035,7 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "span", templstackref.AttrRef(ctx, "hidden", "c157f672.26", !desktop.Get().DownloadDirSet, desktop))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "span", templstackref.AttrRef(ctx, "hidden", "c157f672.28", !desktop.Get().DownloadDirSet, desktop))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1061,7 +1077,7 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "p", templstackref.AttrRef(ctx, "hidden", "c157f672.27", !sessionRuns(session.Get()), session))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "p", templstackref.AttrRef(ctx, "hidden", "c157f672.29", !sessionRuns(session.Get()), session))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1082,7 +1098,7 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 		var templ_7745c5c3_Var25 string
 		templ_7745c5c3_Var25, templ_7745c5c3_Err = templ.JoinStringErrs(text.DownloadDirInSession)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 139, Col: 99}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 154, Col: 99}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var25))
 		if templ_7745c5c3_Err != nil {
@@ -1100,7 +1116,15 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "section", templstackref.AttrRef(ctx, "hidden", "c157f672.28", desktop.Get().MenuEntry == "", desktop))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "section", templstackref.AttrRef(ctx, "hidden", "c157f672.30", desktop.Get().MenuEntry == "", desktop))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "section", templstackref.OnWindowRef(ctx, "focusin", "c157f672.31", func(e Event) {
+				if !e.TargetMatches("#addToMenu, #removeFromMenu") {
+					changing.Set(false)
+				}
+			}, changing))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1114,14 +1138,14 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 			}
 			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 76, "><h3 id=\"menuEntryTitle\" class=\"font-semibold\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 76, "><h3 id=\"menuEntryTitle\" class=\"font-semibold outline-none!\" tabindex=\"-1\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var26 string
 		templ_7745c5c3_Var26, templ_7745c5c3_Err = templ.JoinStringErrs(text.MenuEntryTitle)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 142, Col: 69}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 168, Col: 97}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var26))
 		if templ_7745c5c3_Err != nil {
@@ -1139,11 +1163,14 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.AttrRef(ctx, "disabled", "c157f672.29", desktop.Get().MenuEntry == "added", desktop))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.AttrRef(ctx, "disabled", "c157f672.32", desktop.Get().MenuEntry == "added", desktop))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "c157f672.30", func() { Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry", On: true}) }))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "c157f672.33", func() {
+				changing.Set(true)
+				Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry", On: true})
+			}, changing))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1164,7 +1191,7 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 		var templ_7745c5c3_Var27 string
 		templ_7745c5c3_Var27, templ_7745c5c3_Err = templ.JoinStringErrs(text.AddToMenu)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 145, Col: 263}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 180, Col: 20}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var27))
 		if templ_7745c5c3_Err != nil {
@@ -1182,11 +1209,14 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.AttrRef(ctx, "hidden", "c157f672.31", desktop.Get().MenuEntry != "added", desktop))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.AttrRef(ctx, "hidden", "c157f672.34", desktop.Get().MenuEntry != "added", desktop))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "c157f672.32", func() { Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry"}) }))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "c157f672.35", func() {
+				changing.Set(true)
+				Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry"})
+			}, changing))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1207,7 +1237,7 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 		var templ_7745c5c3_Var28 string
 		templ_7745c5c3_Var28, templ_7745c5c3_Err = templ.JoinStringErrs(text.RemoveFromMenu)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 146, Col: 261}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 190, Col: 25}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var28))
 		if templ_7745c5c3_Err != nil {
@@ -1221,11 +1251,11 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 			templ_7745c5c3_Buffer := templ.GetBuffer()
 			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 84, "<p id=\"menuEntryAdded\" class=\"text-sm text-muted\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 84, "<p id=\"menuEntryAdded\" class=\"text-sm text-muted outline-none!\" tabindex=\"-1\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "p", templstackref.AttrRef(ctx, "hidden", "c157f672.33", desktop.Get().MenuEntry != "added", desktop))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "p", templstackref.AttrRef(ctx, "hidden", "c157f672.36", desktop.Get().MenuEntry != "added", desktop))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1246,7 +1276,7 @@ func desktopSettings(session Signal[Session], desktop Signal[Desktop]) templ.Com
 		var templ_7745c5c3_Var29 string
 		templ_7745c5c3_Var29, templ_7745c5c3_Err = templ.JoinStringErrs(text.MenuEntryAdded)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 148, Col: 120}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 192, Col: 148}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var29))
 		if templ_7745c5c3_Err != nil {
@@ -1290,7 +1320,7 @@ func appDownload(id string, desktop Signal[Desktop]) templ.Component {
 			var templ_7745c5c3_Var31 string
 			templ_7745c5c3_Var31, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 155, Col: 11}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 199, Col: 11}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var31)
 			if templ_7745c5c3_Err != nil {
@@ -1300,7 +1330,7 @@ func appDownload(id string, desktop Signal[Desktop]) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "a", templstackref.AttrRef(ctx, "href", "c157f672.34", appLink(desktop.Get()), desktop))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "a", templstackref.AttrRef(ctx, "href", "c157f672.37", appLink(desktop.Get()), desktop))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1308,7 +1338,7 @@ func appDownload(id string, desktop Signal[Desktop]) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "a", templstackref.AttrRef(ctx, "hidden", "c157f672.35", !onDesktop(desktop.Get()), desktop))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "a", templstackref.AttrRef(ctx, "hidden", "c157f672.38", !onDesktop(desktop.Get()), desktop))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1329,7 +1359,7 @@ func appDownload(id string, desktop Signal[Desktop]) templ.Component {
 		var templ_7745c5c3_Var32 string
 		templ_7745c5c3_Var32, templ_7745c5c3_Err = templ.JoinStringErrs(text.DownloadNewVersion)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 155, Col: 159}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 199, Col: 159}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var32))
 		if templ_7745c5c3_Err != nil {
@@ -1382,7 +1412,7 @@ func addLabel(kind, label string) templ.Component {
 			var templ_7745c5c3_Var34 string
 			templ_7745c5c3_Var34, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 167, Col: 10}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 211, Col: 10}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var34))
 			if templ_7745c5c3_Err != nil {
@@ -1419,7 +1449,7 @@ func labelInBoth(web, desktop string) templ.Component {
 		var templ_7745c5c3_Var36 string
 		templ_7745c5c3_Var36, templ_7745c5c3_Err = templ.JoinStringErrs(web)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 173, Col: 43}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 217, Col: 43}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var36))
 		if templ_7745c5c3_Err != nil {
@@ -1432,7 +1462,7 @@ func labelInBoth(web, desktop string) templ.Component {
 		var templ_7745c5c3_Var37 string
 		templ_7745c5c3_Var37, templ_7745c5c3_Err = templ.JoinStringErrs(desktop)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 174, Col: 54}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/desktop.templ`, Line: 218, Col: 54}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var37))
 		if templ_7745c5c3_Err != nil {
@@ -1467,7 +1497,7 @@ func desktopGone(desktop Signal[Desktop], sheet Signal[Sheet]) templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		heading := Ref(ctx)
-		templ_7745c5c3_Err = templstackref.EffectRef("c157f672.36", "c157f672.37", func() any { return isGone(desktop.Get()) }, func(gone bool) {
+		templ_7745c5c3_Err = templstackref.EffectRef("c157f672.39", "c157f672.40", func() any { return isGone(desktop.Get()) }, func(gone bool) {
 			if gone {
 				ElementByID("appMenu").HidePopover()
 				ElementByID("addMenu").HidePopover()
@@ -1477,7 +1507,7 @@ func desktopGone(desktop Signal[Desktop], sheet Signal[Sheet]) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templstackref.EffectRef("c157f672.38", "c157f672.39", func() any { return sheet.Get().Name == "gone" }, func(gone bool) {
+		templ_7745c5c3_Err = templstackref.EffectRef("c157f672.41", "c157f672.42", func() any { return sheet.Get().Name == "gone" }, func(gone bool) {
 			if gone {
 				heading.Focus()
 			}
@@ -1493,7 +1523,7 @@ func desktopGone(desktop Signal[Desktop], sheet Signal[Sheet]) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.AttrRef(ctx, "hidden", "c157f672.40", !isGone(desktop.Get()), desktop))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.AttrRef(ctx, "hidden", "c157f672.43", !isGone(desktop.Get()), desktop))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1537,7 +1567,7 @@ func desktopGone(desktop Signal[Desktop], sheet Signal[Sheet]) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templstackref.TextRef("c157f672.41", goneTitle(desktop.Get()), desktop).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = templstackref.TextRef("c157f672.44", goneTitle(desktop.Get()), desktop).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1545,7 +1575,7 @@ func desktopGone(desktop Signal[Desktop], sheet Signal[Sheet]) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templstackref.TextRef("c157f672.42", goneHint(desktop.Get()), desktop).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = templstackref.TextRef("c157f672.45", goneHint(desktop.Get()), desktop).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1561,6 +1591,6 @@ var _ = templruntime.GeneratedTemplate
 
 // init registers the JavaScript of the reactive expressions of desktop.templ, and the types of their captures.
 func init() {
-	templstackui.RegisterScript("c157f672", "[[(desktop) => (e) => { let got = $.detailOf(e, ({Window: \"drop:mismatch\", Platform: \"\", SiteOrigin: \"\", DownloadDir: \"\", DownloadDirSet: false, DownloadDirOk: false, MenuEntry: \"\", UpdateLink: \"\", Folders: [], Away: \"\"}), \"{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"); if ((got.Window === \"drop:mismatch\")) { $.dispatch(e, \"drop:mismatch\", \"desktop\"); return; } desktop.set(got); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const onDesktop = (d) => { return (d.Window !== \"\"); }; return ((!onDesktop(desktop.get())) && (desktop.get().Away === \"\")); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => (desktop.get().Away !== \"connectionLost\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => $.cond((desktop.get().Away === \"connectionLost\"), \"O Drop n\\u00e3o est\\u00e1 respondendo. Tentando de novo\\u2026\", \"\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const folderTrouble = (d) => { if (((!onDesktop(d)) || d.DownloadDirOk)) { return \"\"; } return text$DownloadDirUnusable(d.DownloadDir); }; const onDesktop = (d$1) => { return (d$1.Window !== \"\"); }; const text$DownloadDirUnusable = (dir) => { return ((\"N\\u00e3o \\u00e9 poss\\u00edvel usar a pasta de downloads \" + dir) + \". Conecte o disco ou escolha outra pasta.\"); }; return (folderTrouble(desktop.get()) === \"\"); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const folderTrouble = (d) => { if (((!onDesktop(d)) || d.DownloadDirOk)) { return \"\"; } return text$DownloadDirUnusable(d.DownloadDir); }; const onDesktop = (d$1) => { return (d$1.Window !== \"\"); }; const text$DownloadDirUnusable = (dir) => { return ((\"N\\u00e3o \\u00e9 poss\\u00edvel usar a pasta de downloads \" + dir) + \". Conecte o disco ou escolha outra pasta.\"); }; return folderTrouble(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => (desktop.get().Window !== \"tab\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop, session) => { const tellsUpdate = (d, s) => { return ((d.UpdateLink !== \"\") && ((s.Screen !== \"transfer\") || isOver(s))); }; const isOver = (s$1) => { return (s$1.Link === \"ended\"); }; return (!tellsUpdate(desktop.get(), session.get())); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\", \"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(desktop) => desktop.get().UpdateLink, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop, session) => { const onDesktop = (d) => { return (d.Window !== \"\"); }; return ((!onDesktop(desktop.get())) || (session.get().Screen !== \"home\")); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\", \"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(desktop) => ($.length(desktop.get().Folders) === 0n), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(folder_Id) => (e$) => { $.dispatch(e$, \"drop:desktopCommand\", ({Type: \"remove\", Id: folder_Id, On: false})); }, [\"t\"]], [(session, desktop) => { const isOver = (s) => { return (s.Link === \"ended\"); }; const isGone = (d) => { return ((d.Away !== \"\") && (d.Away !== \"connectionLost\")); }; return (isOver(session.get()) || isGone(desktop.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\", \"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(sheet) => (over) => { if (over) { sheet.set(({Name: \"\", PasteThere: false})); } }, [\"s{Name:t,PasteThere:b}\"]], [(counts) => (e) => { counts.set($.detailOf(e, counts.get(), \"{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\")); }, [\"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [(session, counts, sheet) => { const losesTransfers = (s, c) => { return (((c.Unfinished > 0n) && inSession(s)) && (!isOver(s))); }; const inSession = (s$1) => { return ((s$1.Screen === \"waiting\") || (s$1.Screen === \"transfer\")); }; const isOver = (s$2) => { return (s$2.Link === \"ended\"); }; return (e$) => { if (losesTransfers(session.get(), counts.get())) { sheet.set(({Name: \"quit\", PasteThere: false})); } else { $.dispatch(e$, \"drop:desktopCommand\", ({Type: \"quit\", Id: \"\", On: false})); } }; }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\", \"s{Name:t,PasteThere:b}\"]], [(unfinished, counts) => { const countText = (words, n) => { { let switch$ = n; switch (true) { case (switch$ === 0n): { return text$WordsFor(words, \"none\"); } break; case (switch$ === 1n): { return text$WordsFor(words, \"one\"); } break; default: { return text$FillWords(text$WordsFor(words, \"many\"), \"{n}\", $.itoa(n)); } break; } } }; const text$WordsFor = (words$1, code) => { let unknown = \"\"; for (let range$ = words$1, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const text$FillWords = (words$2, place, value) => { return $.replaceAll(words$2, place, value); }; return ((countText(unfinished, counts.get().Unfinished) + \" \") + \"Os arquivos que j\\u00e1 chegaram continuam com voc\\u00ea.\"); }, [\"[{Code:t,Text:t}]\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [(sheet) => () => { sheet.set(({Name: \"\", PasteThere: false})); }, [\"s{Name:t,PasteThere:b}\"]], [(sheet) => (e$) => { sheet.set(({Name: \"\", PasteThere: false})); $.dispatch(e$, \"drop:desktopCommand\", ({Type: \"quit\", Id: \"\", On: false})); }, [\"s{Name:t,PasteThere:b}\"]], [(command) => (e$) => { $.dispatch(e$, \"drop:desktopCommand\", ({Type: command, Id: \"\", On: false})); }, [\"t\"]], [(session) => { const sessionRuns = (s) => { return ((s.Screen !== \"home\") && (!isOver(s))); }; const isOver = (s$1) => { return (s$1.Link === \"ended\"); }; return sessionRuns(session.get()); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(command) => (e$) => { $.dispatch(e$, \"drop:desktopCommand\", ({Type: command, Id: \"\", On: false})); }, [\"t\"]], [(desktop) => { const onDesktop = (d) => { return (d.Window !== \"\"); }; return (!onDesktop(desktop.get())); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => desktop.get().DownloadDir, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const folderTrouble = (d) => { if (((!onDesktop(d)) || d.DownloadDirOk)) { return \"\"; } return text$DownloadDirUnusable(d.DownloadDir); }; const onDesktop = (d$1) => { return (d$1.Window !== \"\"); }; const text$DownloadDirUnusable = (dir) => { return ((\"N\\u00e3o \\u00e9 poss\\u00edvel usar a pasta de downloads \" + dir) + \". Conecte o disco ou escolha outra pasta.\"); }; return (folderTrouble(desktop.get()) === \"\"); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const folderTrouble = (d) => { if (((!onDesktop(d)) || d.DownloadDirOk)) { return \"\"; } return text$DownloadDirUnusable(d.DownloadDir); }; const onDesktop = (d$1) => { return (d$1.Window !== \"\"); }; const text$DownloadDirUnusable = (dir) => { return ((\"N\\u00e3o \\u00e9 poss\\u00edvel usar a pasta de downloads \" + dir) + \". Conecte o disco ou escolha outra pasta.\"); }; return folderTrouble(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => (!desktop.get().DownloadDirSet), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(session) => { const sessionRuns = (s) => { return ((s.Screen !== \"home\") && (!isOver(s))); }; const isOver = (s$1) => { return (s$1.Link === \"ended\"); }; return (!sessionRuns(session.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(desktop) => (desktop.get().MenuEntry === \"\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => (desktop.get().MenuEntry === \"added\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [() => (e$) => { $.dispatch(e$, \"drop:desktopCommand\", ({Type: \"setMenuEntry\", Id: \"\", On: true})); }, []], [(desktop) => (desktop.get().MenuEntry !== \"added\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [() => (e$) => { $.dispatch(e$, \"drop:desktopCommand\", ({Type: \"setMenuEntry\", Id: \"\", On: false})); }, []], [(desktop) => (desktop.get().MenuEntry !== \"added\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const appLink = (d) => { switch (true) { case (!onDesktop(d)): { return \"\"; } break; case (d.UpdateLink !== \"\"): { return d.UpdateLink; } break; case (d.Platform === \"windows\"): { return ((d.SiteOrigin + \"/downloads/\") + \"Drop-win_x64.exe\"); } break; default: { return ((d.SiteOrigin + \"/downloads/\") + \"Drop-linux_x64\"); } break; } }; const onDesktop = (d$1) => { return (d$1.Window !== \"\"); }; return appLink(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const onDesktop = (d) => { return (d.Window !== \"\"); }; return (!onDesktop(desktop.get())); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const isGone = (d) => { return ((d.Away !== \"\") && (d.Away !== \"connectionLost\")); }; return isGone(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(sheet) => (gone) => { if (gone) { $.byID(\"appMenu\").hidePopover(); $.byID(\"addMenu\").hidePopover(); sheet.set(({Name: \"gone\", PasteThere: false})); } }, [\"s{Name:t,PasteThere:b}\"]], [(sheet) => (sheet.get().Name === \"gone\"), [\"s{Name:t,PasteThere:b}\"]], [(heading) => (gone) => { if (gone) { heading.focus(); } }, [\"r\"]], [(desktop) => { const isGone = (d) => { return ((d.Away !== \"\") && (d.Away !== \"connectionLost\")); }; return (!isGone(desktop.get())); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const goneTitle = (d) => { switch (true) { case (d.Away === \"detached\"): { return \"O Drop est\\u00e1 aberto em outra aba\"; } break; case isGone(d): { return \"O Drop foi encerrado\"; } break; default: { return \"\"; } break; } }; const isGone = (d$1) => { return ((d$1.Away !== \"\") && (d$1.Away !== \"connectionLost\")); }; return goneTitle(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const goneHint = (d) => { switch (true) { case (d.Away === \"detached\"): { return \"Esta aba ficou parada. Continue na outra, ou recarregue esta para usar o Drop aqui.\"; } break; case isGone(d): { return \"Voc\\u00ea j\\u00e1 pode fechar esta p\\u00e1gina. Para usar o Drop de novo, abra o aplicativo.\"; } break; default: { return \"\"; } break; } }; const isGone = (d$1) => { return ((d$1.Away !== \"\") && (d$1.Away !== \"connectionLost\")); }; return goneHint(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [() => (b, v_name, v_size) => {\nlet o = \"\";\no += \"<svg\";\no += b.cls([[(\"flex-none\"), true], [((size) => size)(v_size), true]]);\no += \" aria-hidden=\\\"true\\\"><use href=\\\"\";\no += b.esc(b.url(((name) => (($.file(\"2834351f1c30b994\") + \"#\") + name))(v_name)));\no += \"\\\"></use></svg>\";\nreturn o;\n}, []], [(c0) => (b) => {\nlet o = \"\";\no += b.list();\n{\n  const s1 = ((desktop) => desktop.get().Folders)(c0);\n  for (let i1 = 0; i1 < s1.length; i1++) {\n    const v_folder = s1[i1];\n    b.row(o.length, ((folder_Id) => folder_Id)(v_folder[\"Id\"]));\n    o += \"<li data-templstack-key=\\\"\";\n    o += b.esc(((folder_Id) => folder_Id)(v_folder[\"Id\"]));\n    o += \"\\\" class=\\\"flex max-w-full items-center gap-2 rounded-field bg-base-100 pl-3.5\\\">\";\n    o += b.component(\"c157f672.43\", (\"folder\"), (\"size-5.5 text-primary-text\"));\n    o += \"<span class=\\\"truncate font-semibold\\\" dir=\\\"ltr\\\" title=\\\"\";\n    o += b.esc(((folder_Name) => folder_Name)(v_folder[\"Name\"]));\n    o += \"\\\">\";\n    o += b.esc(((folder_Name) => folder_Name)(v_folder[\"Name\"]));\n    o += \"</span> <span class=\\\"rounded-full bg-success-soft px-2.5 py-0.5 text-sm font-semibold text-success-text\\\">\";\n    o += b.esc((\"Acompanhando\"));\n    o += \"</span> <button type=\\\"button\\\" class=\\\"btn btn-square btn-ghost\\\" title=\\\"\";\n    o += b.esc((\"Remover\"));\n    o += \"\\\" aria-label=\\\"\";\n    o += b.esc(((folder_Name) => (\"Remover: \" + folder_Name))(v_folder[\"Name\"]));\n    o += \"\\\"\";\n    o += b.on(\"e\", \"click\", \"c157f672.11\", [v_folder[\"Id\"]]);\n    o += \">\";\n    o += b.component(\"c157f672.43\", (\"close\"), (\"size-5.5\"));\n    o += \"</button></li>\";\n    b.rowEnd(o.length);\n  }\n}\no += b.listEnd();\nreturn o;\n}, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]]]")
-	templstackref.RegisterCaptures("c157f672", [][]string{{"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}", "s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}", "s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"t"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}", "s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Name:t,PasteThere:b}"}, {"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}", "s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}", "s{Name:t,PasteThere:b}"}, {"[{Code:t,Text:t}]", "s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {"s{Name:t,PasteThere:b}"}, {"s{Name:t,PasteThere:b}"}, {"t"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"t"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Name:t,PasteThere:b}"}, {"s{Name:t,PasteThere:b}"}, {"r"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}})
+	templstackui.RegisterScript("c157f672", "[[(desktop) => (e) => { let got = $.detailOf(e, ({Window: \"drop:mismatch\", Platform: \"\", SiteOrigin: \"\", DownloadDir: \"\", DownloadDirSet: false, DownloadDirOk: false, MenuEntry: \"\", UpdateLink: \"\", Folders: [], Away: \"\"}), \"{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"); if ((got.Window === \"drop:mismatch\")) { $.dispatch(e, \"drop:mismatch\", \"desktop\"); return; } desktop.set(got); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const onDesktop = (d) => { return (d.Window !== \"\"); }; return ((!onDesktop(desktop.get())) && (desktop.get().Away === \"\")); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => (desktop.get().Away !== \"connectionLost\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => $.cond((desktop.get().Away === \"connectionLost\"), \"O Drop n\\u00e3o est\\u00e1 respondendo. Tentando de novo\\u2026\", \"\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const folderTrouble = (d) => { if (((!onDesktop(d)) || d.DownloadDirOk)) { return \"\"; } return text$DownloadDirUnusable(d.DownloadDir); }; const onDesktop = (d$1) => { return (d$1.Window !== \"\"); }; const text$DownloadDirUnusable = (dir) => { return ((\"N\\u00e3o \\u00e9 poss\\u00edvel usar a pasta de downloads \" + dir) + \". Conecte o disco ou escolha outra pasta.\"); }; return (folderTrouble(desktop.get()) === \"\"); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const folderTrouble = (d) => { if (((!onDesktop(d)) || d.DownloadDirOk)) { return \"\"; } return text$DownloadDirUnusable(d.DownloadDir); }; const onDesktop = (d$1) => { return (d$1.Window !== \"\"); }; const text$DownloadDirUnusable = (dir) => { return ((\"N\\u00e3o \\u00e9 poss\\u00edvel usar a pasta de downloads \" + dir) + \". Conecte o disco ou escolha outra pasta.\"); }; return folderTrouble(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => (desktop.get().Window !== \"tab\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop, session) => { const tellsUpdate = (d, s) => { return ((d.UpdateLink !== \"\") && ((s.Screen !== \"transfer\") || isOver(s))); }; const isOver = (s$1) => { return (s$1.Link === \"ended\"); }; return (!tellsUpdate(desktop.get(), session.get())); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\", \"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(desktop) => desktop.get().UpdateLink, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop, session) => { const onDesktop = (d) => { return (d.Window !== \"\"); }; return ((!onDesktop(desktop.get())) || (session.get().Screen !== \"home\")); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\", \"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(desktop) => ($.length(desktop.get().Folders) === 0n), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(folder_Id) => (e$) => { $.dispatch(e$, \"drop:desktopCommand\", ({Type: \"remove\", Id: folder_Id, On: false})); }, [\"t\"]], [(session, desktop) => { const isOver = (s) => { return (s.Link === \"ended\"); }; const isGone = (d) => { return ((d.Away !== \"\") && (d.Away !== \"connectionLost\")); }; return (isOver(session.get()) || isGone(desktop.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\", \"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(sheet) => (over) => { if (over) { sheet.set(({Name: \"\", PasteThere: false})); } }, [\"s{Name:t,PasteThere:b}\"]], [(counts) => (e) => { counts.set($.detailOf(e, counts.get(), \"{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\")); }, [\"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [(session, counts, sheet) => { const losesTransfers = (s, c) => { return (((c.Unfinished > 0n) && inSession(s)) && (!isOver(s))); }; const inSession = (s$1) => { return ((s$1.Screen === \"waiting\") || (s$1.Screen === \"transfer\")); }; const isOver = (s$2) => { return (s$2.Link === \"ended\"); }; return (e$) => { if (losesTransfers(session.get(), counts.get())) { sheet.set(({Name: \"quit\", PasteThere: false})); } else { $.dispatch(e$, \"drop:desktopCommand\", ({Type: \"quit\", Id: \"\", On: false})); } }; }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\", \"s{Name:t,PasteThere:b}\"]], [(unfinished, counts) => { const countText = (words, n) => { { let switch$ = n; switch (true) { case (switch$ === 0n): { return text$WordsFor(words, \"none\"); } break; case (switch$ === 1n): { return text$WordsFor(words, \"one\"); } break; default: { return text$FillWords(text$WordsFor(words, \"many\"), \"{n}\", $.itoa(n)); } break; } } }; const text$WordsFor = (words$1, code) => { let unknown = \"\"; for (let range$ = words$1, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const text$FillWords = (words$2, place, value) => { return $.replaceAll(words$2, place, value); }; return ((countText(unfinished, counts.get().Unfinished) + \" \") + \"Os arquivos que j\\u00e1 chegaram continuam com voc\\u00ea.\"); }, [\"[{Code:t,Text:t}]\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [(sheet) => () => { sheet.set(({Name: \"\", PasteThere: false})); }, [\"s{Name:t,PasteThere:b}\"]], [(sheet) => (e$) => { sheet.set(({Name: \"\", PasteThere: false})); $.dispatch(e$, \"drop:desktopCommand\", ({Type: \"quit\", Id: \"\", On: false})); }, [\"s{Name:t,PasteThere:b}\"]], [(command) => (e$) => { $.dispatch(e$, \"drop:desktopCommand\", ({Type: command, Id: \"\", On: false})); }, [\"t\"]], [(session) => { const sessionRuns = (s) => { return ((s.Screen !== \"home\") && (!isOver(s))); }; const isOver = (s$1) => { return (s$1.Link === \"ended\"); }; return sessionRuns(session.get()); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(command) => (e$) => { $.dispatch(e$, \"drop:desktopCommand\", ({Type: command, Id: \"\", On: false})); }, [\"t\"]], [(desktop) => desktop.get().MenuEntry, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(changing) => (entry) => { if ((!changing.get())) { return; } changing.set(false); if ((entry === \"added\")) { $.byID(\"menuEntryAdded\").focus(); } else { $.byID(\"menuEntryTitle\").focus(); } }, [\"sb\"]], [(desktop) => { const onDesktop = (d) => { return (d.Window !== \"\"); }; return (!onDesktop(desktop.get())); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => desktop.get().DownloadDir, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const folderTrouble = (d) => { if (((!onDesktop(d)) || d.DownloadDirOk)) { return \"\"; } return text$DownloadDirUnusable(d.DownloadDir); }; const onDesktop = (d$1) => { return (d$1.Window !== \"\"); }; const text$DownloadDirUnusable = (dir) => { return ((\"N\\u00e3o \\u00e9 poss\\u00edvel usar a pasta de downloads \" + dir) + \". Conecte o disco ou escolha outra pasta.\"); }; return (folderTrouble(desktop.get()) === \"\"); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const folderTrouble = (d) => { if (((!onDesktop(d)) || d.DownloadDirOk)) { return \"\"; } return text$DownloadDirUnusable(d.DownloadDir); }; const onDesktop = (d$1) => { return (d$1.Window !== \"\"); }; const text$DownloadDirUnusable = (dir) => { return ((\"N\\u00e3o \\u00e9 poss\\u00edvel usar a pasta de downloads \" + dir) + \". Conecte o disco ou escolha outra pasta.\"); }; return folderTrouble(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => (!desktop.get().DownloadDirSet), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(session) => { const sessionRuns = (s) => { return ((s.Screen !== \"home\") && (!isOver(s))); }; const isOver = (s$1) => { return (s$1.Link === \"ended\"); }; return (!sessionRuns(session.get())); }, [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\"]], [(desktop) => (desktop.get().MenuEntry === \"\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(changing) => (e) => { if ((!e.targetMatches(\"#addToMenu, #removeFromMenu\"))) { changing.set(false); } }, [\"sb\"]], [(desktop) => (desktop.get().MenuEntry === \"added\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(changing) => (e$) => { changing.set(true); $.dispatch(e$, \"drop:desktopCommand\", ({Type: \"setMenuEntry\", Id: \"\", On: true})); }, [\"sb\"]], [(desktop) => (desktop.get().MenuEntry !== \"added\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(changing) => (e$) => { changing.set(true); $.dispatch(e$, \"drop:desktopCommand\", ({Type: \"setMenuEntry\", Id: \"\", On: false})); }, [\"sb\"]], [(desktop) => (desktop.get().MenuEntry !== \"added\"), [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const appLink = (d) => { switch (true) { case (!onDesktop(d)): { return \"\"; } break; case (d.UpdateLink !== \"\"): { return d.UpdateLink; } break; case (d.Platform === \"windows\"): { return ((d.SiteOrigin + \"/downloads/\") + \"Drop-win_x64.exe\"); } break; default: { return ((d.SiteOrigin + \"/downloads/\") + \"Drop-linux_x64\"); } break; } }; const onDesktop = (d$1) => { return (d$1.Window !== \"\"); }; return appLink(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const onDesktop = (d) => { return (d.Window !== \"\"); }; return (!onDesktop(desktop.get())); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const isGone = (d) => { return ((d.Away !== \"\") && (d.Away !== \"connectionLost\")); }; return isGone(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(sheet) => (gone) => { if (gone) { $.byID(\"appMenu\").hidePopover(); $.byID(\"addMenu\").hidePopover(); sheet.set(({Name: \"gone\", PasteThere: false})); } }, [\"s{Name:t,PasteThere:b}\"]], [(sheet) => (sheet.get().Name === \"gone\"), [\"s{Name:t,PasteThere:b}\"]], [(heading) => (gone) => { if (gone) { heading.focus(); } }, [\"r\"]], [(desktop) => { const isGone = (d) => { return ((d.Away !== \"\") && (d.Away !== \"connectionLost\")); }; return (!isGone(desktop.get())); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const goneTitle = (d) => { switch (true) { case (d.Away === \"detached\"): { return \"O Drop est\\u00e1 aberto em outra aba\"; } break; case isGone(d): { return \"O Drop foi encerrado\"; } break; default: { return \"\"; } break; } }; const isGone = (d$1) => { return ((d$1.Away !== \"\") && (d$1.Away !== \"connectionLost\")); }; return goneTitle(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [(desktop) => { const goneHint = (d) => { switch (true) { case (d.Away === \"detached\"): { return \"Esta aba ficou parada. Continue na outra, ou recarregue esta para usar o Drop aqui.\"; } break; case isGone(d): { return \"Voc\\u00ea j\\u00e1 pode fechar esta p\\u00e1gina. Para usar o Drop de novo, abra o aplicativo.\"; } break; default: { return \"\"; } break; } }; const isGone = (d$1) => { return ((d$1.Away !== \"\") && (d$1.Away !== \"connectionLost\")); }; return goneHint(desktop.get()); }, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]], [() => (b, v_name, v_size) => {\nlet o = \"\";\no += \"<svg\";\no += b.cls([[(\"flex-none\"), true], [((size) => size)(v_size), true]]);\no += \" aria-hidden=\\\"true\\\"><use href=\\\"\";\no += b.esc(b.url(((name) => (($.file(\"2834351f1c30b994\") + \"#\") + name))(v_name)));\no += \"\\\"></use></svg>\";\nreturn o;\n}, []], [(c0) => (b) => {\nlet o = \"\";\no += b.list();\n{\n  const s1 = ((desktop) => desktop.get().Folders)(c0);\n  for (let i1 = 0; i1 < s1.length; i1++) {\n    const v_folder = s1[i1];\n    b.row(o.length, ((folder_Id) => folder_Id)(v_folder[\"Id\"]));\n    o += \"<li data-templstack-key=\\\"\";\n    o += b.esc(((folder_Id) => folder_Id)(v_folder[\"Id\"]));\n    o += \"\\\" class=\\\"flex max-w-full items-center gap-2 rounded-field bg-base-100 pl-3.5\\\">\";\n    o += b.component(\"c157f672.46\", (\"folder\"), (\"size-5.5 text-primary-text\"));\n    o += \"<span class=\\\"truncate font-semibold\\\" dir=\\\"ltr\\\" title=\\\"\";\n    o += b.esc(((folder_Name) => folder_Name)(v_folder[\"Name\"]));\n    o += \"\\\">\";\n    o += b.esc(((folder_Name) => folder_Name)(v_folder[\"Name\"]));\n    o += \"</span> <span class=\\\"rounded-full bg-success-soft px-2.5 py-0.5 text-sm font-semibold text-success-text\\\">\";\n    o += b.esc((\"Acompanhando\"));\n    o += \"</span> <button type=\\\"button\\\" class=\\\"btn btn-square btn-ghost\\\" title=\\\"\";\n    o += b.esc((\"Remover\"));\n    o += \"\\\" aria-label=\\\"\";\n    o += b.esc(((folder_Name) => (\"Remover: \" + folder_Name))(v_folder[\"Name\"]));\n    o += \"\\\"\";\n    o += b.on(\"e\", \"click\", \"c157f672.11\", [v_folder[\"Id\"]]);\n    o += \">\";\n    o += b.component(\"c157f672.46\", (\"close\"), (\"size-5.5\"));\n    o += \"</button></li>\";\n    b.rowEnd(o.length);\n  }\n}\no += b.listEnd();\nreturn o;\n}, [\"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}\"]]]")
+	templstackref.RegisterCaptures("c157f672", [][]string{{"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}", "s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}", "s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"t"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}", "s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Name:t,PasteThere:b}"}, {"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}", "s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}", "s{Name:t,PasteThere:b}"}, {"[{Code:t,Text:t}]", "s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {"s{Name:t,PasteThere:b}"}, {"s{Name:t,PasteThere:b}"}, {"t"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"t"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"sb"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"sb"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"sb"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"sb"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Name:t,PasteThere:b}"}, {"s{Name:t,PasteThere:b}"}, {"r"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}, {}, {"s{Window:t,Platform:t,SiteOrigin:t,DownloadDir:t,DownloadDirSet:b,DownloadDirOk:b,MenuEntry:t,UpdateLink:t,Folders:[{Id:t,Name:t}],Away:t}"}})
 }

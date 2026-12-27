@@ -125,6 +125,21 @@ templ downloadDirButton(id, label, command string, session Signal[Session]) {
 // desktopSettings are the rows of the desktop app in the settings. Unlike the
 // ones above them, they act at once.
 templ desktopSettings(session Signal[Session], desktop Signal[Desktop]) {
+	// Whether a button of the menu setting was used and nothing else got the focus.
+	{{ changing := State(ctx, false) }}
+	// The button that was used is disabled or gone with the new state.
+	@Effect(desktop.Get().MenuEntry, func(entry string) {
+		if !changing.Get() {
+			return
+		}
+		changing.Set(false)
+		if entry == "added" {
+			ElementByID("menuEntryAdded").Focus()
+		} else {
+			// Not on the other button, where a second Enter would undo the first.
+			ElementByID("menuEntryTitle").Focus()
+		}
+	})
 	<section id="downloadDir" class="grid grid-cols-1 gap-2 border-t border-base-300 pt-4" aria-labelledby="downloadDirTitle" hidden?={ !onDesktop(desktop.Get()) }>
 		<h3 id="downloadDirTitle" class="font-semibold">{ text.DownloadDir }</h3>
 		<p id="downloadDirPath" class="wrap-anywhere text-muted" dir="ltr">{ desktop.Get().DownloadDir }</p>
@@ -138,14 +153,43 @@ templ desktopSettings(session Signal[Session], desktop Signal[Desktop]) {
 		</div>
 		<p class="text-sm text-muted" hidden?={ !sessionRuns(session.Get()) }>{ text.DownloadDirInSession }</p>
 	</section>
-	<section id="menuEntry" class="grid grid-cols-1 gap-2 border-t border-base-300 pt-4" aria-labelledby="menuEntryTitle" hidden?={ desktop.Get().MenuEntry == "" }>
-		<h3 id="menuEntryTitle" class="font-semibold">{ text.MenuEntryTitle }</h3>
+	<section
+		id="menuEntry"
+		class="grid grid-cols-1 gap-2 border-t border-base-300 pt-4"
+		aria-labelledby="menuEntryTitle"
+		hidden?={ desktop.Get().MenuEntry == "" }
+		// Not on blur: a button that goes away with the new state loses the focus first.
+		{ on.Window(on.FocusIn(func(e Event) {
+			if !e.TargetMatches("#addToMenu, #removeFromMenu") {
+				changing.Set(false)
+			}
+		}))... }
+	>
+		<h3 id="menuEntryTitle" class="font-semibold outline-none!" tabindex="-1">{ text.MenuEntryTitle }</h3>
 		// One button for both would undo with a second click what the first one did.
 		<div class="flex flex-wrap gap-2">
-			<button type="button" id="addToMenu" class="btn border-base-300 bg-base-100 text-base" disabled?={ desktop.Get().MenuEntry == "added" } { on.Click(func() { Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry", On: true}) })... }>{ text.AddToMenu }</button>
-			<button type="button" id="removeFromMenu" class="btn border-base-300 bg-base-100 text-base" hidden?={ desktop.Get().MenuEntry != "added" } { on.Click(func() { Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry"}) })... }>{ text.RemoveFromMenu }</button>
+			<button
+				type="button"
+				id="addToMenu"
+				class="btn border-base-300 bg-base-100 text-base"
+				disabled?={ desktop.Get().MenuEntry == "added" }
+				{ on.Click(func() {
+					changing.Set(true)
+					Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry", On: true})
+				})... }
+			>{ text.AddToMenu }</button>
+			<button
+				type="button"
+				id="removeFromMenu"
+				class="btn border-base-300 bg-base-100 text-base"
+				hidden?={ desktop.Get().MenuEntry != "added" }
+				{ on.Click(func() {
+					changing.Set(true)
+					Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry"})
+				})... }
+			>{ text.RemoveFromMenu }</button>
 		</div>
-		<p id="menuEntryAdded" class="text-sm text-muted" hidden?={ desktop.Get().MenuEntry != "added" }>{ text.MenuEntryAdded }</p>
+		<p id="menuEntryAdded" class="text-sm text-muted outline-none!" tabindex="-1" hidden?={ desktop.Get().MenuEntry != "added" }>{ text.MenuEntryAdded }</p>
 	</section>
 }
 

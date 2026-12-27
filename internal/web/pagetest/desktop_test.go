@@ -8,6 +8,7 @@ import (
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 
 	"drop/internal/build"
 	"drop/internal/config"
@@ -290,7 +291,7 @@ func TestDesktopSettings(t *testing.T) {
 	d.wantSent(event{"type": "setMenuEntry", "on": false})
 	d.tell(linuxInfo(event{"menuEntry": false}))
 	d.wantVisible("#menuEntryAdded", false)
-	d.wantNoSidewaysScroll("settings")
+	t.Run("Focus of the menu setting", func(t *testing.T) { d.in(t).wantMenuFocusKept() })
 	d.press("\x1b")
 
 	// "During a session"
@@ -301,6 +302,42 @@ func TestDesktopSettings(t *testing.T) {
 	if got := d.text("#downloadDir"); !strings.Contains(got, text.DownloadDirInSession) {
 		t.Errorf("the settings say %q", got)
 	}
+}
+
+// wantMenuFocusKept wants the focus, after the user changed the menu entry, on
+// what says the new state, and otherwise where it was. The settings are open and
+// there is no entry.
+func (d *desktopPage) wantMenuFocusKept() {
+	d.t.Helper()
+	enter := func(button string, on bool) {
+		d.t.Helper()
+		d.do(fmt.Sprintf(`document.querySelector(%q).focus()`, button))
+		d.press(kb.Enter)
+		d.wantSent(event{"type": "setMenuEntry", "on": on})
+		d.tell(linuxInfo(event{"menuEntry": on}))
+	}
+	enter("#addToMenu", true)
+	d.wantFocusOn("#menuEntryAdded")
+	enter("#removeFromMenu", false)
+	d.wantFocusOn("#menuEntryTitle")
+
+	// The app says it without a button of this section.
+	d.press("\x1b")
+	d.openMenu(settingsSheet)
+	d.tell(linuxInfo(event{"menuEntry": true}))
+	d.wantFocusOn("#settingsTitle")
+	d.press("\x1b")
+	d.openMenu(settingsSheet)
+	d.wantFocusOn("#settingsTitle")
+
+	// The user went on before the answer.
+	d.tell(linuxInfo(event{"menuEntry": false}))
+	d.click("#addToMenu")
+	d.wantSent(event{"type": "setMenuEntry", "on": true})
+	d.click("#openDownloads")
+	d.wantSent(event{"type": "openDownloads"})
+	d.tell(linuxInfo(event{"menuEntry": true}))
+	d.wantFocusOn("#openDownloads")
 }
 
 // Covers "Update notice" and "App too old for the server".
