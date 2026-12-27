@@ -207,7 +207,7 @@ export const tests = {
     equal(fields(made, 45, 4, 4, 4, 4), [0x08074b50, 0x3610a686, 10, 5]);
     // The central header: made on Unix, and the mode of a regular file.
     equal(fields(made, 65, 2, 2), [0x0314, 20]);
-    equal(fields(made, 99, 4), [0x81a40000]);
+    equal(fields(made, 99, 4), [0x81800000]);
   },
   anEmptyArchive() {
     const made = write([]);

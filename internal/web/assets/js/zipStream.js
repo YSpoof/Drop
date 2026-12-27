@@ -19,8 +19,10 @@ const methodDeflate = 8;
 // "Version made by" also names the system whose rules an entry follows: from one
 // made on MS-DOS, unzip reads the name in an old code page, UTF-8 flag or not.
 const hostUnix = 3;
-// The external attributes of an entry made on Unix: a regular file, -rw-r--r--.
-const fileAttributes = (0o100644 << 16) >>> 0;
+// The external attributes of an entry made on Unix: a regular file, -rw-------.
+// unzip gives a file exactly this mode, whatever the user's umask is, so it is the
+// one that never opens a received file to other users of the computer.
+const fileAttributes = (0o100600 << 16) >>> 0;
 // The content of a stored block of deflate, and the bytes in front of it.
 const maxBlock = 0xffff;
 const blockHeaderLength = 5;

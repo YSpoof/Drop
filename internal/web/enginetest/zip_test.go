@@ -89,8 +89,8 @@ func checkEntry(raw []byte, f *zip.File, want savedFile) error {
 	}
 	// Made on Unix, which is what makes unzip take the name as UTF-8, by the
 	// version that reads it; and so with the mode of a regular file.
-	if made := 3<<8 | f.ReaderVersion; f.CreatorVersion != made || f.Mode() != 0o644 {
-		return fmt.Errorf("made by %#x with mode %v, want %#x with -rw-r--r--", f.CreatorVersion, f.Mode(), made)
+	if made := 3<<8 | f.ReaderVersion; f.CreatorVersion != made || f.Mode() != 0o600 {
+		return fmt.Errorf("made by %#x with mode %v, want %#x with -rw-------", f.CreatorVersion, f.Mode(), made)
 	}
 	size := uint64(len(want.Data))
 	method, packed := zip.Store, size
