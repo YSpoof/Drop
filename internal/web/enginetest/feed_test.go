@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -84,7 +85,25 @@ func feedServer(t *testing.T) (server *enginetest.Server, first, second string) 
 	// ports, such as that of discard.
 	serveSignaling(t, server, signaling.ICEServer{URLs: []string{"stun:127.0.0.1:2"}})
 	serveAddress(server)
+	serveWorker(server)
 	return server, server.URL + blank, strings.Replace(server.URL, "127.0.0.1", "localhost", 1) + blank
+}
+
+// serveWorker completes the service worker of the web app, which has no files to
+// keep here.
+func serveWorker(server *enginetest.Server) {
+	server.Handle("/worker/serviceWorkerBuild.js", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `export const version = "testBuild", buildFiles = [], publicFiles = [];`)
+	}))
+}
+
+// openWithWorker opens a page that the service worker of the web app controls.
+func openWithWorker(t *testing.T, b *enginetest.Browser, url string) *enginetest.Page {
+	t.Helper()
+	p := b.Open(t, url)
+	enginetest.Eval[any](t, p, `void navigator.serviceWorker.register("/worker/serviceWorker.js", {type: "module", scope: "/"})`)
+	p.Wait(t, `navigator.serviceWorker.controller`)
+	return p
 }
 
 // feedPair opens a host and a guest with an open link.
@@ -92,8 +111,8 @@ func feedPair(t *testing.T) (b *enginetest.Browser, host, guest feedTab, code st
 	t.Helper()
 	_, first, second := feedServer(t)
 	b = enginetest.NewProfile(t).Start(t)
-	host = startFeed(t, b.Open(t, first), `defaultName: "Host"`)
-	guest = startFeed(t, b.Open(t, second), `defaultName: "Guest"`)
+	host = startFeed(t, openWithWorker(t, b, first), `defaultName: "Host"`)
+	guest = startFeed(t, openWithWorker(t, b, second), `defaultName: "Guest"`)
 	host.run(`tab.send("host")`)
 	host.Wait(t, `tab.last("code")`)
 	code = enginetest.Eval[string](t, host.Page, `tab.last("code").code`)
@@ -174,16 +193,13 @@ func TestFeedTransfer(t *testing.T) {
 		t.Errorf("the folder is saved as %q", download.Name)
 	}
 	checkFolder(t, download.Path, folder)
-	guest.Wait(t, `tab.last("copyState", {name: "photos.zip"})`)
-	guest.want(`tab.last("copyState").ids.toSorted()`,
-		enginetest.Eval[string](t, guest.Page, `JSON.stringify(tab.offers(`+names+`).toSorted())`))
+	guest.Wait(t, `tab.offers(`+names+`).every((id) => tab.last("receivedState", {id, state: "done", again: true}))`)
 
-	// Save again, and as something else than before.
-	guest.run(`tab.send("save", {ids: tab.offers("photos/a.jpg")})`)
+	// Download again, and as something else than before.
+	guest.run(`tab.send("pull", {ids: tab.offers("photos/a.jpg")})`)
 	wantDownload(t, b, "a.jpg", folder["photos/a.jpg"])
-	guest.Wait(t, `tab.last("copyState", {name: "a.jpg"})`)
 
-	host.Wait(t, `tab.seen.filter(({type, state}) => type === "ownState" && state === "delivered").length === 5`)
+	host.Wait(t, `tab.seen.filter(({type, state}) => type === "ownState" && state === "delivered").length === 6`)
 	for _, p := range []feedTab{host, guest} {
 		p.Wait(t, `tab.last("transfersEnded")`)
 		p.want(`tab.allPlain()`, "true")
@@ -196,17 +212,9 @@ func TestFeedTransfer(t *testing.T) {
 	}
 }
 
-// manyFiles is a pair whose host offers more files than Chrome saves at once.
-type manyFiles struct {
-	b     *enginetest.Browser
-	guest feedTab
-	files map[string][]byte
-	// offers is the expression with the ids of the items of the guest.
-	offers string
-}
-
-func offerManyFiles(t *testing.T) manyFiles {
-	t.Helper()
+// Each file is a download of its own, and Chrome drops object URLs that a page
+// saves after the tenth within a second.
+func TestFeedManyFilesFinishTogether(t *testing.T) {
 	b, host, guest, _ := feedPair(t)
 	dir := t.TempDir()
 	files := map[string][]byte{}
@@ -220,89 +228,13 @@ func offerManyFiles(t *testing.T) manyFiles {
 	host.drop(paths...)
 	offers := `tab.offers("` + strings.Join(names, `", "`) + `")`
 	guest.Wait(t, offers+`.every(Boolean)`)
-	return manyFiles{b, guest, files, offers}
-}
+	guest.run(`for (const id of ` + offers + `) tab.send("pull", {ids: [id]})`)
 
-// pullEach pulls each file on its own, so each is a batch of its own.
-func (m manyFiles) pullEach() {
-	m.guest.t.Helper()
-	m.guest.run(`for (const id of ` + m.offers + `) tab.send("pull", {ids: [id]})`)
-}
-
-// download returns the name of the next download and its content.
-func (m manyFiles) download(t *testing.T) (name, path string, data []byte) {
-	t.Helper()
-	download := m.b.Download(t)
-	data, err := os.ReadFile(download.Path)
-	if err != nil {
-		t.Fatal(err)
+	// One after the other, in the order of the commands.
+	for _, name := range names {
+		wantDownload(t, b, name, files[name])
 	}
-	return download.Name, download.Path, data
-}
-
-func (m manyFiles) check(t *testing.T, downloaded map[string][]byte) {
-	t.Helper()
-	for name, want := range m.files {
-		t.Run(name, func(t *testing.T) {
-			if data, ok := downloaded[name]; !ok || !bytes.Equal(data, want) {
-				t.Errorf("downloaded: %t, with %d bytes, want %d", ok, len(data), len(want))
-			}
-		})
-	}
-}
-
-// Chrome drops the downloads of a tab after the tenth within a second.
-func TestFeedManyFilesFinishTogether(t *testing.T) {
-	m := offerManyFiles(t)
-	m.pullEach()
-
-	downloaded := map[string][]byte{}
-	for range m.files {
-		name, _, data := m.download(t)
-		downloaded[name] = data
-	}
-	m.check(t, downloaded)
-	m.guest.Wait(t, m.offers+`.every((id) => tab.seen.some(({type, state, ids}) => (
-		type === "copyState" && state === "saved" && ids.includes(id))))`)
-}
-
-// The files that still wait for their turn are saved as one zip, before the
-// interface has cleared the lists.
-func TestFeedSessionEndsWhileFilesWait(t *testing.T) {
-	m := offerManyFiles(t)
-	m.guest.run(`const left = new Set(` + m.offers + `);
-		tab.feed.subscribe(({type, id, state}) => {
-			if (type === "sessionEnded") tab.send("clear");
-			if (type === "receivedState" && state === "done" && left.delete(id) && left.size === 0) tab.send("end");
-		});`)
-	m.pullEach()
-
-	downloaded := map[string][]byte{}
-	for zipped := false; !zipped; {
-		name, path, data := m.download(t)
-		if zipped = strings.HasSuffix(name, ".zip"); !zipped {
-			downloaded[name] = data
-			continue
-		}
-		archive, err := zip.OpenReader(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer archive.Close()
-		for _, entry := range archive.File {
-			reader, err := entry.Open()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, ok := downloaded[entry.Name]; ok {
-				t.Errorf("%s is saved twice", entry.Name)
-			}
-			if downloaded[entry.Name], err = io.ReadAll(reader); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	m.check(t, downloaded)
+	guest.Wait(t, offers+`.every((id) => tab.last("receivedState", {id, state: "done"}))`)
 }
 
 func checkFolder(t *testing.T, path string, want map[string][]byte) {
@@ -354,12 +286,13 @@ func TestFeedReloadedGuest(t *testing.T) {
 	host.Wait(t, `tab.last("linkState").state === "connected"`)
 	host.want(`[tab.last("linkState").peer, tab.last("linkState").deviceId]`, fmt.Sprintf(`["restarted",%q]`, peer))
 	host.want(`tab.last("sessionEnded") ?? null`, "null")
-	// The file is there, and it was saved.
-	guest.Wait(t, `tab.last("copyState")`)
-	guest.want(`tab.last("copyState")`,
-		`{"type":"copyState","ids":`+enginetest.Eval[string](t, guest.Page, `JSON.stringify(tab.offers("a.bin"))`)+`,"state":"saved"}`)
+	// The tab remembers the file, so it is not transferred, and can be downloaded
+	// again.
+	guest.Wait(t, `tab.last("receivedState")`)
+	guest.want(`tab.last("receivedState")`, `{"type":"receivedState","id":`+
+		enginetest.Eval[string](t, guest.Page, `JSON.stringify(tab.offers("a.bin")[0])`)+`,"state":"done","again":true}`)
 	host.Wait(t, `tab.last("ownState").state === "delivered"`)
-	guest.run(`tab.send("save", {ids: tab.offers("a.bin")})`)
+	guest.run(`tab.send("pull", {ids: tab.offers("a.bin")})`)
 	wantDownload(t, b, "a.bin", data)
 }
 
@@ -516,8 +449,9 @@ func TestFeedInsecurePage(t *testing.T) {
 		t.Fatal("the page is a secure context")
 	}
 	tab := startFeed(t, p, "")
-	tab.want(`tab.last("browserInfo")`,
-		`{"type":"browserInfo","storage":"memory","fileLimit":536870912,"saveByTap":false,"missing":["secureContext"]}`)
+	// Such a page has no service worker either.
+	tab.Wait(t, `tab.last("browserInfo").fileLimit`)
+	tab.want(`tab.last("browserInfo")`, `{"type":"browserInfo","fileLimit":536870912,"missing":["secureContext"]}`)
 	tab.run(`tab.send("host")`)
 	tab.want(`tab.last("commandFailed")`, `{"type":"commandFailed","command":"host","reason":"unsupported"}`)
 }
@@ -527,33 +461,20 @@ func TestFeedPageInfo(t *testing.T) {
 	b := enginetest.NewProfile(t).Start(t)
 
 	p := b.Open(t, page)
-	enginetest.Eval[any](t, p, `void (StorageManager.prototype.getDirectory =
-		() => Promise.reject(new DOMException("private", "SecurityError")))`)
-	startFeed(t, p, "").want(`tab.last("browserInfo")`,
-		`{"type":"browserInfo","storage":"memory","fileLimit":536870912,"saveByTap":false,"missing":[]}`)
+	enginetest.Eval[any](t, p, `void Object.defineProperty(navigator, "serviceWorker", {
+		get() { throw new DOMException("private", "SecurityError"); },
+	})`)
+	private := startFeed(t, p, "")
+	private.Wait(t, `tab.last("browserInfo").fileLimit`)
+	private.want(`tab.last("browserInfo")`, `{"type":"browserInfo","fileLimit":536870912,"missing":[]}`)
 
-	// A policy of the site or an extension blocks the worker of the storage.
-	p = b.Open(t, page)
-	enginetest.Eval[any](t, p, `{
-		const {Worker} = window;
-		window.Worker = class extends Worker {
-			constructor(url, options) { super("data:text/javascript,import 'data:,('", options); }
-		};
-		undefined;
-	}`)
-	blocked := startFeed(t, p, "")
-	b.Problems() // The browser reports the worker too.
-	blocked.want(`tab.last("browserInfo").missing`, `["storage"]`)
-	blocked.run(`tab.send("host"); tab.send("setName", {name: "Ana"})`)
-	blocked.want(`tab.seen.slice(-2).map(({type, reason}) => [type, reason ?? ""])`,
-		`[["commandFailed","unsupported"],["settings",""]]`)
-	p.Reload(t)
-	startFeed(t, p, "").want(`tab.last("browserInfo").missing`, `[]`)
+	usual := startFeed(t, openWithWorker(t, b, page), "")
+	usual.want(`tab.seen.filter(({type}) => type === "browserInfo")`, `[{"type":"browserInfo","missing":[]}]`)
 
 	p = b.Open(t, page)
 	enginetest.Eval[any](t, p, `delete Promise.withResolvers`)
 	old := startFeed(t, p, "")
-	old.want(`tab.last("browserInfo").missing`, `["language"]`)
+	old.want(`tab.last("browserInfo")`, `{"type":"browserInfo","missing":["language"]}`)
 	old.run(`tab.send("join", {code: "4821"}); tab.send("addText", {text: "a"}); tab.send("setName", {name: "Ana"})`)
 	old.want(`tab.seen.slice(-3).map(({type, reason}) => [type, reason ?? ""])`,
 		`[["commandFailed","unsupported"],["commandFailed","unsupported"],["settings",""]]`)

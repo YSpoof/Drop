@@ -469,6 +469,13 @@ const limits = {
     await page.send(pullOf("1"));
     await page.ui.expect(refusedPull("fileLimit"));
     equal([page.peer.messages, page.isRunning], [[], false]);
+    // The limit also holds for the engine after a clear.
+    await page.send({type: "end"}, {type: "clear"});
+    await page.linkedGuest();
+    await page.peer.tell(largeOffer("1", 600));
+    await page.ui.take();
+    await page.send(pullOf("1"));
+    await page.ui.expect(refusedPull("fileLimit"));
   },
 
   async severalFilesTooLargeTogether() {
