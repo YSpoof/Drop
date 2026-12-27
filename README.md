@@ -224,6 +224,10 @@ No Linux, se o sistema não tiver o portal de arquivos (`xdg-desktop-portal`), a
 
 Nas **Configurações**, **Adicionar ao menu** (só no Linux) cria o item do Drop no menu de aplicativos e permite abrir arquivos com ele; **Remover do menu** apaga o item. Se você mover o programa, abra-o uma vez do novo lugar para o item ser corrigido.
 
+Com o item no menu, o painel mostra a janela com o nome e o ícone do Drop; sem ele, com o nome do navegador.
+
+Quando as transferências acabam e a janela do Drop não está visível ou não é a janela ativa, uma notificação aparece, sem pedir permissão. Ela é enviada pelo navegador que mostra a janela, e por isso traz o nome dele. **Avisar quando terminar**, nas Configurações, desliga.
+
 ### Navegadores
 
 É preciso a versão 119 ou mais nova. O Drop usa o primeiro que funcionar, nesta ordem:
