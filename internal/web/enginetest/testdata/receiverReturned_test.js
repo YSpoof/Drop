@@ -269,6 +269,117 @@ const acrossTests = {
   },
 };
 
+// An engine whose zip of three files was interrupted, and the next link of the same
+// device, on which nothing is offered yet.
+async function returning(session) {
+  const offers = await offersOf(3);
+  const all = await receiving(offers);
+  all.engine.pull(ids);
+  all.peer.sendAll(1, small);
+  await settle();
+  const next = await reconnected(all.subject, all.peer, session);
+  await all.subject.take();
+  return {...all, offers, next};
+}
+
+const repeatedOffersTests = {
+  // Files pulled before the peer has repeated their offers
+
+  async zipPulledDuringTheOffers() {
+    const {subject, engine, next, offers} = await returning();
+    next.tell(offers[0]);
+    await subject.expect();
+    engine.pull(ids);
+    await subject.expect(...ids.map((id) => state(id, "pulled")));
+    next.tell(offers[1], offers[2]);
+    await next.expect();
+    await subject.expect();
+    next.tell(offersEnd);
+    await next.expect(pull([id1, 1], [id2, 2], [id3, 3]));
+    await subject.expect(offersEnd);
+    for (const stream of [1, 2, 3]) next.sendAll(stream, small);
+    await next.expectAnswers(...ids.map(ack));
+    equal(subject.downloaded(), [["photos.zip", "aborted"], ["photos.zip", "ended"]]);
+  },
+
+  async filePulledBeforeItsOffer() {
+    const {subject, engine, next, offers} = await returning();
+    engine.pull([id2]);
+    await subject.expect(state(id2, "pulled"));
+    next.tell(...offers);
+    await next.expect();
+    next.tell(offersEnd);
+    await next.expect(pull([id2, 1]));
+    await subject.expect(offersEnd);
+    next.sendAll(1, small);
+    await next.expectAnswers(ack(id2));
+    equal(subject.downloaded(), [["photos.zip", "aborted"], ["2", "ended"]]);
+  },
+
+  async pulledFileIsNotOfferedAgain() {
+    const {subject, engine, next, offers} = await returning();
+    engine.pull(ids);
+    await subject.expect(...ids.map((id) => state(id, "pulled")));
+    next.tell(offers[2], offers[0], offersEnd);
+    await next.expect(pull([id1, 1], [id3, 2]));
+    await subject.expect(offerRemoved(id2), offersEnd);
+    engine.pull([id2]);
+    await next.expect();
+    await subject.expect();
+  },
+
+  async senderRestartedBeforeThePull() {
+    const {subject, engine, next, offers} = await returning("b");
+    engine.pull([id2, id1]);
+    await subject.take();
+    next.tell({...offers[0], id: id4}, {...offers[1], id: repeatId(5)}, offersEnd);
+    await next.expect(pull([repeatId(5), 1], [id4, 2]));
+  },
+
+  async stoppedBeforeItsOffer() {
+    const {subject, engine, next, offers} = await returning();
+    engine.pull([id1, id2]);
+    engine.stop([id1]);
+    await subject.expect(state(id1, "pulled"), state(id2, "pulled"), state(id1, "available"));
+    next.tell(...offers, offersEnd);
+    await next.expect(pull([id2, 1]));
+    await subject.expect(offersEnd);
+  },
+
+  // The command was not sent, so it waits as one that is given without a link.
+  async linkLostBeforeOffersEnd() {
+    const {subject, engine, next, offers} = await returning();
+    next.tell(offers[0]);
+    await settle();
+    engine.pull([id1, id2]);
+    const last = await reconnected(subject, next);
+    await subject.expect(state(id1, "pulled"), state(id2, "pulled"));
+    last.tell(...offers, offersEnd);
+    await last.expect(pull([id1, 1], [id2, 2]));
+  },
+
+  // Another device cannot offer the file, and a finished one waits for its offer.
+  async filesThatCannotBePulled() {
+    const {subject, engine, next} = await returning();
+    next.link.lose();
+    const other = await subject.handshake("a", "other-device");
+    engine.pull(ids);
+    other.tell(offersEnd);
+    await subject.expect(offersEnd);
+    engine.pull(ids);
+    await other.expect(offersEnd);
+    await subject.expect();
+
+    const again = await finished();
+    const last = await reconnected(again.subject, again.peer);
+    await again.subject.take();
+    again.engine.pull([id1]);
+    last.tell(offersEnd);
+    await last.expect();
+    await again.subject.expect(offersEnd);
+  },
+};
+
 const offlineTests = {
   // Files pulled without a link
 
@@ -506,4 +617,4 @@ const finishedTests = {
   },
 };
 
-export const tests = {...lostTests, ...acrossTests, ...offlineTests, ...finishedTests};
+export const tests = {...lostTests, ...acrossTests, ...repeatedOffersTests, ...offlineTests, ...finishedTests};

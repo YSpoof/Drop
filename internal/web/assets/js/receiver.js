@@ -150,12 +150,16 @@ export function createReceiver({
     }
   }
 
+  // An item of an earlier link that the peer has not repeated yet, but still can.
+  const isAwaited = (item) => !conn.offersEnded && item.deviceId === conn.deviceId && !item.withdrawn;
+
   function canPull(item) {
-    if (!item.content || item.stream || item.waiting || (conn && !isOffered(item))) return false;
+    if (!item.content || item.stream || item.waiting) return false;
+    if (conn && !isOffered(item) && !isAwaited(item)) return false;
     return item.state === "available" || item.state === "failed" || item.again;
   }
 
-  // Lets files wait for their offers on the next link, or for the limit.
+  // Lets files wait for offersEnd, on this link or the next one, or for the limit.
   function wait(files) {
     waiting.push(files);
     for (const item of files) {
@@ -474,8 +478,9 @@ export function createReceiver({
   return {
     /**
      * Pulls files into one download, in this order: those that are available or
-     * failed, and finished ones that have `again`. Without a link they are pulled
-     * together when the same peer has offered them again. More than the limit is
+     * failed, and finished ones that have `again`. Without a link, or while the
+     * peer has not repeated all their offers, they wait, and those that it has
+     * offered again by offersEnd are pulled together. More than the limit is
      * refused as a whole with the event `commandFailed`.
      *
      * @param {string[]} ids
@@ -492,7 +497,7 @@ export function createReceiver({
         stopped.delete(item.id);
         refused.delete(item.identity);
       }
-      if (conn && limit !== undefined) start(files, false);
+      if (conn && limit !== undefined && files.every(isOffered)) start(files, false);
       else wait(files);
     },
 
