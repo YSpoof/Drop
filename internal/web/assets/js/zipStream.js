@@ -1,6 +1,9 @@
 // A zip without compression: the records of the format, and a writer whose files
 // arrive one after the other, so that the CRC-32 of each follows its content.
-// It only returns byte arrays, so it runs in a page and in a service worker.
+// The writer's entries are deflate streams of stored blocks only: a reader that
+// does not seek, as Java's and Android's ZipInputStream, finds the end of an
+// entry without its size only in deflate. It only returns byte arrays, so it
+// runs in a page and in a service worker.
 
 import {crc32Update} from "./crc32.js";
 
@@ -11,6 +14,11 @@ const descriptorFlag = 0x0008;
 const utf8Flag = 0x0800;
 const versionStore = 20;
 const versionZip64 = 45;
+const methodStore = 0;
+const methodDeflate = 8;
+// The content of a stored block of deflate, and the bytes in front of it.
+const maxBlock = 0xffff;
+const blockHeaderLength = 5;
 // The range of Date, which a time on the wire can leave.
 const maxDate = 8.64e15;
 const encoder = new TextEncoder();
@@ -72,25 +80,38 @@ function dosTime(milliseconds) {
  * @typedef {object} ZipHeader
  * @property {Uint8Array} name path in the zip in UTF-8, with "/" separators
  * @property {number} size bytes of the file
+ * @property {number} [compressed] bytes of the entry's data, at least `size`,
+ *   which it is when left out
+ * @property {number} [method] compression method, stored when left out
  * @property {number} crc CRC-32 of the file
  * @property {number} time modification time in milliseconds since 1970
  * @property {number} offset where the local header begins
  * @property {number} [flags] general purpose bits besides the UTF-8 one
  */
 
+// Whether both sizes take the 64-bit form, which the larger one decides.
+const isBig = ({size, compressed = size}, limit32) => compressed >= limit32;
+
 // The flags, method, time, CRC-32, both sizes and the name length are the same
 // in the local and the central header.
-function sharedFields({name, size, crc, time: modified, flags = 0}, limit32) {
-  const {time, day} = dosTime(modified);
-  const size32 = size >= limit32 ? max32 : size;
+function sharedFields(entry, limit32) {
+  const {name, size, compressed = size, method = methodStore, crc, flags = 0} = entry;
+  const {time, day} = dosTime(entry.time);
+  const big = isBig(entry, limit32);
   return [
-    [2, utf8Flag | flags], [2, 0], [2, time], [2, day],
-    [4, crc], [4, size32], [4, size32], [2, name.length],
+    [2, utf8Flag | flags], [2, method], [2, time], [2, day],
+    [4, crc], [4, big ? max32 : compressed], [4, big ? max32 : size], [2, name.length],
   ];
 }
 
-const versionOf = ({size, offset}, limit32) =>
-  size >= limit32 || offset >= limit32 ? versionZip64 : versionStore;
+// The sizes of an entry that takes the 64-bit form, in the order of the format.
+function bigSizes(entry, limit32) {
+  const {size, compressed = size} = entry;
+  return isBig(entry, limit32) ? [size, compressed] : [];
+}
+
+const versionOf = (entry, limit32) =>
+  isBig(entry, limit32) || entry.offset >= limit32 ? versionZip64 : versionStore;
 
 /**
  * The header in front of the content of an entry.
@@ -101,12 +122,11 @@ const versionOf = ({size, offset}, limit32) =>
  * @returns {Uint8Array}
  */
 export function localHeader(entry, limit32 = max32) {
-  const {name, size} = entry;
-  const extra = zip64Extra(size >= limit32 ? [size, size] : []);
+  const extra = zip64Extra(bigSizes(entry, limit32));
   const header = record([
     [4, 0x04034b50], [2, versionOf(entry, limit32)], ...sharedFields(entry, limit32), [2, extra.length],
   ]);
-  return join([header, name, extra]);
+  return join([header, entry.name, extra]);
 }
 
 /**
@@ -117,8 +137,8 @@ export function localHeader(entry, limit32 = max32) {
  * @returns {Uint8Array}
  */
 export function centralHeader(entry, limit32 = max32) {
-  const {name, size, offset} = entry;
-  const values = size >= limit32 ? [size, size] : [];
+  const {name, offset} = entry;
+  const values = bigSizes(entry, limit32);
   if (offset >= limit32) values.push(offset);
   const extra = zip64Extra(values);
   const version = versionOf(entry, limit32);
@@ -163,9 +183,19 @@ export function endRecords(count, centralOffset, centralSize, {limit32 = max32, 
 }
 
 // The CRC-32 and the sizes of an entry, behind its content.
-function descriptor({size, crc}) {
-  const width = size >= max32 ? 8 : 4;
-  return record([[4, 0x08074b50], [4, crc], [width, size], [width, size]]);
+function descriptor(entry) {
+  const width = isBig(entry, max32) ? 8 : 4;
+  return record([[4, 0x08074b50], [4, entry.crc], [width, entry.compressed], [width, entry.size]]);
+}
+
+// The bytes of a file as stored blocks: an empty file takes one block too.
+const deflatedLength = (size) => size + blockHeaderLength * Math.max(1, Math.ceil(size / maxBlock));
+
+// The header of the next stored block, with so many bytes of the file left: the
+// last-block bit, the length and its complement.
+function blockHeader(left) {
+  const length = Math.min(left, maxBlock);
+  return Uint8Array.of(left <= maxBlock ? 1 : 0, length, length >> 8, ~length, ~length >> 8);
 }
 
 /**
@@ -184,8 +214,11 @@ function plan(entries) {
     if (bytes.length > max16 || !Number.isSafeInteger(size) || size < 0) {
       throw new RangeError(`zip: no entry with a name of ${bytes.length} bytes and ${size} bytes of content`);
     }
-    const entry = {name: bytes, size, time, offset, crc: 0, flags: descriptorFlag};
-    offset += localHeader(entry).length + size + descriptor(entry).length;
+    const entry = {
+      name: bytes, size, compressed: deflatedLength(size), method: methodDeflate,
+      time, offset, crc: 0, flags: descriptorFlag,
+    };
+    offset += localHeader(entry).length + entry.compressed + descriptor(entry).length;
     centralSize += centralHeader(entry).length;
     return entry;
   });
@@ -208,17 +241,18 @@ export function zipLength(entries) {
 }
 
 /**
- * Writes the zip of the entries: for each one, in their order, next(), its
- * content() and endEntry(), and at the end finish(). What these return and the
- * chunks of the content, one after the other, are the zip. To stop, drop it.
+ * Writes the zip of the entries: for each one, in their order, next(), content()
+ * for each chunk of the file, and endEntry(), and at the end finish(). What
+ * these return, one after the other, is the zip. To stop, drop it.
  *
  * @typedef {object} ZipWriter
  * @property {() => Uint8Array} next begins the next entry and returns the bytes
  *   in front of its content
- * @property {(chunk: Uint8Array) => void} content counts a chunk of the content,
- *   which the caller emits itself
+ * @property {(chunk: Uint8Array) => Uint8Array[]} content returns the pieces to
+ *   emit for a chunk of the file: views of it, not copies, and the headers of
+ *   the blocks; throws when the content gets longer than announced
  * @property {() => Uint8Array} endEntry returns the bytes behind the content;
- *   throws when the content does not have the announced size
+ *   throws when the content is shorter than announced
  * @property {() => Uint8Array} finish returns the central directory and the end
  *   records; throws when entries are missing
  */
@@ -252,15 +286,28 @@ export function createZip(entries, {checksum = crc32Update} = {}) {
     },
     content(chunk) {
       const entry = begun();
+      if (chunk.length > entry.size - count) {
+        throw new Error(`zip: more content than the ${entry.size} bytes announced`);
+      }
       entry.crc = checksum(entry.crc, chunk);
-      count += chunk.length;
+      const pieces = [];
+      for (let at = 0; at < chunk.length;) {
+        const filled = count % maxBlock;
+        if (filled === 0) pieces.push(blockHeader(entry.size - count));
+        const take = Math.min(chunk.length - at, maxBlock - filled);
+        pieces.push(chunk.subarray(at, at + take));
+        at += take;
+        count += take;
+      }
+      return pieces;
     },
     endEntry() {
       const entry = begun();
       if (count !== entry.size) throw new Error(`zip: ${count} bytes of content, announced ${entry.size}`);
       current = null;
       ended++;
-      return descriptor(entry);
+      // No content has begun a block for an empty file.
+      return entry.size === 0 ? join([blockHeader(0), descriptor(entry)]) : descriptor(entry);
     },
     finish() {
       if (ended !== placed.length) throw new Error(`zip: ${ended} of ${placed.length} entries written`);

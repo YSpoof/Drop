@@ -31,6 +31,8 @@ type savedFile struct {
 	Stamp string `json:"stamp"`
 	// Zip64 is the length of the 64-bit values in the central header.
 	Zip64 int `json:"zip64"`
+	// Deflated tells that the entry is deflate of stored blocks, not stored.
+	Deflated bool `json:"deflated"`
 }
 
 // The zips of the page, read by another implementation of the format.
@@ -85,12 +87,16 @@ func checkEntry(raw []byte, f *zip.File, want savedFile) error {
 	if f.Name != want.Name || f.Flags&0x800 == 0 {
 		return fmt.Errorf("name %q with flags %#x, want %q in UTF-8", f.Name, f.Flags, want.Name)
 	}
-	if f.Method != zip.Store {
-		return fmt.Errorf("method %d", f.Method)
-	}
 	size := uint64(len(want.Data))
-	if f.UncompressedSize64 != size || f.CompressedSize64 != size {
-		return fmt.Errorf("sizes %d and %d, want %d", f.UncompressedSize64, f.CompressedSize64, size)
+	method, packed := zip.Store, size
+	if want.Deflated {
+		method, packed = zip.Deflate, deflatedLength(size)
+	}
+	if f.Method != method {
+		return fmt.Errorf("method %d, want %d", f.Method, method)
+	}
+	if f.UncompressedSize64 != size || f.CompressedSize64 != packed {
+		return fmt.Errorf("sizes %d and %d, want %d and %d", f.UncompressedSize64, f.CompressedSize64, size, packed)
 	}
 	if sum := crc32.ChecksumIEEE(want.Data); f.CRC32 != sum {
 		return fmt.Errorf("CRC-32 %08x, want %08x", f.CRC32, sum)
@@ -130,7 +136,7 @@ func checkEntry(raw []byte, f *zip.File, want savedFile) error {
 		local = binary.LittleEndian.AppendUint16(local, 1)
 		local = binary.LittleEndian.AppendUint16(local, 16)
 		local = binary.LittleEndian.AppendUint64(local, size)
-		local = binary.LittleEndian.AppendUint64(local, size)
+		local = binary.LittleEndian.AppendUint64(local, packed)
 	}
 	if header := append([]byte(want.Name), local...); !bytes.HasSuffix(raw[:offset], header) {
 		return fmt.Errorf("local header does not end with %x", header)

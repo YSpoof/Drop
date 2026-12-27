@@ -27,7 +27,8 @@ type streamedZip struct {
 func TestZipStreamRead(t *testing.T) {
 	p := openZipStream(t)
 	for _, name := range []string{
-		"oneSmallFile", "emptyArchive", "fileOfSizeZero", "unusualNames", "unevenChunks", "entries65536",
+		"oneSmallFile", "emptyArchive", "fileOfSizeZero", "unusualNames", "blockLimits", "unevenChunks",
+		"entries65536",
 	} {
 		t.Run(name, func(t *testing.T) {
 			made := enginetest.Eval[streamedZip](t, p,
@@ -50,6 +51,12 @@ func openZipStream(t *testing.T) *enginetest.Page {
 	return p
 }
 
+// The bytes of a file of size bytes as stored blocks of deflate: at most 65535
+// bytes in each, behind 5 bytes of header, and one block for an empty file.
+func deflatedLength(size uint64) uint64 {
+	return size + 5*max(1, (size+0xfffe)/0xffff)
+}
+
 // Go's reader takes only the CRC-32 of a data descriptor, so the whole record
 // behind each content is compared here.
 func checkDescriptors(t *testing.T, made streamedZip) {
@@ -63,19 +70,18 @@ func checkDescriptors(t *testing.T, made streamedZip) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		size := uint32(f.UncompressedSize64)
 		var want []byte
-		for _, field := range []uint32{0x08074b50, f.CRC32, size, size} {
-			want = binary.LittleEndian.AppendUint32(want, field)
+		for _, field := range []uint64{0x08074b50, uint64(f.CRC32), f.CompressedSize64, f.UncompressedSize64} {
+			want = binary.LittleEndian.AppendUint32(want, uint32(field))
 		}
-		if !bytes.HasPrefix(made.Zip[offset+int64(size):], want) {
+		if !bytes.HasPrefix(made.Zip[offset+int64(f.CompressedSize64):], want) {
 			t.Fatalf("%q: no descriptor %x behind the content", f.Name, want)
 		}
 	}
 }
 
-// sparseZip is a zip of which only the records are known, its contents are
-// zeros.
+// sparseZip is a zip of which only the records and the small contents are
+// known, the rest is zeros.
 type sparseZip struct {
 	Length int64 `json:"length"`
 	Pieces []struct {
@@ -117,15 +123,16 @@ func TestZipStreamReadZip64(t *testing.T) {
 	for i, want := range []struct {
 		size   uint64
 		offset int64
-	}{{big, first}, {3, first + big + 24 + 30 + 1}} {
+	}{{big, first}, {3, first + int64(deflatedLength(big)) + 24 + 30 + 1}} {
 		f := r.File[i]
 		offset, err := f.DataOffset()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f.UncompressedSize64 != want.size || f.CompressedSize64 != want.size || offset != want.offset {
-			t.Errorf("entry %d: %d and %d bytes at %d, want %d at %d",
-				i, f.UncompressedSize64, f.CompressedSize64, offset, want.size, want.offset)
+		packed := deflatedLength(want.size)
+		if f.UncompressedSize64 != want.size || f.CompressedSize64 != packed || offset != want.offset {
+			t.Errorf("entry %d: %d and %d bytes at %d, want %d and %d at %d",
+				i, f.UncompressedSize64, f.CompressedSize64, offset, want.size, packed, want.offset)
 		}
 	}
 	// Reading the small one to its end compares its CRC-32.
