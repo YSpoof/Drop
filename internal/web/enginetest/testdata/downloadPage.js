@@ -13,6 +13,17 @@ globalThis.sent = {};
 globalThis.takeovers = 0;
 globalThis.modeOf = () => downloads.mode;
 globalThis.abortFile = (id) => sinks.get(id).abort();
+/** Ends a file that was sent with `hold`, and notes its end. */
+globalThis.endFile = (id) => note(id, sinks.get(id).end());
+
+async function note(id, end) {
+  try {
+    await end;
+    globalThis.ends[id] = "done";
+  } catch (error) {
+    globalThis.ends[id] = error.reason ?? String(error);
+  }
+}
 
 // Not awaited: a registration waits for a worker that is being installed.
 void navigator.serviceWorker.register("/worker/serviceWorker.js", {type: "module", scope: "/", updateViaCache: "none"});
@@ -35,8 +46,9 @@ globalThis.ready = true;
  * @param {number} [options.stall] one pause of so many ms after the first half
  */
 globalThis.sendFile = async ({id, name, size, bytes = size, hold = false, every = 0, stall = 0}) => {
+  let sink;
   try {
-    const sink = await downloads.open({name, size});
+    sink = await downloads.open({name, size});
     sinks.set(id, sink);
     for (let at = 0; at < bytes; at += 256 * kib) {
       const to = Math.min(at + 256 * kib, bytes);
@@ -45,10 +57,9 @@ globalThis.sendFile = async ({id, name, size, bytes = size, hold = false, every 
       if (every) await pause(every);
       if (stall && at < bytes / 2 && to >= bytes / 2) await pause(stall);
     }
-    if (hold) return;
-    await sink.end();
-    globalThis.ends[id] = "done";
   } catch (error) {
     globalThis.ends[id] = error.reason ?? String(error);
+    return;
   }
+  if (!hold) await note(id, sink.end());
 };

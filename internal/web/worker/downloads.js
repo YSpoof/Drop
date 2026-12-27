@@ -72,6 +72,7 @@ export function createDownloads({locks = navigator.locks, timers = globalThis} =
     const address = prefix + crypto.randomUUID();
     const queue = [];
     let received = 0;
+    let handedOut = 0;
     let complete = false;
     let over = false;
     let timer;
@@ -94,13 +95,17 @@ export function createDownloads({locks = navigator.locks, timers = globalThis} =
       controller.error(new Error(reason));
     }
 
+    // The last chunk waits for "end": Firefox tells of a cancel only when it gets
+    // another chunk, and a cancel that no chunk follows would pass for a whole file.
     function serve() {
       if (!wanted) return;
-      const chunk = queue.shift();
-      if (chunk) {
-        controller.enqueue(chunk);
-        port.postMessage({ack: chunk.byteLength});
-      } else if (complete && received === file.size) {
+      if (queue.length > 0) {
+        const {byteLength} = queue[0];
+        if (!complete && handedOut + byteLength === file.size) return;
+        handedOut += byteLength;
+        controller.enqueue(queue.shift());
+        port.postMessage({ack: byteLength});
+      } else if (complete && handedOut === file.size) {
         controller.close();
         finish("done");
       } else {

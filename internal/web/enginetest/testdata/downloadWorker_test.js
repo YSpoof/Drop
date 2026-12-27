@@ -180,9 +180,8 @@ export const tests = {
     const sink = await site.open(8);
     await sink.write(content(0, 8));
     const reader = readerOf(site);
-    await reader.read(); // all bytes, but not the end
     const end = watch(sink.end());
-    await pause(30);
+    await reader.read(); // all bytes, but not the end
     sink.abort();
     await pause(30);
     equal(await readAll(reader), {parts: [], end: "error: aborted"});
@@ -207,6 +206,35 @@ export const tests = {
     await reader.read();
     await reader.cancel();
     await until(() => write.state === "canceled");
+  },
+
+  // Firefox runs cancel only at the next part, so there has to be one after "end".
+  async lastPartWaitsForTheEnd() {
+    const {answers, port, messages, leave} = await announce(12);
+    const reader = answers.answer(messages[0].address).body.getReader();
+    port.postMessage(content(0, 8).buffer);
+    port.postMessage(content(8, 12).buffer);
+    equal((await reader.read()).value, content(0, 8));
+    const last = reader.read();
+    const read = watch(last);
+    await pause(30);
+    equal([read.state, messages.slice(1)], ["pending", [{ack: 8}]]);
+    port.postMessage("end");
+    equal((await last).value, content(8, 12));
+    equal((await reader.read()).done, true);
+    await until(() => messages.at(-1) === "done");
+    leave();
+  },
+
+  async canceledBeforeTheEnd() {
+    const site = join();
+    const sink = await site.open(12);
+    await sink.write(content(0, 8));
+    await sink.write(content(8, 12));
+    const reader = readerOf(site);
+    await reader.read();
+    await reader.cancel();
+    equal((await throws(() => sink.end())).reason, "canceled");
   },
 
   async neverFetched() {

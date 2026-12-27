@@ -265,6 +265,35 @@ func TestDownloadThatFails(t *testing.T) {
 			waitForState(t, d, "canceled.bin", "canceled", 2*time.Second)
 			checkNothingWhole(t, d, "canceled.bin")
 		})
+		// Firefox tells the worker of it only with the next part of the file.
+		t.Run("canceled before the end", func(t *testing.T) {
+			for i := range 5 {
+				name := fmt.Sprintf("late%d.bin", i)
+				const size = 2 * mib
+				send(t, tab, file{ID: name, Name: name, Size: size, Hold: true})
+				waitUntil(t, "all of "+name, defaultTimeout, func() bool {
+					return stateOf(t, d, name) == "inProgress" && tab.eval(t, fmt.Sprintf("sent[%q] === %d", name, size)) == "true"
+				})
+				time.Sleep(300 * time.Millisecond) // the browser reads it
+				d.cancel(t, name)
+				time.Sleep(300 * time.Millisecond)
+				tab.eval(t, fmt.Sprintf("void endFile(%q)", name))
+				waitForSink(t, tab, name, "canceled", 5*time.Second)
+				waitForState(t, d, name, "canceled", 2*time.Second)
+				checkNothingWhole(t, d, name)
+			}
+		})
+		// The browser waits for the only part. Firefox shows a dialog for a stream that
+		// fails before its first byte, unless the page has removed the frame; a dialog
+		// fails the test.
+		t.Run("small file aborted before the end", func(t *testing.T) {
+			send(t, tab, file{ID: "tiny.bin", Name: "tiny.bin", Size: 8, Hold: true})
+			time.Sleep(time.Second)
+			tab.eval(t, `abortFile("tiny.bin")`)
+			time.Sleep(time.Second)
+			t.Logf("tiny.bin is %q in the browser", stateOf(t, d, "tiny.bin"))
+			checkNothingWhole(t, d, "tiny.bin")
+		})
 		t.Run("page closed", func(t *testing.T) {
 			tab = site.load(t, d)
 			send(t, tab, moving("closed.bin"))
