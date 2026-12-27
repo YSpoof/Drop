@@ -4,7 +4,8 @@
 //
 // Page to port: ArrayBuffers, then "end" or "abort".
 // Port to page: {address} once, {ack: bytes} for each chunk that the browser took,
-// "alive" for each keepalive, and one end: "done" or {failed: reason}.
+// "alive" for each keepalive, and one end: "done" or {failed: reason}. A size that
+// is no number of bytes fails at once, without an address.
 //
 // Browsers take a stream that closes early, and one that is too long, for a
 // finished file. So only a file of exactly the announced size is closed, and
@@ -15,6 +16,8 @@ const prefix = "/__download__/";
 const streamsLock = "dropDownloads";
 const fetchTime = 60_000;
 const lockPause = 1000;
+
+const isSize = (size) => Number.isSafeInteger(size) && size >= 0;
 
 function disposition(name) {
   const fallback = name.replace(/[^\x20-\x7E]+/g, "_").replace(/["\\]/g, "_");
@@ -62,6 +65,10 @@ export function createDownloads({locks = navigator.locks, timers = globalThis} =
    * @param {MessagePort} port
    */
   function announce(file, port) {
+    if (!isSize(file.size)) {
+      port.postMessage({failed: "size"});
+      return;
+    }
     const address = prefix + crypto.randomUUID();
     const queue = [];
     let received = 0;
@@ -93,7 +100,7 @@ export function createDownloads({locks = navigator.locks, timers = globalThis} =
       if (chunk) {
         controller.enqueue(chunk);
         port.postMessage({ack: chunk.byteLength});
-      } else if (complete) {
+      } else if (complete && received === file.size) {
         controller.close();
         finish("done");
       } else {
@@ -112,6 +119,10 @@ export function createDownloads({locks = navigator.locks, timers = globalThis} =
           complete = true;
           break;
         default:
+          if (!(data instanceof ArrayBuffer)) {
+            fail("size"); // nobody can say how many bytes it stands for
+            return;
+          }
           received += data.byteLength;
           queue.push(new Uint8Array(data));
       }

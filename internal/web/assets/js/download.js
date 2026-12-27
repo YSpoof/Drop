@@ -32,8 +32,9 @@ const clickTime = 60_000;
  * Why a download failed. `canceled`: the user or the browser ended it.
  * `refused`: the browser never asked for the file. `worker`: the service worker is
  * gone or was replaced, and the browser may show a cut file as finished. `size`:
- * the content has not the announced size. `aborted`: this page ended it.
- * `memory`: the file is too large to be held in memory.
+ * the content has not the announced size, or that is no number of bytes.
+ * `aborted`: this page ended it. `memory`: the file is too large to be held in
+ * memory.
  *
  * @typedef {"canceled" | "refused" | "worker" | "size" | "aborted" | "memory"} DownloadFailure
  */
@@ -360,13 +361,15 @@ export function createDownloads({
 
     /**
      * Opens a download, not before `mode` is known. It rejects with a
-     * DownloadError: `memory` for a file above `memoryLimit` without a worker,
-     * `aborted` when the page closes meanwhile.
+     * DownloadError: `size` for a size that is no number of bytes, `memory` for a
+     * file above `memoryLimit` without a worker, `aborted` when the page closes
+     * meanwhile.
      *
      * @param {DownloadFile} file
      * @returns {Promise<Sink>}
      */
     async open(file) {
+      if (!Number.isSafeInteger(file.size) || file.size < 0) throw new DownloadError("size");
       await decided;
       const stream = await openStream(file);
       if (closed) throw new DownloadError("aborted");

@@ -1,6 +1,6 @@
 // worker/downloads.js in a page, joined with js/download.js. The test is the
 // browser that asks for the addresses.
-import {equal} from "../harness/assert.js";
+import {equal, throws} from "../harness/assert.js";
 import {createDownloads} from "../../../worker/downloads.js";
 import {content, createPage, kib, mib, pause, until, watch} from "./downloadDoubles.js";
 
@@ -33,6 +33,25 @@ async function readAll(reader) {
   } catch (error) {
     return {parts, end: `error: ${error.message}`};
   }
+}
+
+// The worker's side of one download, which the test speaks to without a page.
+async function announce(size) {
+  const answers = createDownloads();
+  const {port1: port, port2} = new MessageChannel();
+  const messages = [];
+  port.onmessage = ({data}) => messages.push(data);
+  const over = Promise.withResolvers();
+  const lock = `dropDownload-${crypto.randomUUID()}`;
+  const held = Promise.withResolvers();
+  void navigator.locks.request(lock, () => {
+    held.resolve();
+    return over.promise;
+  });
+  await held.promise;
+  answers.announce({name: "a", size, lock}, port2);
+  await until(() => messages.length === 1);
+  return {answers, port, messages, leave: over.resolve};
 }
 
 const bytesOf = async (parts) => new Uint8Array(await new Blob(parts).arrayBuffer());
@@ -122,6 +141,30 @@ export const tests = {
     await until(() => end.state === "size");
   },
 
+  // Every comparison with such a size is false, also the one that finds a cut file.
+  async sizeIsNoNumber() {
+    for (const size of [NaN, undefined, -1, 1.5, "8", Infinity]) {
+      const {messages, leave} = await announce(size);
+      equal(messages, [{failed: "size"}]);
+      leave();
+      const site = join();
+      equal((await throws(() => site.open(size))).reason, "size");
+    }
+  },
+
+  async partThatIsNoArrayBuffer() {
+    for (const part of [content(0, 8), "text", null, 8, {byteLength: 8}]) {
+      const {answers, port, messages, leave} = await announce(8);
+      const reading = readAll(answers.answer(messages[0].address).body.getReader());
+      port.postMessage(part);
+      port.postMessage("end");
+      equal(await reading, {parts: [], end: "error: size"});
+      await until(() => messages.length > 1);
+      equal(messages.slice(1), [{failed: "size"}]);
+      leave();
+    }
+  },
+
   async abortOfThePage() {
     const site = join();
     const sink = await site.open(12);
@@ -148,23 +191,11 @@ export const tests = {
 
   // Only the lock tells it: the page says nothing.
   async pageIsGone() {
-    const answers = createDownloads();
-    const {port1, port2} = new MessageChannel();
-    const messages = [];
-    port1.onmessage = ({data}) => messages.push(data);
-    const gone = Promise.withResolvers();
-    const held = Promise.withResolvers();
-    void navigator.locks.request("dropDownload-test", () => {
-      held.resolve();
-      return gone.promise;
-    });
-    await held.promise;
-    answers.announce({name: "a", size: 12, lock: "dropDownload-test"}, port2);
-    await until(() => messages.length === 1);
-    port1.postMessage(content(0, 8).buffer);
+    const {answers, port, messages, leave} = await announce(12);
+    port.postMessage(content(0, 8).buffer);
     const reading = readAll(answers.answer(messages[0].address).body.getReader());
     await until(() => messages.length === 2);
-    gone.resolve();
+    leave();
     equal((await reading).end, "error: aborted");
   },
 
