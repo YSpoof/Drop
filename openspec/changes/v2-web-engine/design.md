@@ -135,8 +135,8 @@ After a failure every pending and later call rejects with an error that has one 
 **Order between page and worker:**
 
 1. The page takes two web locks and holds them until the download is over: one of its own for this download, and `dropDownloads`, shared by all downloads of all tabs.
-2. Page to worker: `{type: "download", name, size, lock}` with a `MessagePort`. All that follows for this download goes over the port, except the keepalive. Worker: `{address: "/__download__/<random>"}`, and it asks for the lock `lock`. Without an answer in 10 seconds the page uses no worker (D5).
-3. Page: the parts of the file as `ArrayBuffer`. With the first one it opens the address in a hidden iframe. An empty file has none, so there the iframe comes with `"end"`.
+2. Page to worker: `{type: "download", name, size, lock}` with a `MessagePort`. All that follows for this download goes over the port, except the keepalive. Worker: `{address: "/__download__/<random>"}`, and it asks for the lock `lock`. Without an answer in 10 seconds this download uses no worker; after two such silences in a row the page uses none any more (D5). One silence alone can be a computer that slept.
+3. Page: the parts of the file as `ArrayBuffer`. It opens the address in a hidden iframe with the first part that is not the last one, or with `"end"` when the file has one part or none: the worker holds the last part back until `"end"` (see "Last part"), and a stream that fails before its first byte makes Firefox show an alert.
 4. The browser fetches the address, and the worker answers with the stream, once for each address. Worker: `{ack: <bytes>}` for each part that the browser has read. The stream itself keeps nothing ahead (`highWaterMark` 0).
 5. Page: `"end"`. Worker, when the address was fetched and all parts are read: closes the stream, then `"done"`. An empty file has no part, so the fetch decides there. Or page: `"abort"`, and the worker errors the stream. The worker can send `{failed: <reason>}` at any moment. `"done"` and `{failed}` are the last message.
 
@@ -154,7 +154,9 @@ The answer has `Content-Type`, `Content-Disposition: attachment` with the name i
 
 **The user cancels in the browser.** `cancel()` of the stream runs, and the worker sends `{failed: "canceled"}`. Firefox runs it only at the next part when the download stands still. A full disk and any other end by the browser look the same.
 
-**A download that never begins.** An address that nobody fetches within 60 seconds after the page opened the iframe is dropped, with the reason `refused`. The worker takes the first part as this moment, or `"end"` for an empty file. This is how a refusal of several downloads shows (Chrome asks once for a site, see D7).
+**Last part.** The worker gives the last part of a file to the browser only after `"end"` has arrived. Firefox reports a cancel of the user only when the next part is enqueued: without this rule a cancel after the last part was read, and before `"end"`, ended as `"done"` (measured, 5 of 5). A file without content has no part to hold, and a cancel of it cannot be seen.
+
+**A download that never begins.** An address that nobody fetches within 60 seconds after the page opened the iframe is dropped, with the reason `refused`. The worker takes as this moment the first part that is not the last one, or `"end"`. This is how a refusal of several downloads shows (Chrome asks once for a site, see D7).
 
 | Reason of the sink | When | What the feed says (D11) |
 |---|---|---|
@@ -335,6 +337,9 @@ Not tested on real devices. The page of the spike has parts for the checks that 
 
 | Risk | Check that settles it |
 |---|---|
+| Firefox reports a cancel of the user only with the next part. While the sender is silent the row stays as downloading (measured: `closed` still open after 45 seconds; the keepalive does not help, because the worker lives; an empty part does not either). Accepted: the next content, the end of the file, a lost link or the end of the session end it | Cancel a download in Firefox while the sender is paused; go on; the row must then say the truth |
+| After a forced reload (Shift) in Firefox, the request of the iframe goes past the worker although the page is claimed: every download asks the server, gets 404, and ends as `refused` after 60 seconds, until an ordinary reload (measured) | Force a reload in Firefox, download a file. A remedy is planned: the page sees the answer of the server in its own iframe at once and takes the way without a worker |
+| Chrome's real limit of 5 minutes for an installation that waits behind a download was not reached in a test (Firefox's, shortened to 21 seconds by a preference, was: the new worker took over after the next ordinary reload) | Keep a download of 6 minutes running during an update of the site, then reload |
 | Safari does not stream such an answer to the end, or stops the worker. Reported: it works since iOS 15.4, was broken in 18.2 to 18.3 and repaired in 18.5; a worker was ended after 41 to 58 minutes | One file of 3 GB and one zip of 3 GB on an iPhone and on macOS; compare the sizes. A transfer of more than an hour |
 | An app on the iOS home screen treats the download in another way: nothing documents it | The same two downloads from the home-screen app, and what the user sees after each. If it does not work: the page says there to use Safari |
 | Safari releases the locks of a page that it suspends, so a short look at another app ends the download | Start 1 GB on an iPhone, look at another app for 3 seconds, return. If it ends: the worker asks `clients.get` for the page before it errors the stream |
