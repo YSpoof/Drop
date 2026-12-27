@@ -168,7 +168,7 @@ A download SHALL count as interrupted when it ends before it is complete because
 - **THEN** the file is an offer again with reason `interrupted`
 
 ### Requirement: No download again by itself
-The engine SHALL NOT pull a file again by itself after it was pulled and its download was interrupted, begun or not. This holds for a returned and for a restarted peer, and with automatic download on: the content SHALL count as refused content of `file-transfer`. Only a pull by the user SHALL download it again, from the first byte.
+For as long as the page stays loaded, the engine SHALL NOT pull a file again by itself after it was pulled and its download was interrupted, begun or not. This holds for a returned and for a restarted peer, and with automatic download on: the content SHALL count as refused content of `file-transfer`. Only a pull by the user SHALL download it again, from the first byte.
 
 #### Scenario: Peer returns
 - **WHEN** the link is lost during a download and the peer returns
@@ -177,6 +177,13 @@ The engine SHALL NOT pull a file again by itself after it was pulled and its dow
 #### Scenario: Automatic download on
 - **WHEN** automatic download is on, the user cancels a download in the browser, and the sender restarts and offers the file again
 - **THEN** the file is listed as an offer and is not pulled
+
+### Requirement: Unfinished files after a reload
+A page that was loaded again SHALL know only the files that it finished in this session. A file whose download the reload cut SHALL be an offer like any other for it: with automatic download on it is downloaded from the first byte, otherwise it waits for a tap.
+
+#### Scenario: Reload during a download with automatic download on
+- **WHEN** a page with automatic download on is reloaded while one of two files is still arriving, and the other was finished before
+- **THEN** the finished file is confirmed without content, and the other one is downloaded again from the first byte
 
 ### Requirement: Lost link and pulled files
 When the link is lost, every file that was pulled and is not finished SHALL be an offer again with reason `interrupted`, also one whose download had not begun. When the last content of a download had already arrived, the download SHALL be completed instead.
