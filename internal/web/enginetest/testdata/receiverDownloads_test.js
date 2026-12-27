@@ -80,6 +80,32 @@ const contentTests = {
     equal((await peer.take()).at(-1), ack(id2));
   },
 
+  // Tiny frames of a file whose turn has not come are joined. The credit still
+  // counts each of them.
+  async tinyFramesThatWait() {
+    const data = bytes(20_000);
+    for (const isStopped of [false, true]) {
+      const {subject, engine, peer, downloads} = await receiving();
+      await subject.offerAndPullEach(peer, await fileOffer(1, "a", small), await fileOffer(2, "b", data));
+      peer.send(1, small.subarray(1));
+      peer.send(2, data.subarray(0, 12_345), 1);
+      await peer.expect(credit(8));
+      if (isStopped) {
+        engine.stop([id2]);
+        await peer.expect(stop(id2), credit(8 + 12_345));
+        continue;
+      }
+      peer.sendAll(1, small.subarray(0, 1));
+      // The first file counts its last byte alone.
+      await peer.expect(ack(id1), credit(9 + 12_345));
+      peer.send(2, data.subarray(12_345));
+      peer.end(2);
+      equal((await peer.take()).at(-1), ack(id2));
+      equalBytes(downloads.opened[1].bytes(), data);
+      equal(downloads.opened[1].writes <= 4, true);
+    }
+  },
+
   // The order of the channels: content of the third file is there before the
   // message that ends the second one.
 

@@ -204,6 +204,7 @@ export function createReceiver({
         own: false,
         open: true,
         bytes: 0, // what the download has taken
+        last: null, // the content of the last answer of `pulls`, and its size
       };
       streams.set(stream.id, stream);
       conn.streams.set(stream.number, stream);
@@ -442,10 +443,19 @@ export function createReceiver({
       pulls.end(id);
       return;
     }
-    pulls.write(id, content).then((isTaken) => {
-      at.disposed += content.length;
+    const answer = pulls.write(id, content);
+    // Content that waits together has one answer. Nothing is kept for each frame,
+    // because a peer can send millions of tiny ones.
+    if (stream.last?.answer === answer) {
+      stream.last.size += content.length;
+      return;
+    }
+    const part = {answer, size: content.length};
+    stream.last = part;
+    answer.then((isTaken) => {
+      at.disposed += part.size;
       if (isTaken) {
-        stream.bytes += content.length;
+        stream.bytes += part.size;
         progress(stream);
       }
       sendCredit(at);

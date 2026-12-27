@@ -152,8 +152,10 @@ export const pullTests = {
     pulls.pull([{id: "a", name: "a", size: 4, mtime}]);
     hold("write");
     const taken = [];
-    for (const byte of [1, 2, 3]) pulls.write("a", Uint8Array.of(byte)).then((value) => taken.push(value));
-    await settle();
+    for (const byte of [1, 2, 3]) {
+      pulls.write("a", Uint8Array.of(byte)).then((value) => taken.push(value));
+      await settle(); // Each one arrives on its own.
+    }
     equal(taken, []);
     // What there is no room for waits in the page.
     equal(opened[0].bytes(), Uint8Array.of(1));
@@ -184,6 +186,90 @@ export const pullTests = {
       await settle();
       equal(opened.map(({state}) => state), ["aborted"]);
     }
+  },
+
+  // Content that waits is held in few buffers
+
+  async tinyChunksThatWait() {
+    const size = 100_000;
+    const data = Uint8Array.from({length: size}, (_, i) => i * 7);
+    const waits = {
+      // for the download before it
+      turn: ({pulls}) => {
+        pulls.pull([{id: "first", name: "first", size: 0, mtime}]);
+        return () => pulls.end("first");
+      },
+      // for room in the sink
+      room: ({hold, release}) => {
+        hold("write");
+        return () => release("write");
+      },
+    };
+    for (const wait of Object.values(waits)) {
+      const all = startPulls();
+      const {pulls, opened, ended} = all;
+      const go = wait(all);
+      pulls.pull([{id: "a", name: "a", size, mtime}]);
+      const answers = [];
+      for (let i = 0; i < size; i++) {
+        answers.push(pulls.write("a", data.subarray(i, i + 1)));
+        if (i === 0) await settle(); // With room, it would be on its way now.
+      }
+      pulls.end("a");
+      // Chunks in one buffer share its answer.
+      equal(new Set(answers).size <= 3, true);
+      go();
+      equal(new Set(await Promise.all(answers)), new Set([true]));
+      await settle();
+      equal(ended.at(-1), [done("a")]);
+      equal(opened.at(-1).writes <= 3, true);
+      equal(opened.at(-1).bytes().every((byte, i) => byte === data[i]), true);
+    }
+  },
+
+  // In a zip, for the file before it. A buffer that is full is not extended.
+  async smallChunksOfALaterFile() {
+    const small = 1000;
+    const count = 2000;
+    for (const isDropped of [false, true]) {
+      const {pulls, opened, ended} = startPulls();
+      const data = Uint8Array.from({length: small * count}, (_, i) => i >> 8);
+      pulls.pull([{id: "a", name: "a", size: 1, mtime}, {id: "b", name: "b", size: data.length, mtime}]);
+      const answers = [];
+      for (let at = 0; at < data.length; at += small) answers.push(pulls.write("b", data.subarray(at, at + small)));
+      equal(new Set(answers).size <= data.length / 2 ** 18 + 1, true);
+      if (isDropped) {
+        pulls.linkLost();
+      } else {
+        pulls.write("a", Uint8Array.of(1));
+        pulls.end("a");
+        pulls.end("b");
+      }
+      equal(new Set(await Promise.all(answers)), new Set([!isDropped]));
+      await settle();
+      equal(ended[0].map(({state}) => state), Array(2).fill(isDropped ? "available" : "done"));
+      equal(opened.map(({state}) => state), isDropped ? [] : ["ended"]);
+    }
+  },
+
+  async largeChunksAreNotCopied() {
+    const {pulls, opened, hold, release} = startPulls();
+    const sizes = [2 ** 18, 5, 2 ** 16, 5, 5, 2 ** 18];
+    const chunks = sizes.map((size, i) => new Uint8Array(size).fill(i + 1));
+    pulls.pull([{id: "a", name: "a", size: 2 ** 20, mtime}]);
+    await pulls.write("a", chunks[0]);
+    equal(opened[0].last === chunks[0].buffer, true);
+    hold("write");
+    const answers = chunks.slice(1).map((chunk) => pulls.write("a", chunk));
+    // Only the two small ones that follow each other share a buffer.
+    equal(new Set(answers).size, 4);
+    release("write");
+    await Promise.all(answers);
+    equal([opened[0].writes, opened[0].last === chunks.at(-1).buffer], [5, true]);
+    const wanted = new Uint8Array(await new Blob(chunks).arrayBuffer());
+    equal(opened[0].bytes().every((byte, i) => byte === wanted[i]), true);
+    // What was handed over is not changed by the next chunk.
+    equal(chunks.map((chunk) => new Set(chunk).size), sizes.map(() => 1));
   },
 
   // Zip that fails

@@ -5,6 +5,11 @@ import {createZip, zipLength} from "./zipStream.js";
 
 const quietMillis = 1000;
 const mime = "application/octet-stream";
+// Waiting content below the first size is copied behind the content before it,
+// until the buffer has the second one. So a peer that sends tiny frames cannot make
+// the page hold more buffers than its window has room for.
+const largeChunk = 64 * 1024;
+const fullBuffer = 256 * 1024;
 
 /**
  * @typedef {object} PulledFile
@@ -57,6 +62,23 @@ function endedEarly(cause) {
   }
 }
 
+// Copies a small chunk behind the last waiting buffer of its file. Returns false
+// when it has to begin one of its own.
+function join(buffer, chunk) {
+  if (!buffer || buffer.isTaken || chunk.length >= largeChunk) return false;
+  if (buffer.length >= (buffer.isJoined ? fullBuffer : largeChunk)) return false;
+  const length = buffer.length + chunk.length;
+  if (length > buffer.data.length) {
+    const data = new Uint8Array(Math.min(2 * length, fullBuffer + largeChunk));
+    data.set(buffer.data.subarray(0, buffer.length));
+    buffer.data = data;
+    buffer.isJoined = true;
+  }
+  buffer.data.set(chunk, buffer.length);
+  buffer.length = length;
+  return true;
+}
+
 // One download, from its pull to its end. `turn` is fulfilled when the ones
 // before it are over.
 function createDownload({files: pulled, open, now, turn, onOver}) {
@@ -64,7 +86,7 @@ function createDownload({files: pulled, open, now, turn, onOver}) {
   const zip = entries && createZip(entries);
   // With the content that the sink has not taken. It is taken file after file, so
   // content that comes before its turn waits here.
-  const files = pulled.map((file) => ({id: file.id, size: file.size, arrived: 0, ended: false, chunks: []}));
+  const files = pulled.map((file) => ({id: file.id, size: file.size, arrived: 0, ended: false, buffers: []}));
   const over = Promise.withResolvers();
   let isOver = false;
   let begun = false;
@@ -76,8 +98,8 @@ function createDownload({files: pulled, open, now, turn, onOver}) {
     if (isOver) return;
     isOver = true;
     over.resolve();
-    for (const {chunks} of files) {
-      for (const {answer} of chunks.splice(0)) answer(false);
+    for (const {buffers} of files) {
+      for (const {answer} of buffers.splice(0)) answer.resolve(false);
     }
     onOver(files.map(({id}) => ({id, ...outcomeOf(id)})), cause);
   }
@@ -91,12 +113,12 @@ function createDownload({files: pulled, open, now, turn, onOver}) {
 
   // The next content of a file, or undefined when all of it was taken.
   async function contentOf(file) {
-    while (file.chunks.length === 0 && !file.ended) {
+    while (file.buffers.length === 0 && !file.ended) {
       const arrival = Promise.withResolvers();
       wake = arrival.resolve;
       await arrival.promise;
     }
-    return file.chunks[0];
+    return file.buffers[0];
   }
 
   // Hands one piece after the other to the sink, so what it has no room for stays
@@ -118,9 +140,11 @@ function createDownload({files: pulled, open, now, turn, onOver}) {
     for (const file of files) {
       if (zip) await sink.write(zip.next());
       for (let next = await contentOf(file); next; next = await contentOf(file)) {
-        for (const piece of zip ? zip.content(next.chunk) : [next.chunk]) await sink.write(piece);
-        file.chunks.shift();
-        next.answer(true);
+        next.isTaken = true;
+        const content = next.data.subarray(0, next.length);
+        for (const piece of zip ? zip.content(content) : [content]) await sink.write(piece);
+        file.buffers.shift();
+        next.answer.resolve(true);
       }
       if (zip) await sink.write(zip.endEntry());
     }
@@ -140,18 +164,18 @@ function createDownload({files: pulled, open, now, turn, onOver}) {
 
     write(index, chunk) {
       const file = files[index];
-      const {promise, resolve: answer} = Promise.withResolvers();
-      if (isOver || file.ended) {
-        answer(false);
-      } else if (file.arrived + chunk.length > file.size) {
-        answer(false);
+      if (isOver || file.ended) return Promise.resolve(false);
+      if (file.arrived + chunk.length > file.size) {
         abort(new Set([file.id]), "failed", "size");
-      } else {
-        file.arrived += chunk.length;
-        file.chunks.push({chunk, answer});
-        wake();
+        return Promise.resolve(false);
       }
-      return promise;
+      file.arrived += chunk.length;
+      const last = file.buffers.at(-1);
+      if (join(last, chunk)) return last.answer.promise;
+      const answer = Promise.withResolvers();
+      file.buffers.push({data: chunk, length: chunk.length, answer, isTaken: false, isJoined: false});
+      wake();
+      return answer.promise;
     },
 
     end(index) {
@@ -237,7 +261,8 @@ export function createPulls({open, now, onEnd}) {
      * @param {Uint8Array} chunk
      * @returns {Promise<boolean>} fulfilled when the content counts for `credit`:
      *   with true when the download took it, with false when it was dropped. It
-     *   never rejects
+     *   never rejects. Small chunks that wait together are taken or dropped
+     *   together, and get the same promise
      */
     write(id, chunk) {
       const file = running.get(id);

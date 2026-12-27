@@ -14,6 +14,8 @@ export const timeout = 240_000;
 const seed = Number(new URLSearchParams(location.search).get("seed") ?? 1);
 const steps = 1000;
 const mostItems = 25;
+// The slowest link needs 50 ms for each frame of 256 bytes, also for many files.
+const longEnough = 24 * 3600 * 1000;
 
 function randomFrom(start) {
   let state = start >>> 0;
@@ -197,7 +199,8 @@ function world() {
     ends = memLinks(clock, random.pick([0, 0, 5, 50]));
     ends.forEach((end, i) => {
       const side = sides[i];
-      end.frameSize = random.pick([4, 16, 64, 256]) * KiB;
+      end.frameSize = random.pick([KiB / 4, 4 * KiB, 16 * KiB, 64 * KiB, 256 * KiB]);
+      end.framesPerRead = Math.ceil(4 * KiB / end.frameSize);
       end.high = random.pick([0, 64 * KiB, 2 * MiB]);
       end.low = end.high / 4;
       const {sendControl} = end;
@@ -282,7 +285,7 @@ function world() {
     for (const {engine} of sides) engine.setLimit(Infinity);
     await clock.pass(10_000);
     connect();
-    await clock.pass(60_000);
+    await clock.pass(longEnough);
     await settle();
   }
 
@@ -293,11 +296,11 @@ function world() {
     const available = ({received}) => [...received.keys()].filter((id) => received.get(id).state === "available");
     for (let i = 0; i < mostItems && sides.some((side) => available(side).length > 0); i++) {
       for (const side of sides) side.pull(available(side));
-      await clock.pass(60_000);
+      await clock.pass(longEnough);
     }
     equal(sides.map((side) => available(side)), [[], []]);
     for (const side of sides) side.pull([...side.received.keys()].filter((id) => side.received.get(id).again));
-    await clock.pass(60_000);
+    await clock.pass(longEnough);
   }
 
   return {sides, step, quietEnd, pullTheRest, protocolErrors};

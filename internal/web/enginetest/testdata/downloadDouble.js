@@ -11,6 +11,8 @@ import {equal} from "../harness/assert.js";
  * @property {"open" | "ended" | string} state ended when the browser took it all,
  *   otherwise the reason of its early end
  * @property {() => Uint8Array} bytes what was written so far
+ * @property {number} writes the calls of write
+ * @property {ArrayBufferLike | null} last the memory that the last of them was given
  * @property {(reason: string) => void} fail the browser or the worker ends it
  */
 
@@ -48,6 +50,8 @@ export function createDownloadDouble() {
       size,
       mime,
       state: "open",
+      writes: 0,
+      last: null,
       bytes() {
         const all = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
         let at = 0;
@@ -75,6 +79,8 @@ export function createDownloadDouble() {
     const passed = (name) => Promise.race([early.promise, gates[name].pass()]);
     return {
       async write(chunk) {
+        record.writes++;
+        record.last = chunk.buffer;
         if (record.state === "open") parts.push(chunk.slice());
         await passed("write");
       },
