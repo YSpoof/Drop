@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 
 	"drop/internal/signaling"
 	"drop/internal/web"
+	"drop/internal/web/assets"
 	"drop/internal/web/enginetest"
 )
 
@@ -140,6 +142,21 @@ func TestPolicyAllowsThePage(t *testing.T) {
 	}`)
 	if download := s.browser.Download(t); download.Name != "a.txt" {
 		t.Errorf("saved as %q", download.Name)
+	}
+
+	// The service worker answers the frame that js/download.js adds.
+	mode := enginetest.Eval[string](t, s.page, `(async () => {
+		const {createDownloads} = await import("`+assets.Static.URL("js/download.js")+`");
+		const downloads = createDownloads();
+		const sink = await downloads.open({name: "b.txt", size: 8});
+		await sink.write(new TextEncoder().encode("streamed"));
+		await sink.end();
+		return downloads.mode;
+	})()`)
+	download := s.browser.Download(t)
+	content, err := os.ReadFile(download.Path)
+	if mode != "stream" || download.Name != "b.txt" || string(content) != "streamed" {
+		t.Errorf("mode %s: %q with %q, %v", mode, download.Name, content, err)
 	}
 
 	manifest, err := chromedp.Call(s.page.Context(), page.GetAppManifest, page.GetAppManifestParams{})

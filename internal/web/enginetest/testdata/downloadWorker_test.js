@@ -1,0 +1,244 @@
+// worker/downloads.js in a page, joined with js/download.js. The test is the
+// browser that asks for the addresses.
+import {equal} from "../harness/assert.js";
+import {createDownloads} from "../../../worker/downloads.js";
+import {content, createPage, kib, mib, pause, until, watch} from "./downloadDoubles.js";
+
+function join() {
+  const worker = {
+    postMessage(message, [port] = []) {
+      if (message.type === "download") answers.announce(message, port);
+      else answers.answerKeepalive();
+    },
+  };
+  const page = createPage(worker);
+  const answers = createDownloads({timers: page.timers});
+  return {page, answers, open: (size, more) => page.downloads.open({name: "a.bin", size, ...more})};
+}
+
+// Reads the stream as a browser does, one chunk at a time.
+function readerOf({page, answers}) {
+  return answers.answer(page.opened.at(-1)).body.getReader();
+}
+
+// The chunks up to the end, and how the browser would see it.
+async function readAll(reader) {
+  const parts = [];
+  try {
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) return {parts, end: "closed"};
+      parts.push(value);
+    }
+  } catch (error) {
+    return {parts, end: `error: ${error.message}`};
+  }
+}
+
+const bytesOf = async (parts) => new Uint8Array(await new Blob(parts).arrayBuffer());
+
+export const tests = {
+  async wholeFile() {
+    const site = join();
+    const sink = await site.open(mib);
+    await sink.write(content(0, mib / 2));
+    const reading = readAll(readerOf(site));
+    await sink.write(content(mib / 2, mib));
+    await sink.end();
+    const {parts, end} = await reading;
+    equal([end, parts.length], ["closed", 4]);
+    equal(await bytesOf(parts), content(0, mib));
+  },
+
+  async emptyFile() {
+    const site = join();
+    const sink = await site.open(0);
+    const end = watch(sink.end());
+    await pause(30);
+    equal(end.state, "pending"); // no browser has asked for it
+    equal(await readAll(readerOf(site)), {parts: [], end: "closed"});
+    await until(() => end.state === "done");
+  },
+
+  async emptyFileThatIsNeverFetched() {
+    const site = join();
+    const sink = await site.open(0);
+    const end = watch(sink.end());
+    await pause(20);
+    await site.page.pass(59_999);
+    equal(end.state, "pending");
+    await site.page.pass(1);
+    await until(() => end.state === "refused");
+  },
+
+  // A page that is told of the end before the browser has asked for more than the
+  // last chunk would call a download done that the browser can still give up.
+  async nothingMovesBeforeTheBrowserReads() {
+    const site = join();
+    const sink = await site.open(8);
+    await sink.write(content(0, 8));
+    const end = watch(sink.end());
+    const reader = readerOf(site);
+    await pause(30);
+    equal(end.state, "pending");
+    await reader.read();
+    await pause(30);
+    equal(end.state, "pending");
+    equal((await reader.read()).done, true);
+    await until(() => end.state === "done");
+  },
+
+  async unreadBytesHoldThePageBack() {
+    const site = join();
+    const sink = await site.open(8 * mib);
+    const write = watch(sink.write(content(0, 4 * mib)));
+    const reader = readerOf(site);
+    await pause(30);
+    equal(write.state, "pending");
+    equal((await reader.read()).value.length, 256 * kib);
+    await until(() => write.state === "done");
+    sink.abort();
+  },
+
+  async endTooEarly() {
+    const site = join();
+    const sink = await site.open(12);
+    await sink.write(content(0, 8));
+    const reader = readerOf(site);
+    await reader.read();
+    const end = watch(sink.end());
+    equal(await readAll(reader), {parts: [], end: "error: size"});
+    await until(() => end.state === "size");
+  },
+
+  async tooManyBytes() {
+    const site = join();
+    const sink = await site.open(8);
+    await sink.write(content(0, 8));
+    const reading = readAll(readerOf(site));
+    await sink.write(content(0, 4));
+    const end = watch(sink.end());
+    equal((await reading).end, "error: size");
+    await until(() => end.state === "size");
+  },
+
+  async abortOfThePage() {
+    const site = join();
+    const sink = await site.open(12);
+    await sink.write(content(0, 8));
+    const reading = readAll(readerOf(site));
+    await pause(30);
+    sink.abort();
+    equal((await reading).end, "error: aborted");
+  },
+
+  async abortAfterTheEnd() {
+    const site = join();
+    const sink = await site.open(8);
+    await sink.write(content(0, 8));
+    const reader = readerOf(site);
+    await reader.read(); // all bytes, but not the end
+    const end = watch(sink.end());
+    await pause(30);
+    sink.abort();
+    await pause(30);
+    equal(await readAll(reader), {parts: [], end: "error: aborted"});
+    equal(end.state, "aborted");
+  },
+
+  // Only the lock tells it: the page says nothing.
+  async pageIsGone() {
+    const answers = createDownloads();
+    const {port1, port2} = new MessageChannel();
+    const messages = [];
+    port1.onmessage = ({data}) => messages.push(data);
+    const gone = Promise.withResolvers();
+    const held = Promise.withResolvers();
+    void navigator.locks.request("dropDownload-test", () => {
+      held.resolve();
+      return gone.promise;
+    });
+    await held.promise;
+    answers.announce({name: "a", size: 12, lock: "dropDownload-test"}, port2);
+    await until(() => messages.length === 1);
+    port1.postMessage(content(0, 8).buffer);
+    const reading = readAll(answers.answer(messages[0].address).body.getReader());
+    await until(() => messages.length === 2);
+    gone.resolve();
+    equal((await reading).end, "error: aborted");
+  },
+
+  async canceledByTheUser() {
+    const site = join();
+    const sink = await site.open(8 * mib);
+    const write = watch(sink.write(content(0, 5 * mib)));
+    const reader = readerOf(site);
+    await reader.read();
+    await reader.cancel();
+    await until(() => write.state === "canceled");
+  },
+
+  async neverFetched() {
+    const site = join();
+    const sink = await site.open(8);
+    await site.page.pass(300_000); // the page has no bytes yet
+    await sink.write(content(0, 4));
+    await pause(20);
+    await site.page.pass(59_999);
+    const end = watch(sink.write(content(4, 8)).then(() => sink.end()));
+    await pause(20);
+    equal(end.state, "pending");
+    await site.page.pass(1);
+    await until(() => end.state === "refused");
+    equal(site.answers.answer(site.page.opened[0]).status, 404);
+  },
+
+  // The browser asked, and then waits for the user.
+  async fetchedAndNotRead() {
+    const site = join();
+    const sink = await site.open(8);
+    await sink.write(content(0, 8));
+    const end = watch(sink.end());
+    const reader = readerOf(site);
+    await site.page.pass(600_000);
+    equal(end.state, "pending");
+    await readAll(reader);
+    await until(() => end.state === "done");
+  },
+
+  async addressServesOnce() {
+    const site = join();
+    const sink = await site.open(8);
+    await sink.write(content(0, 4));
+    const [address] = site.page.opened;
+    equal(site.answers.isDownload(address), true);
+    equal(site.answers.answer(address).status, 200);
+    equal(site.answers.answer(address).status, 404);
+    equal(site.answers.answer("/__download__/unknown").status, 404);
+    sink.abort();
+  },
+
+  async headers() {
+    const site = join();
+    const headersOf = async (more) => {
+      const sink = await site.open(8, more);
+      await sink.write(content(0, 4));
+      const {headers} = site.answers.answer(site.page.opened.at(-1));
+      sink.abort();
+      return Object.fromEntries(headers);
+    };
+    equal(await headersOf({name: `ação "1" 🎉 it's (a).pdf`, mime: "application/pdf"}), {
+      "cache-control": "no-store",
+      "content-disposition": `attachment; filename="a_o _1_ _ it's (a).pdf"; ` +
+        "filename*=UTF-8''a%C3%A7%C3%A3o%20%221%22%20%F0%9F%8E%89%20it%27s%20%28a%29.pdf",
+      "content-length": "8",
+      "content-type": "application/pdf",
+      "x-content-type-options": "nosniff",
+    });
+    for (const mime of [undefined, "", "a/b\r\nX-Other: 1", "ação"]) {
+      equal((await headersOf({mime}))["content-type"], "application/octet-stream");
+    }
+    // Half of an emoji and a line break are no reason to fail.
+    equal((await headersOf({name: "\ud83c\n"}))["content-disposition"], `attachment; filename="_"; filename*=UTF-8''%EF%BF%BD%0A`);
+  },
+};

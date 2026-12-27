@@ -1,0 +1,387 @@
+// Streams a file into a download of the browser while its bytes arrive. The
+// service worker, worker/downloads.js, answers the download with what this page
+// sends it. That file describes the messages. Where no worker does it, the file is
+// held in memory and handed over whole at its end.
+//
+// Firefox shows a file as finished whose worker died, so only the end that a sink
+// reports counts.
+
+/** The largest file that is held in memory. */
+export const memoryLimit = 512 * 1024 ** 2;
+
+const streamsLock = "dropDownloads"; // also in worker/downloads.js
+const maxUnread = 4 * 1024 ** 2;
+// Safari is said to lose larger messages.
+const maxChunk = 256 * 1024;
+const controllerTime = 10_000;
+const announceTime = 10_000;
+// Firefox stops a worker that has got no message for 30 seconds.
+const keepaliveTime = 10_000;
+// So many keepalives in turn without an answer mean that the worker is gone, at
+// most 30 seconds after its last sign. They are counted, not timed: the timers of
+// a hidden page run once a minute, and none runs while the computer sleeps.
+const maxUnanswered = 2;
+// How long a frame stays after the end of its download. The browser reads a small
+// file before it has made a download of it, perhaps after a question to the user,
+// and drops it without a word when the frame goes. A frame takes 0.4 MiB in Chrome.
+const frameTime = 600_000;
+// How long after its click the browser can still need an object URL.
+const clickTime = 60_000;
+
+/**
+ * Why a download failed. `canceled`: the user or the browser ended it.
+ * `refused`: the browser never asked for the file. `worker`: the service worker is
+ * gone or was replaced, and the browser may show a cut file as finished. `size`:
+ * the content has not the announced size. `aborted`: this page ended it.
+ * `memory`: the file is too large to be held in memory.
+ *
+ * @typedef {"canceled" | "refused" | "worker" | "size" | "aborted" | "memory"} DownloadFailure
+ */
+
+/** The error of every call on a download that has failed. */
+export class DownloadError extends Error {
+  name = "DownloadError";
+
+  /** @param {DownloadFailure} reason */
+  constructor(reason) {
+    super(`download failed: ${reason}`);
+    /** @type {DownloadFailure} */
+    this.reason = reason;
+  }
+}
+
+/**
+ * `stream`: the service worker streams the files. `memory`: there is none that
+ * does, so a file may have at most `memoryLimit` bytes.
+ *
+ * @typedef {"stream" | "memory"} DownloadMode
+ */
+
+/**
+ * One download. After a failure, every pending and later `write` and `end`
+ * rejects with the same DownloadError.
+ *
+ * @typedef {object} Sink
+ * @property {(chunk: Uint8Array) => Promise<void>} write resolves when there is
+ *   room for more. The chunk is copied before it returns.
+ * @property {() => Promise<void>} end resolves when the browser has taken the
+ *   whole file. No write may follow.
+ * @property {() => void} abort ends the download as failed; nothing after its end
+ */
+
+/**
+ * @typedef {object} DownloadFile
+ * @property {string} name
+ * @property {number} size the exact number of bytes that will be written
+ * @property {string} [mime]
+ */
+
+// Reading it throws where the storage of the site is blocked.
+function ownContainer() {
+  try {
+    return navigator.serviceWorker;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Looks for a service worker from now on, for at most 10 seconds.
+ *
+ * @param {object} [env]
+ * @param {ServiceWorkerContainer | null} [env.serviceWorker] null for none
+ * @param {Document} [env.document]
+ * @param {EventTarget} [env.window]
+ * @param {LockManager} [env.locks]
+ * @param {import("./batch.js").Timers} [env.timers]
+ * @param {(mode: DownloadMode) => void} [env.onMode] called when the way of the next
+ *   download is known, and when it changes
+ */
+export function createDownloads({
+  serviceWorker = ownContainer(),
+  document = globalThis.document,
+  window = globalThis,
+  locks = navigator.locks,
+  timers = globalThis,
+  onMode = () => {},
+} = {}) {
+  const {setTimeout, clearTimeout} = timers;
+  /** The open downloads. */
+  const sinks = new Set();
+  /** @type {DownloadMode | undefined} */
+  let mode;
+  let closed = false;
+  // A worker that did not answer, such as the one that ends version 1.
+  let useless = null;
+
+  function usableWorker() {
+    const controller = locks ? serviceWorker?.controller : null;
+    return controller === useless ? null : controller;
+  }
+
+  function updateMode() {
+    const now = usableWorker() ? "stream" : "memory";
+    if (now === mode) return;
+    mode = now;
+    onMode(mode);
+  }
+
+  // The worker of a first visit comes only after the page has loaded.
+  async function waitForController() {
+    if (!locks || !serviceWorker || serviceWorker.controller) return;
+    const found = Promise.withResolvers();
+    const timer = setTimeout(found.resolve, controllerTime);
+    serviceWorker.addEventListener("controllerchange", found.resolve);
+    // A page that was loaded past the worker, with Shift, has to ask for it.
+    serviceWorker.ready.then(({active}) => active.postMessage({type: "claim"}), () => {});
+    await found.promise;
+    clearTimeout(timer);
+    serviceWorker.removeEventListener("controllerchange", found.resolve);
+  }
+
+  const decided = waitForController().then(updateMode);
+
+  const abortAll = () => {
+    for (const sink of sinks) sink.abort();
+  };
+  const replaced = () => {
+    for (const sink of sinks) sink.checkWorker?.();
+    if (mode) updateMode();
+  };
+  window.addEventListener("pagehide", abortAll);
+  serviceWorker?.addEventListener("controllerchange", replaced);
+
+  /** The sink of a stream, and a promise of the moment in which it can be used. */
+  function createStream({name, size, mime}) {
+    const {port1: port, port2} = new MessageChannel();
+    const opened = Promise.withResolvers();
+    const done = Promise.withResolvers();
+    const released = Promise.withResolvers();
+    let timer = setTimeout(() => fail("worker"), announceTime);
+    let worker = null;
+    let address;
+    let frame;
+    let unread = 0;
+    let room = null;
+    let ending = false;
+    let error = null;
+    let unanswered = 0;
+    done.promise.catch(() => {}); // the caller may never call end
+
+    function finish() {
+      sinks.delete(sink);
+      clearTimeout(timer);
+      port.close();
+      released.resolve();
+    }
+
+    function fail(reason) {
+      if (!sinks.has(sink)) return;
+      error = new DownloadError(reason);
+      port.postMessage("abort");
+      finish();
+      frame?.remove();
+      opened.reject(error);
+      room?.reject(error);
+      done.reject(error);
+    }
+
+    // Resolves when the page holds the lock, which it does until the end.
+    function hold(lock, options) {
+      const held = Promise.withResolvers();
+      locks.request(lock, options, () => {
+        held.resolve();
+        return released.promise;
+      }).catch(held.reject);
+      return held.promise;
+    }
+
+    async function announce() {
+      const lock = `dropDownload-${crypto.randomUUID()}`;
+      try {
+        await Promise.all([hold(lock, {}), hold(streamsLock, {mode: "shared"})]);
+      } catch {
+        fail("worker");
+      }
+      if (error) return;
+      // A new worker holds the lock of all streams until it has taken over, so
+      // only now is it certain which worker stays.
+      worker = serviceWorker.controller;
+      if (!worker) fail("worker");
+      worker?.postMessage({type: "download", name, size, mime, lock}, [port2]);
+    }
+
+    // The worker answers each keepalive, so a download that the browser pauses,
+    // or that waits for an answer of the user, is not taken for a dead worker.
+    function keepAlive() {
+      if (unanswered === maxUnanswered) {
+        fail("worker");
+        return;
+      }
+      unanswered++;
+      worker.postMessage({type: "keepalive"});
+      timer = setTimeout(keepAlive, keepaliveTime);
+    }
+
+    function acknowledge(bytes) {
+      unread -= bytes;
+      if (unread >= maxUnread) return;
+      room?.resolve();
+      room = null;
+    }
+
+    port.onmessage = ({data}) => {
+      if (!sinks.has(sink)) return;
+      unanswered = 0;
+      if (data === "alive") return;
+      if (data === "done") {
+        finish();
+        setTimeout(() => frame.remove(), frameTime);
+        done.resolve();
+      } else if (data.address) {
+        address = data.address;
+        clearTimeout(timer);
+        timer = setTimeout(keepAlive, keepaliveTime);
+        opened.resolve();
+      } else if (data.ack) {
+        acknowledge(data.ack);
+      } else {
+        fail(data.failed);
+      }
+    };
+
+    // Not before the first bytes are there: an error in front of them makes
+    // Firefox show a dialog.
+    function openFrame() {
+      if (frame) return;
+      frame = document.createElement("iframe");
+      frame.hidden = true;
+      frame.src = address;
+      document.body.append(frame);
+    }
+
+    const sink = {
+      async write(chunk) {
+        if (error) throw error;
+        if (ending) throw new TypeError("write after the end of a download");
+        for (let at = 0; at < chunk.length; at += maxChunk) {
+          const {buffer} = chunk.slice(at, at + maxChunk);
+          unread += buffer.byteLength;
+          port.postMessage(buffer, [buffer]);
+          openFrame();
+        }
+        if (unread < maxUnread) return;
+        room ??= Promise.withResolvers();
+        await room.promise;
+      },
+      async end() {
+        if (!error && !ending) {
+          ending = true;
+          port.postMessage("end");
+          openFrame();
+        }
+        await done.promise;
+      },
+      abort: () => fail("aborted"),
+      checkWorker() {
+        if (worker && serviceWorker.controller !== worker) fail("worker");
+      },
+    };
+    sinks.add(sink);
+    void announce();
+    return {sink, opened: opened.promise};
+  }
+
+  async function openStream(file) {
+    while (!closed && usableWorker()) {
+      const {controller} = serviceWorker;
+      const {sink, opened} = createStream(file);
+      try {
+        await opened;
+        return sink;
+      } catch (error) {
+        if (error.reason !== "worker") throw error;
+      }
+      // Another one can have taken over meanwhile, as at the first visit after
+      // version 1.
+      if (serviceWorker.controller === controller) useless = controller;
+    }
+    return null;
+  }
+
+  function createMemory({name, size, mime}) {
+    let parts = [];
+    let held = 0;
+    let error = null;
+    let ended = false;
+
+    function fail(reason) {
+      if (!sinks.delete(sink)) return;
+      parts = [];
+      error = new DownloadError(reason);
+    }
+
+    const sink = {
+      async write(chunk) {
+        if (error) throw error;
+        if (ended) throw new TypeError("write after the end of a download");
+        held += chunk.length;
+        if (held > size) {
+          fail("size");
+          throw error;
+        }
+        // The browser can keep a Blob outside the memory of the page.
+        parts.push(new Blob([chunk]));
+      },
+      async end() {
+        if (held < size) fail("size");
+        if (error) throw error;
+        if (ended) return;
+        ended = true;
+        sinks.delete(sink);
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob(parts, {type: mime || "application/octet-stream"}));
+        link.download = name;
+        link.click();
+        parts = [];
+        setTimeout(() => URL.revokeObjectURL(link.href), clickTime);
+      },
+      abort: () => fail("aborted"),
+    };
+    sinks.add(sink);
+    return sink;
+  }
+
+  return {
+    /** The way of the next download; undefined while the page looks for a worker. */
+    get mode() {
+      return mode;
+    },
+
+    /**
+     * Opens a download, not before `mode` is known. It rejects with a
+     * DownloadError: `memory` for a file above `memoryLimit` without a worker,
+     * `aborted` when the page closes meanwhile.
+     *
+     * @param {DownloadFile} file
+     * @returns {Promise<Sink>}
+     */
+    async open(file) {
+      await decided;
+      const stream = await openStream(file);
+      if (closed) throw new DownloadError("aborted");
+      if (stream) return stream;
+      updateMode();
+      if (file.size > memoryLimit) throw new DownloadError("memory");
+      return createMemory(file);
+    },
+
+    /** Aborts all open downloads. Later calls of `open` reject. */
+    close() {
+      closed = true;
+      abortAll();
+      window.removeEventListener("pagehide", abortAll);
+      serviceWorker?.removeEventListener("controllerchange", replaced);
+    },
+  };
+}

@@ -19,6 +19,7 @@ func TestUnitInFirefox(t *testing.T) {
 		{"alive_test.js"},
 		{"batch_test.js"},
 		{"crc32_test.js"},
+		{"download_test.js", "downloadWorker_test.js"},
 		{"engine_test.js"},
 		{"feed_test.js", "feedAttach_test.js", "feedFiles_test.js"},
 		{"link_test.js"},
