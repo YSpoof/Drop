@@ -256,7 +256,7 @@ A receiver SHALL end a running or queued transfer with `stop {id}` and close its
 - **THEN** the pull carries the bytes held durably as `offset` and a new `stream`
 
 ### Requirement: Delivered item pulled again
-A sender SHALL serve another `pull` of an item that the receiver acknowledged on the present link. When that transfer ends without an `ack`, by `stop`, the loss of the link or the end of the session, the item SHALL be delivered again and not offered, and it SHALL NOT be offered to the returned peer. The sender SHALL count the item in its totals once, however often the same peer pulls it.
+A sender SHALL serve another `pull` of an item that the receiver acknowledged on the present link. When that transfer ends without an `ack`, for any reason except `changed`, the item SHALL be delivered again and not offered, and it SHALL NOT be offered to the returned peer. A later `decline` SHALL NOT take back an `ack`. The sender SHALL count the item in its totals once, however often the same peer pulls it.
 
 #### Scenario: Second pull stopped
 - **WHEN** a receiver acknowledged a file, pulls it again and sends `stop` in the middle
