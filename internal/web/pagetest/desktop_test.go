@@ -2,6 +2,7 @@ package pagetest
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -293,6 +294,7 @@ func TestDesktopSettings(t *testing.T) {
 	d.wantVisible("#menuEntryAdded", false)
 	t.Run("Focus of the menu setting", func(t *testing.T) { d.in(t).wantMenuFocusKept() })
 	d.press("\x1b")
+	t.Run("Places of the menu setting", func(t *testing.T) { d.in(t).wantMenuPlacesKept() })
 
 	// "During a session"
 	d.tell(hostSession, codeIs("4821"))
@@ -338,6 +340,56 @@ func (d *desktopPage) wantMenuFocusKept() {
 	d.wantSent(event{"type": "openDownloads"})
 	d.tell(linuxInfo(event{"menuEntry": true}))
 	d.wantFocusOn("#openDownloads")
+}
+
+// wantMenuPlacesKept wants nothing of the menu setting to move when the entry
+// comes, so that a second click at the same place removes nothing, also where its
+// buttons wrap, and nothing wider than the window then. The settings are closed.
+func (d *desktopPage) wantMenuPlacesKept() {
+	d.t.Helper()
+	const box = `document.querySelector("#addToMenu").getBoundingClientRect()`
+	const height = `document.querySelector("#menuEntry").getBoundingClientRect().height`
+	// The sheet is anchored at the bottom: in the tall windows, where it does not
+	// scroll, all of it moves up when something in it grows.
+	for _, size := range []struct{ width, height, percent int64 }{{380, 800, 100}, {380, 1400, 100}, {320, 568, 200}, {320, 3600, 200}} {
+		screen := fmt.Sprint("settings at ", size.width, "x", size.height, " and ", size.percent, " percent")
+		run(d.t, d.Page, chromedp.EmulateViewport(size.width, size.height))
+		d.do(fmt.Sprintf(`document.documentElement.style.fontSize = "%d%%"`, size.percent))
+		d.tell(linuxInfo(event{"menuEntry": false}))
+		d.openMenu(settingsSheet)
+		d.wantVisible("#removeFromMenu", false)
+		x, y := d.middle("#addToMenu")
+		before := enginetest.Eval[[]float64](d.t, d.Page, fmt.Sprintf(`(({left, top, right, bottom}) => [left, top, right, bottom, %s])(%s)`, height, box))
+
+		d.tell(linuxInfo(event{"menuEntry": true}))
+
+		d.wantVisible("#removeFromMenu", true)
+		after := enginetest.Eval[[]float64](d.t, d.Page, fmt.Sprintf(`(({left, top, right, bottom}) => [left, top, right, bottom, %s])(%s)`, height, box))
+		if !slices.Equal(before, after) {
+			d.t.Errorf("%s: the button and the height of the section were %v and are %v", screen, before, after)
+		}
+		// A disabled button takes no pointer, so what lies behind it is hit.
+		hit := enginetest.Eval[string](d.t, d.Page, fmt.Sprintf(`(() => {
+			const add = document.querySelector("#addToMenu");
+			add.disabled = false;
+			const hit = document.elementFromPoint(%f, %f);
+			add.disabled = true;
+			return hit === add ? "" : hit?.outerHTML.slice(0, 100) ?? "nothing";
+		})()`, x, y))
+		if hit != "" {
+			d.t.Errorf("%s: where the add button was is %s", screen, hit)
+		}
+		if d.is(fmt.Sprintf(`(() => {
+			const remove = document.querySelector("#removeFromMenu").getBoundingClientRect();
+			return remove.left < %f && remove.right > %f && remove.top < %f && remove.bottom > %f;
+		})()`, before[2], before[0], before[3], before[1])) {
+			d.t.Errorf("%s: the remove button covers the place of the add button", screen)
+		}
+		if !d.is(`document.querySelector("#removeFromMenu").offsetTop > document.querySelector("#addToMenu").offsetTop`) {
+			d.t.Errorf("%s: the buttons do not wrap", screen)
+		}
+		d.press("\x1b")
+	}
 }
 
 // Covers "Update notice" and "App too old for the server".

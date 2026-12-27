@@ -25,7 +25,7 @@ func init() {
 		"drop/internal/web.desktopButton":     "4f8a07fd",
 		"drop/internal/web.desktopGone":       "2b793725",
 		"drop/internal/web.desktopNotices":    "fe5bf943",
-		"drop/internal/web.desktopSettings":   "49881b7e",
+		"drop/internal/web.desktopSettings":   "65048bee",
 		"drop/internal/web.donationSheet":     "81864326",
 		"drop/internal/web.downloadDirButton": "ab269049",
 		"drop/internal/web.downloadMode":      "386d4dc6",

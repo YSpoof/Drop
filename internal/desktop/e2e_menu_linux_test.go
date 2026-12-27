@@ -28,7 +28,7 @@ func TestEndToEndMenuEntry(t *testing.T) {
 	}
 
 	added := element("#menuEntryAdded")
-	shown := added + "?.checkVisibility()"
+	shown := added + "?.checkVisibility({visibilityProperty: true})"
 
 	wantFiles("at first", false)
 	ua.until("!" + shown)

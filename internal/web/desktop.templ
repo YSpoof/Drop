@@ -167,6 +167,8 @@ templ desktopSettings(session Signal[Session], desktop Signal[Desktop]) {
 	>
 		<h3 id="menuEntryTitle" class="font-semibold outline-none!" tabindex="-1">{ text.MenuEntryTitle }</h3>
 		// One button for both would undo with a second click what the first one did.
+		// What shows only with the entry keeps its place without it: nothing moves
+		// under the pointer. Invisible, it takes no focus and no screen reader sees it.
 		<div class="flex flex-wrap gap-2">
 			<button
 				type="button"
@@ -181,15 +183,14 @@ templ desktopSettings(session Signal[Session], desktop Signal[Desktop]) {
 			<button
 				type="button"
 				id="removeFromMenu"
-				class="btn border-base-300 bg-base-100 text-base"
-				hidden?={ desktop.Get().MenuEntry != "added" }
+				{ Class("btn border-base-300 bg-base-100 text-base", "invisible", desktop.Get().MenuEntry != "added")... }
 				{ on.Click(func() {
 					changing.Set(true)
 					Dispatch("drop:desktopCommand", DesktopCommand{Type: "setMenuEntry"})
 				})... }
 			>{ text.RemoveFromMenu }</button>
 		</div>
-		<p id="menuEntryAdded" class="text-sm text-muted outline-none!" tabindex="-1" hidden?={ desktop.Get().MenuEntry != "added" }>{ text.MenuEntryAdded }</p>
+		<p id="menuEntryAdded" { Class("text-sm text-muted outline-none!", "invisible", desktop.Get().MenuEntry != "added")... } tabindex="-1">{ text.MenuEntryAdded }</p>
 	</section>
 }
 
