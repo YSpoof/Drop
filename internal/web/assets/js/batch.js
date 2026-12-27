@@ -111,6 +111,10 @@ function createDownload({files: pulled, open, now, turn, onOver}) {
       sink.abort();
       return;
     }
+    // While the sender is silent, no call of the sink would tell an early end.
+    sink.closed.then((reason) => {
+      if (reason !== undefined) end(() => endedEarly(reason), reason);
+    });
     for (const file of files) {
       if (zip) await sink.write(zip.next());
       for (let next = await contentOf(file); next; next = await contentOf(file)) {
@@ -175,7 +179,9 @@ function createDownload({files: pulled, open, now, turn, onOver}) {
  *
  * @param {object} config
  * @param {(file: {name: string, size: number, mime: string}) => Promise<object>} config.open
- *   begins a download, as `open` of createDownloads
+ *   begins a download, as `open` of createDownloads. `closed` of the sink is
+ *   fulfilled when the download is over: with the reason of an early end, or
+ *   with undefined
  * @param {() => number} config.now the time in milliseconds since 1970
  * @param {(outcomes: Outcome[], cause?: string) => void} config.onEnd receives
  *   the files of a download that is over, in the order of their pull, also within

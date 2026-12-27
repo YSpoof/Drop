@@ -374,6 +374,42 @@ export const pullTests = {
     }
   },
 
+  // Nothing is written then, so no call of the sink can tell it.
+  async downloadThatEndsWhileTheSenderIsSilent() {
+    for (const reason of ["canceled", "refused", "worker"]) {
+      for (const count of [1, 3]) {
+        const {pulls, opened, ended, causes, receive} = startPulls();
+        const files = folder(count);
+        pulls.pull(files);
+        pulls.pull([{id: "next", name: "next", size: 0, mtime}]);
+        await pulls.write("f0", files[0].data.subarray(0, 1));
+        await settle();
+        opened[0].fail(reason);
+        await settle();
+        const shown = reason === "refused" ? "refused" : "interrupted";
+        equal([ended, causes], [[ids(count).map((id) => ({...interrupted(id), reason: shown}))], [reason]]);
+        // It has one end, and what was pulled after it goes on.
+        receive(files);
+        pulls.end("next");
+        await settle();
+        equal(ended.slice(1), [[done("next")]]);
+      }
+    }
+  },
+
+  async pendingWriteOfADownloadThatEndsEarly() {
+    const {pulls, opened, ended, hold} = startPulls();
+    const files = folder(2);
+    pulls.pull(files);
+    hold("write");
+    const taken = pulls.write("f0", files[0].data);
+    await settle();
+    opened[0].fail("canceled");
+    equal(await taken, false);
+    await settle();
+    equal(ended, [ids(2).map(interrupted)]);
+  },
+
   // The worker is silent only at open, and the size is above the limit without one.
   async downloadTooLargeAtItsOpening() {
     const {pulls, opened, ended, causes, receive, refuse} = startPulls();

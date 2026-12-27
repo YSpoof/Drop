@@ -42,6 +42,7 @@ export function createDownloadDouble() {
     const parts = [];
     const early = Promise.withResolvers();
     early.promise.catch(() => {}); // Nobody waits when no call is pending.
+    const closed = Promise.withResolvers();
     const record = {
       name,
       size,
@@ -60,6 +61,7 @@ export function createDownloadDouble() {
         if (record.state !== "open") return;
         record.state = reason;
         early.reject(failure(reason));
+        closed.resolve(reason);
       },
     };
     const reason = refusal;
@@ -82,8 +84,10 @@ export function createDownloadDouble() {
         if (record.bytes().length !== size) record.fail("size");
         if (record.state !== "open") throw failure(record.state);
         record.state = "ended";
+        closed.resolve();
       },
       abort: () => record.fail("aborted"),
+      closed: closed.promise,
     };
   }
 

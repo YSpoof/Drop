@@ -237,6 +237,19 @@ const earlyEndTests = {
     equalBytes(downloads.opened[2].bytes(), small);
   },
 
+  async cancelledWhileTheSenderIsSilent() {
+    const {subject, engine, peer, downloads} = await receiving();
+    await subject.offerAndPullEach(peer, ...(await offersOf(2)));
+    peer.send(1, small.subarray(0, 5));
+    await peer.take();
+    await subject.take();
+    downloads.opened[0].fail("canceled");
+    await peer.expect(stop(id1));
+    await subject.expect(interrupted(id1));
+    engine.pull([id1]);
+    await peer.expect(pull([id1, 3]));
+  },
+
   // The browser and the worker can end it at every step.
   async diskFull() {
     for (const reason of ["canceled", "worker", "size"]) {
