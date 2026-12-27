@@ -39,7 +39,8 @@ func newDownloadSite(t *testing.T) *downloadSite {
 	script := func(name, body string) {
 		s.Handle(name, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Service-Worker-Allowed", "/")
-			fmt.Fprintf(w, "%s\n// version %d\n", body, s.version.Load())
+			version := s.version.Load()
+			fmt.Fprintf(w, "%s\n// version %d\n", strings.ReplaceAll(body, "testBuild", fmt.Sprint("test", version)), version)
 		}))
 	}
 	worker, err := os.ReadFile(filepath.Join(moduleRoot(t), "internal/web/worker/serviceWorker.js"))
@@ -47,7 +48,7 @@ func newDownloadSite(t *testing.T) *downloadSite {
 		t.Fatal(err)
 	}
 	script("/worker/serviceWorker.js", string(worker))
-	script("/worker/serviceWorkerBuild.js", `export const version = "test", buildFiles = [], publicFiles = [];`)
+	script("/worker/serviceWorkerBuild.js", `export const version = "testBuild", buildFiles = [], publicFiles = [];`)
 	s.Handle("/__download__/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("the server was asked for %s", r.URL.Path)
 		http.NotFound(w, r)
@@ -283,15 +284,16 @@ func TestDownloadThatFails(t *testing.T) {
 				checkNothingWhole(t, d, name)
 			}
 		})
-		// The browser waits for the only part. Firefox shows a dialog for a stream that
-		// fails before its first byte, unless the page has removed the frame; a dialog
-		// fails the test.
+		// Firefox can show a dialog for a stream that fails before its first byte, and a
+		// dialog fails the test.
 		t.Run("small file aborted before the end", func(t *testing.T) {
 			send(t, tab, file{ID: "tiny.bin", Name: "tiny.bin", Size: 8, Hold: true})
 			time.Sleep(time.Second)
 			tab.eval(t, `abortFile("tiny.bin")`)
 			time.Sleep(time.Second)
-			t.Logf("tiny.bin is %q in the browser", stateOf(t, d, "tiny.bin"))
+			if state := stateOf(t, d, "tiny.bin"); state != "" {
+				t.Errorf("tiny.bin is %s in the browser", state)
+			}
 			checkNothingWhole(t, d, "tiny.bin")
 		})
 		t.Run("page closed", func(t *testing.T) {
@@ -322,6 +324,31 @@ func TestDownloadWhoseWorkerDies(t *testing.T) {
 		}
 		waitForState(t, d, "cut.bin", "canceled", 5*time.Second)
 		checkNothingWhole(t, d, "cut.bin")
+	})
+}
+
+// Only the lock can tell the worker that the page is gone. Without it Firefox shows
+// the cut file as finished. In Chrome the worker shares the process of the page.
+func TestDownloadOfATabThatCrashes(t *testing.T) {
+	inBrowsers(t, func(t *testing.T, d downloader) {
+		tab := newDownloadSite(t).load(t, d)
+		send(t, tab, file{ID: "cut", Name: "cut.bin", Size: 64 * mib, Every: 50})
+		waitUntil(t, "some of the file", defaultTimeout, func() bool {
+			return stateOf(t, d, "cut.bin") == "inProgress" && tab.eval(t, fmt.Sprintf("sent.cut > %d", 2*mib)) == "true"
+		})
+		tab.crash(t)
+		want := "canceled"
+		c, isChrome := d.(*chromeDownloads)
+		if !isChrome {
+			want = "failed"
+		}
+		t.Logf("ended %v after the crash", waitForState(t, d, "cut.bin", want, 5*time.Second))
+		checkNothingWhole(t, d, "cut.bin")
+		if isChrome {
+			if problems := c.browser.Problems(); !slices.Contains(problems, "page crashed") {
+				t.Errorf("no crash: %q", problems)
+			}
+		}
 	})
 }
 
@@ -415,6 +442,42 @@ func TestWorkerUpdateWaitsForDownloads(t *testing.T) {
 	})
 }
 
+// A download that lasts longer than a browser lets an installation wait.
+func TestWorkerUpdateAfterALongDownload(t *testing.T) {
+	test := func(t *testing.T, d downloader) {
+		site := newDownloadSite(t)
+		tab := site.load(t, d)
+		send(t, tab, file{ID: "long", Name: "long.bin", Size: 2 * mib, Hold: true})
+		waitUntil(t, "the download", defaultTimeout, func() bool { return stateOf(t, d, "long.bin") == "inProgress" })
+		site.version.Add(1)
+		tab.eval(t, `void navigator.serviceWorker.getRegistration("/").then((registration) => registration.update()).catch(() => {})`)
+		waitUntil(t, "the new worker", defaultTimeout, func() bool { return installs(t, tab) })
+		d.endInstallation(t, tab)
+
+		tab.eval(t, `void endFile("long")`)
+		waitForSink(t, tab, "long", "done", defaultTimeout)
+		waitForState(t, d, "long.bin", "completed", 5*time.Second)
+		checkContent(t, d, "long.bin", 2*mib)
+		// Firefox tries again by itself after some requests, Chrome does not.
+		t.Logf("%s takeovers before the page was loaded again", tab.eval(t, "takeovers"))
+
+		tab.reload(t)
+		// Only a worker that takes over deletes the files of the one before.
+		t.Logf("the new worker took over %v after the reload", waitUntil(t, "the new worker", 15*time.Second, func() bool {
+			return tab.eval(t, "caches.keys()") == `["dropWeb-test1"]`
+		}))
+		waitUntil(t, "the page", defaultTimeout, func() bool { return tab.eval(t, "globalThis.ready") == "true" })
+		send(t, tab, file{ID: "next", Name: "next.bin", Size: mib})
+		waitForSink(t, tab, "next", "done", defaultTimeout)
+	}
+	t.Run("chrome", func(t *testing.T) { test(t, startChromeDownloads(t)) })
+	t.Run("firefox", func(t *testing.T) {
+		// The minute that Firefox gives an installation is the sum of these two.
+		test(t, startFirefoxDownloads(t, `user_pref("dom.serviceWorkers.idle_timeout", 20000);`,
+			`user_pref("dom.serviceWorkers.idle_extended_timeout", 1000);`))
+	})
+}
+
 // A reload with Shift gives the page no worker, although one runs.
 func TestDownloadOfAPageLoadedPastTheWorker(t *testing.T) {
 	d := startChromeDownloads(t)
@@ -455,7 +518,33 @@ return count;`, answer)
 	waitForSink(t, tab, "small", "done", defaultTimeout)
 	waitUntil(t, "the dialog", defaultTimeout, func() bool { return dialogs("") == 1 })
 	t.Logf("done for the page behind the dialog, downloads %v, on disk %v", d.list(t), onDisk(t, d))
+	// The page sends no keepalive any more, so Firefox stops the worker by itself.
+	d.stopWorkers(t)
 	dialogs("accept")
 	waitForState(t, d, "small.other", "completed", defaultTimeout)
 	checkContent(t, d, "small.other", size)
+}
+
+// The same in Chrome, which has read a paused download further than it has written.
+func TestDownloadPausedAtItsEnd(t *testing.T) {
+	d := startChromeDownloads(t)
+	tab := newDownloadSite(t).load(t, d)
+	const last = 32 << 10
+	const size = mib + last
+	send(t, tab, file{ID: "held", Name: "held.bin", Size: size, Hold: true})
+	// The worker holds the last part back.
+	waitUntil(t, "the first part on the disk", defaultTimeout, func() bool { return onDisk(t, d)["held.bin.crdownload"] == size-last })
+	list := d.open(t, "chrome://downloads/")
+	d.pressPause(t, list, "Pause")
+	tab.eval(t, `void endFile("held")`)
+	waitForSink(t, tab, "held", "done", defaultTimeout)
+	d.stopWorkers(t)
+	time.Sleep(time.Second)
+	t.Logf("done for the page, %s in the browser, on disk %v", stateOf(t, d, "held.bin"), onDisk(t, d))
+	if stateOf(t, d, "held.bin") != "inProgress" {
+		t.Error("the download was not paused")
+	}
+	d.pressPause(t, list, "Resume")
+	waitForState(t, d, "held.bin", "completed", defaultTimeout)
+	checkContent(t, d, "held.bin", size)
 }

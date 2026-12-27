@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -36,6 +37,9 @@ type downloader interface {
 	// cancel is the user who cancels the download.
 	cancel(t *testing.T, name string)
 	stopWorkers(t *testing.T)
+	// endInstallation waits until the browser gives up the worker that is being
+	// installed, or does it in its place.
+	endInstallation(t *testing.T, tab downloadTab)
 	folder() string
 	pid(t *testing.T) int
 }
@@ -44,13 +48,22 @@ type downloadTab interface {
 	// eval evaluates an expression without a gesture of the user, and returns the
 	// value as JSON.
 	eval(t *testing.T, expression string) string
+	reload(t *testing.T)
 	close(t *testing.T)
+	// crash ends the process of the page, which gets no event.
+	crash(t *testing.T)
 }
 
 // inBrowsers runs a test in Chrome, and in the Firefox of $DROP_FIREFOX.
 func inBrowsers(t *testing.T, test func(t *testing.T, d downloader)) {
 	t.Run("chrome", func(t *testing.T) { test(t, startChromeDownloads(t)) })
 	t.Run("firefox", func(t *testing.T) { test(t, startFirefoxDownloads(t)) })
+}
+
+// installs says whether a new worker is being installed.
+func installs(t *testing.T, tab downloadTab) bool {
+	t.Helper()
+	return tab.eval(t, `navigator.serviceWorker.getRegistration("/").then(({installing}) => installing !== null)`) == "true"
 }
 
 func waitUntil(t *testing.T, what string, limit time.Duration, condition func() bool) time.Duration {
@@ -94,9 +107,10 @@ func startChromeDownloads(t *testing.T) *chromeDownloads {
 	profile := NewProfile(t)
 	c := &chromeDownloads{profile: profile, browser: profile.Start(t)}
 	t.Cleanup(func() {
-		// Canceled downloads are what these tests are about.
 		for _, problem := range c.browser.Problems() {
-			if !strings.HasPrefix(problem, "download canceled: ") {
+			// Canceled downloads are what these tests are about, and the list of
+			// downloads has no icons here.
+			if !strings.HasPrefix(problem, "download canceled: ") && !strings.HasPrefix(problem, "request failed: chrome://fileicon/") {
 				t.Error(problem)
 			}
 		}
@@ -182,6 +196,58 @@ func (c *chromeDownloads) stopWorkers(t *testing.T) {
 	}
 }
 
+// endInstallation stops the new worker: Chrome itself does it only after five
+// minutes.
+func (c *chromeDownloads) endInstallation(t *testing.T, tab downloadTab) {
+	t.Helper()
+	ctx, cancel := chromedp.NewContext(c.browser.ctx)
+	defer cancel()
+	if err := chromedp.Do(ctx); err != nil {
+		t.Fatal(err)
+	}
+	installing := make(chan string, 100)
+	err := chromedp.Listen(ctx, func(ev any) {
+		if ev, ok := ev.(*serviceworker.EventWorkerVersionUpdated); ok {
+			for _, version := range ev.Versions {
+				if version.Status == serviceworker.VersionStatusInstalling {
+					installing <- version.VersionID
+				}
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chromedp.Call(ctx, serviceworker.Enable, cdp.Empty{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case id := <-installing:
+		if _, err := chromedp.Call(ctx, serviceworker.StopWorker, serviceworker.StopWorkerParams{VersionID: id}); err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(defaultTimeout):
+		t.Fatal("no worker is being installed")
+	}
+	waitUntil(t, "the end of the installation", defaultTimeout, func() bool { return !installs(t, tab) })
+}
+
+// pressPause pauses the newest download in the list of the browser, or lets it go
+// on.
+func (c *chromeDownloads) pressPause(t *testing.T, list downloadTab, want string) {
+	t.Helper()
+	const button = `(() => {
+	const within = (root) => [...root.querySelectorAll("*")].flatMap((element) => (
+		[element, ...(element.shadowRoot ? within(element.shadowRoot) : [])]
+	));
+	return within(document).find(({id}) => id === "pauseOrResume" || id === "pause-or-resume");
+})()`
+	waitUntil(t, "the button "+want, defaultTimeout, func() bool {
+		return list.eval(t, button+"?.textContent.trim()") == `"`+want+`"`
+	})
+	list.eval(t, button+".click()")
+}
+
 func (c *chromeDownloads) folder() string     { return c.profile.Downloads }
 func (c *chromeDownloads) pid(*testing.T) int { return c.browser.PID() }
 
@@ -206,7 +272,18 @@ func (p chromeTab) reloadPastWorker(t *testing.T) {
 	}
 }
 
-func (p chromeTab) close(*testing.T) { p.Close() }
+func (p chromeTab) reload(t *testing.T) { t.Helper(); p.Reload(t) }
+func (p chromeTab) close(*testing.T)    { p.Close() }
+
+func (p chromeTab) crash(t *testing.T) {
+	t.Helper()
+	// Nothing is left that could answer the command.
+	ctx, cancel := context.WithTimeout(p.ctx, time.Second)
+	defer cancel()
+	if _, err := chromedp.Call(ctx, page.Crash, cdp.Empty{}); err == nil {
+		t.Fatal("the page did not crash")
+	}
+}
 
 // firefoxDownloads reads the list of downloads that Firefox shows its user.
 type firefoxDownloads struct{ *Firefox }
@@ -265,6 +342,21 @@ func (p *firefoxTab) eval(t *testing.T, expression string) string {
 	return EvalFirefox[string](t, p.browser.Firefox, "Promise.resolve("+expression+").then((value) => JSON.stringify(value) ?? 'null')")
 }
 
+// reload is that of the button. The one of Marionette is a reload with Shift, after
+// which the frames of the page go past the worker.
+func (p *firefoxTab) reload(t *testing.T) {
+	t.Helper()
+	p.eval(t, "globalThis.isOld = true")
+	var none any
+	p.browser.system(t, &none, `Services.wm.getMostRecentWindow("navigator:browser").BrowserCommands.reload(); return null;`)
+	waitUntil(t, "the reload", defaultTimeout, func() bool {
+		var loaded bool
+		// An error means that the document is being replaced.
+		err := p.browser.Try(`globalThis.isOld !== true && document.readyState === "complete"`, &loaded)
+		return err == nil && loaded
+	})
+}
+
 func (p *firefoxTab) close(t *testing.T) {
 	t.Helper()
 	p.focus(t)
@@ -273,6 +365,20 @@ func (p *firefoxTab) close(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.browser.must(t, "WebDriver:SwitchToWindow", map[string]any{"handle": left[0], "focus": false})
+}
+
+func (p *firefoxTab) crash(t *testing.T) {
+	t.Helper()
+	p.focus(t)
+	var pid int
+	p.browser.system(t, &pid, `const {selectedBrowser} = Services.wm.getMostRecentWindow("navigator:browser").gBrowser;
+return selectedBrowser.browsingContext.currentWindowGlobal.osPid;`)
+	if _, ours := memoryBelow(p.browser.pid(t))[pid]; !ours {
+		t.Fatalf("%d is no process of this browser", pid)
+	}
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // system runs the body of an async function with the rights of the browser and
@@ -345,6 +451,11 @@ return stopped;`)
 	if stopped == 0 {
 		t.Fatal("no worker runs")
 	}
+}
+
+func (f *firefoxDownloads) endInstallation(t *testing.T, tab downloadTab) {
+	t.Helper()
+	t.Logf("Firefox gave up the installation after %v", waitUntil(t, "the end of the installation", 90*time.Second, func() bool { return !installs(t, tab) }))
 }
 
 func (f *firefoxDownloads) folder() string { return f.Downloads }
