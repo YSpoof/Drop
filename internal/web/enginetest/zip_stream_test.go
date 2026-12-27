@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +43,43 @@ func TestZipStreamRead(t *testing.T) {
 			checkDescriptors(t, made)
 		})
 	}
+}
+
+// Info-ZIP's unzip picks the character set of a name by the system that made the
+// entry, whatever the UTF-8 flag says, so its own listing is compared.
+func TestZipStreamUnzipNames(t *testing.T) {
+	made := enginetest.Eval[streamedZip](t, openZipStream(t),
+		`import("../test/zipStream_test.js").then((m) => m.build("accentedNames"))`)
+	path := filepath.Join(t.TempDir(), "accentedNames.zip")
+	if err := os.WriteFile(path, made.Zip, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("unzip", func(t *testing.T) {
+		unzip, err := exec.LookPath("unzip")
+		if err != nil {
+			t.Skip("unzip is not installed: its listing of the names is not checked")
+		}
+		var want strings.Builder
+		for _, f := range made.Files {
+			want.WriteString(f.Name + "\n")
+		}
+		list := func(locale string) string {
+			cmd := exec.Command(unzip, "-Z1", path)
+			cmd.Env = append(cmd.Environ(), "LC_ALL="+locale)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("LC_ALL=%s: %v: %s", locale, err, out)
+			}
+			t.Logf("LC_ALL=%s lists %q", locale, out)
+			return string(out)
+		}
+		// The C locale passes the bytes of a name through: its listing is only logged.
+		list("C")
+		if got := list("C.UTF-8"); got != want.String() {
+			t.Errorf("unzip lists %q, want %q", got, want.String())
+		}
+	})
+	checkZip(t, path, made.savedZip)
 }
 
 func openZipStream(t *testing.T) *enginetest.Page {

@@ -16,6 +16,11 @@ const versionStore = 20;
 const versionZip64 = 45;
 const methodStore = 0;
 const methodDeflate = 8;
+// "Version made by" also names the system whose rules an entry follows: from one
+// made on MS-DOS, unzip reads the name in an old code page, UTF-8 flag or not.
+const hostUnix = 3;
+// The external attributes of an entry made on Unix: a regular file, -rw-r--r--.
+const fileAttributes = (0o100644 << 16) >>> 0;
 // The content of a stored block of deflate, and the bytes in front of it.
 const maxBlock = 0xffff;
 const blockHeaderLength = 5;
@@ -143,8 +148,8 @@ export function centralHeader(entry, limit32 = max32) {
   const extra = zip64Extra(values);
   const version = versionOf(entry, limit32);
   const header = record([
-    [4, 0x02014b50], [2, version], [2, version], ...sharedFields(entry, limit32), [2, extra.length],
-    [2, 0], [2, 0], [2, 0], [4, 0], [4, offset >= limit32 ? max32 : offset],
+    [4, 0x02014b50], [2, (hostUnix << 8) | version], [2, version], ...sharedFields(entry, limit32),
+    [2, extra.length], [2, 0], [2, 0], [2, 0], [4, fileAttributes], [4, offset >= limit32 ? max32 : offset],
   ]);
   return join([header, name, extra]);
 }
