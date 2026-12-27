@@ -107,6 +107,26 @@ export const tests = {
     page.downloads.close();
   },
 
+  // Many tiny parts cost more than their bytes.
+  async limitOfUnreadParts() {
+    const {worker, page, sink, received} = await openStream(20 * mib);
+    const writes = Array.from({length: 5000}, () => watch(sink.write(new Uint8Array(1))));
+    const done = () => writes.filter(({state}) => state === "done").length;
+    await until(() => received.length === 5000);
+    equal(done(), 1024);
+    for (let left = 5000; left > 1025; left--) worker.say({ack: 1});
+    await pause(20);
+    equal(done(), 1024);
+    worker.say({ack: 1}); // exactly 1,024 are left
+    await until(() => done() === 5000);
+    const next = watch(sink.write(new Uint8Array(1)));
+    await pause(20);
+    equal(next.state, "pending");
+    worker.say({ack: 1});
+    await until(() => next.state === "done");
+    page.downloads.close();
+  },
+
   async chunksAreCut() {
     const {page, sink, received} = await openStream(20 * mib);
     const chunk = content(0, 600 * kib);
@@ -519,6 +539,44 @@ export const tests = {
     Object.assign(URL, {revokeObjectURL});
     equal(revoked, [link.href]);
     await throws(() => sink.write(chunk), /TypeError/);
+  },
+
+  async memoryOfTinyChunks() {
+    // Tiny ones alone, more than a buffer of them, and large ones between them.
+    const single = Array(100_000).fill(1);
+    for (const [lengths, most] of [
+      [single, 1],
+      [[...single, ...Array(50).fill(60 * kib)], 14],
+      [[1, 2, 64 * kib, 3, mib, 64 * kib - 1, 2], 5],
+    ]) {
+      const size = lengths.reduce((sum, length) => sum + length, 0);
+      const whole = content(0, Math.ceil(size / 4) * 4).subarray(0, size);
+      const page = createPage(null);
+      const opening = page.downloads.open(file(size));
+      await page.pass(10_000);
+      const sink = await opening;
+      const pieces = [];
+      const {Blob} = globalThis;
+      globalThis.Blob = class extends Blob {
+        constructor(parts, options) {
+          super(parts, options);
+          pieces.push(parts.length);
+        }
+      };
+      try {
+        let at = 0;
+        for (const length of lengths) {
+          await sink.write(whole.subarray(at, at + length));
+          at += length;
+        }
+        await sink.end();
+      } finally {
+        globalThis.Blob = Blob;
+      }
+      const held = pieces.pop();
+      equal([held <= most, pieces.length], [true, held]);
+      equal(await handedOver(page.links[0]), whole);
+    }
   },
 
   // Chrome takes ten clicks within a second and drops the others without a word.

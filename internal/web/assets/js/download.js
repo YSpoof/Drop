@@ -11,8 +11,13 @@ export const memoryLimit = 512 * 1024 ** 2;
 
 const streamsLock = "dropDownloads"; // also in worker/downloads.js
 const maxUnread = 4 * 1024 ** 2;
+// A peer can send single bytes, and each part costs more than its content.
+const maxUnreadParts = 1024;
 // Safari is said to lose larger messages.
 const maxChunk = 256 * 1024;
+// In memory, chunks below the first size share buffers of the second.
+const largeChunk = 64 * 1024;
+const bufferSize = 256 * 1024;
 const controllerTime = 10_000;
 const announceTime = 10_000;
 // Firefox stops a worker that has got no message for 30 seconds.
@@ -180,6 +185,7 @@ export function createDownloads({
     let frame;
     let sent = 0;
     let unread = 0;
+    let unreadParts = 0;
     let room = null;
     let ending = false;
     let error = null;
@@ -242,9 +248,13 @@ export function createDownloads({
       timer = setTimeout(keepAlive, keepaliveTime);
     }
 
+    const isFull = () => unread >= maxUnread || unreadParts > maxUnreadParts;
+
+    // The worker does it once for each part.
     function acknowledge(bytes) {
       unread -= bytes;
-      if (unread >= maxUnread) return;
+      unreadParts--;
+      if (isFull()) return;
       room?.resolve();
       room = null;
     }
@@ -299,11 +309,12 @@ export function createDownloads({
         for (let at = 0; at < chunk.length; at += maxChunk) {
           const {buffer} = chunk.slice(at, at + maxChunk);
           unread += buffer.byteLength;
+          unreadParts++;
           sent += buffer.byteLength;
           port.postMessage(buffer, [buffer]);
           if (sent < size) openFrame();
         }
-        if (unread < maxUnread) return;
+        if (!isFull()) return;
         room ??= Promise.withResolvers();
         await room.promise;
       },
@@ -362,6 +373,8 @@ export function createDownloads({
 
   function createMemory({name, size}) {
     let parts = [];
+    let buffer = null; // for small chunks, with `filled` bytes that are in no part
+    let filled = 0;
     let held = 0;
     let error = null;
     let ended = false;
@@ -369,10 +382,34 @@ export function createDownloads({
     const closed = Promise.withResolvers();
     done.promise.catch(() => {}); // the caller may never call end
 
+    function release() {
+      parts = [];
+      buffer = null;
+      filled = 0;
+    }
+
+    // The browser can keep a Blob outside the memory of the page.
+    function flush() {
+      if (filled > 0) parts.push(new Blob([buffer.subarray(0, filled)]));
+      filled = 0;
+    }
+
+    function keep(chunk) {
+      const isLarge = chunk.length >= largeChunk;
+      if (isLarge || filled + chunk.length > bufferSize) flush();
+      if (isLarge) {
+        parts.push(new Blob([chunk]));
+        return;
+      }
+      buffer ??= new Uint8Array(Math.min(size, bufferSize));
+      buffer.set(chunk, filled);
+      filled += chunk.length;
+    }
+
     function fail(reason) {
       if (!sinks.delete(sink)) return;
       handOvers.delete(handOver);
-      parts = [];
+      release();
       error = new DownloadError(reason);
       done.reject(error);
       closed.resolve(reason);
@@ -380,11 +417,12 @@ export function createDownloads({
 
     function handOver() {
       sinks.delete(sink);
+      flush();
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob(parts, {type: "application/octet-stream"}));
       link.download = name;
       link.click();
-      parts = [];
+      release();
       setTimeout(() => URL.revokeObjectURL(link.href), clickTime);
       done.resolve();
       closed.resolve();
@@ -399,8 +437,7 @@ export function createDownloads({
           fail("size");
           throw error;
         }
-        // The browser can keep a Blob outside the memory of the page.
-        parts.push(new Blob([chunk]));
+        keep(chunk);
       },
       async end() {
         if (held < size) fail("size");
