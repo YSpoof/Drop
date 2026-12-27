@@ -10,7 +10,7 @@ import (
 // stands the message about a lost connection. With enlarged text on a phone, which
 // makes the container narrow in rem, the icons leave and the names take the lines
 // that they need.
-templ strip(session Signal[Session], settings Signal[Settings], browser Signal[Browser]) {
+templ strip(session Signal[Session], settings Signal[Settings], browser Signal[Browser], desktop Signal[Desktop]) {
 	{{ heading := Ref(ctx) }}
 	@Effect(session.Get().Screen, func(screen string) {
 		if screen == "transfer" {
@@ -54,7 +54,7 @@ templ strip(session Signal[Session], settings Signal[Settings], browser Signal[B
 		</div>
 	</div>
 	// Not a live region, because the state of the link above is one.
-	<p id="reconnecting" class="bg-warning-soft px-4 py-2.5 text-warning-text max-wide:mb-3 wide:mb-4 wide:rounded-field" hidden?={ !reconnecting(session.Get()) }>{ If(reconnecting(session.Get()), text.ConnectionLost+" "+text.Continues, "") }</p>
+	<p id="reconnecting" class="bg-warning-soft px-4 py-2.5 text-warning-text max-wide:mb-3 wide:mb-4 wide:rounded-field" hidden?={ !reconnecting(session.Get()) }>{ reconnectingText(session.Get(), desktop.Get()) }</p>
 }
 
 // line is half of the line between the devices, solid while the link works.

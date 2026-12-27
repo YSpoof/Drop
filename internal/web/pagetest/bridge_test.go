@@ -36,7 +36,7 @@ var sent = []struct{ name, detail string }{
 		`{ready: true, screen: "transfer", link: "connected", role: "host", code: "0937", shareLink: "https://drop.example/?c=0937",
 			peer: "Galaxy de Ana 🌊", lan: true, hostAway: true, serverLost: true, problem: "left", retryAfter: 48, outcome: "lost"}`,
 	},
-	{"counts", `{toSend: 3, toSendTexts: 1, unfinished: 4, unsaved: 5}`},
+	{"counts", `{toSend: 3, toSendTexts: 1, unfinished: 4}`},
 	{
 		"settings",
 		`{name: "Ana", autoDownload: true, notify: true, notifyBlocked: true, setupDone: true, donationDue: true, developer: true}`,
@@ -44,7 +44,7 @@ var sent = []struct{ name, detail string }{
 	{"stats", `{sentFiles: 1, sentSize: "1,3 GB", receivedFiles: 2, receivedSize: "5 B"}`},
 	{
 		"browser",
-		`{missing: ["webRtc", "storage"], defaultName: "iPhone", installWay: "ios", installed: true, phone: true, canNotify: true}`,
+		`{missing: ["webRtc", "language"], defaultName: "iPhone", installWay: "ios", installed: true, phone: true, canNotify: true}`,
 	},
 	{"toasts", `[{id: 1, kind: "info", text: "a", label: "b"}, {id: 2, kind: "error", text: "c", label: ""}]`},
 	{"sheet", `{name: "text", text: "olá", pasteThere: true}`},
@@ -77,7 +77,7 @@ func TestBridgeToTheShell(t *testing.T) {
 			}
 		}
 	}
-	if got := reported("shell.counts({toSend: NaN, toSendTexts: 0, unfinished: 0, unsaved: 0})"); !strings.Contains(got, "drop:counts") {
+	if got := reported("shell.counts({toSend: NaN, toSendTexts: 0, unfinished: 0})"); !strings.Contains(got, "drop:counts") {
 		t.Errorf("a number that is none: reports %q", got)
 	}
 
@@ -99,7 +99,7 @@ func TestBridgeToTheScripts(t *testing.T) {
 		const {createShell} = `+moduleOf("shell.js")+`;
 		window.heard = [];
 		const names = ["host", "join", "leave", "retry", "typed", "sendText", "saveSettings", "resetStats",
-			"donationClosed", "saveAll", "discardAll", "toastAction", "toastHold", "notice", "install", "logo"];
+			"donationClosed", "discardAll", "toastAction", "toastHold", "notice", "install", "logo"];
 		createShell(Object.fromEntries(names.map((name) => [name, (detail) => heard.push([name, detail ?? null])])));
 	})()`)
 	p.attach()
@@ -110,7 +110,7 @@ func TestBridgeToTheScripts(t *testing.T) {
 			`{Name: "Ana", AutoDownload: true, Notify: false, NotifyBlocked: true, SetupDone: true, DonationDue: true, Developer: true}`,
 			`{"name":"Ana","autoDownload":true,"notify":false,"notifyBlocked":true,"setupDone":true,"donationDue":true,"developer":true}`,
 		},
-		"donationClosed": {"null", "null"}, "saveAll": {"null", "null"}, "discardAll": {`"toSend"`, `"toSend"`},
+		"donationClosed": {"null", "null"}, "discardAll": {"null", "null"},
 		"toastAction": {"7", "7"}, "toastHold": {`{Id: 7, By: "focus", Held: true}`, `{"id":7,"by":"focus","held":true}`}, "notice": {`"linkCopied"`, `"linkCopied"`}, "install": {"null", "null"}, "logo": {"null", "null"},
 	} {
 		p.do(fmt.Sprintf(`heard.length = 0; dispatchEvent(new CustomEvent("drop:%s", {detail: %s}))`, name, details[0]))

@@ -92,18 +92,15 @@ func allScreens() []screen {
 	over := func(outcome string) [][]event { return then(append(sessionOver(), ended(outcome, nil))...) }
 	longText := "Lista de compras:\n" + strings.Repeat("Leite, pão e café\n", 12) + "https://receitas.example/bolo"
 	sheet := func(name string) string { return fmt.Sprintf(openSheet, name) }
-	unsaved := []event{offer("r1", "a.pdf", 10), received("r1", "done"), copies("ready", "r1")}
-	byTap := []event{{"type": "reset"}, {"type": "browserInfo", "storage": "memory", "fileLimit": 512 * mib, "saveByTap": true, "missing": []string{}},
-		{"type": "settings", "autoDownload": false, "name": ""}, {"type": "resetEnd"}}
 	return []screen{
 		{"home", "#home", nil, ""},
 		{"homeMenu", "#appMenu:popover-open", nil, "[popovertarget=appMenu]"},
 		{"homeUnknownCode", "#codeError:not(:empty)", [][]event{{{"type": "sessionStarted", "role": "guest", "code": "7305"}}, {ended("joinFailed", event{"reason": "invalid"})}}, ""},
 		{"homeUnreachable", "#codeError:not(:empty)", [][]event{{guest4821}, {ended("unreachable", nil)}}, codeField},
 		{"homeTooManyAttempts", "#codeWait:not(:empty)", [][]event{{guest4821}, {ended("joinFailed", event{"reason": "rateLimited", "retryAfter": 48})}}, ""},
-		{"homeItems", "#unsaved", [][]event{{ownFile("o1", "a.jpg", 10), ownFile("o2", "b.jpg", 10), ownFile("o3", "c.jpg", 10)}, unsaved}, ""},
+		{"homeItems", toSendLine, [][]event{{ownFile("o1", "a.jpg", 10), ownFile("o2", "b.jpg", 10), ownFile("o3", "c.jpg", 10)}}, ""},
 		{"homeDiscard", discardToSend + ".bg-error-soft", [][]event{{ownFile("o1", "a.jpg", 10), ownFile("o2", "b.jpg", 10)}}, discardToSend},
-		{"homeItemsMessage", "#toasts [data-kind]", [][]event{{ownFile("o1", "a.jpg", 10)}, unsaved}, fmt.Sprintf(showNotices, `["textNotSent"]`)},
+		{"homeItemsMessage", "#toasts [data-kind]", [][]event{{ownFile("o1", "a.jpg", 10)}}, fmt.Sprintf(showNotices, `["textNotSent"]`)},
 		{"connecting", "#joining", [][]event{{guest4821}}, ""},
 		{"connectingHostAway", "#joining", [][]event{{guest4821, linkWith("connecting", event{"reason": "away"})}}, ""},
 		{"waitingNoCode", "[data-part=noCode]", [][]event{{hostSession}}, ""},
@@ -118,7 +115,9 @@ func allScreens() []screen {
 		{"transferFolder", "#receivedTray [data-part=crumbs]", transfer, receivedTray + " [data-action=open]"},
 		{"transferLongText", "#receivedTray [data-part=expand]", [][]event{guest, offerText("t1", longText)}, ""},
 		{"transferAddMenu", "#addMenu:popover-open", transfer, `if (innerWidth < 900) document.querySelector("#addMenu").showPopover();`},
-		{"transferSaveByTap", "[data-part=saveByTap]", [][]event{byTap, guest, unsaved, {offer("r2", "b.pdf", 10)}}, ""},
+		{"transferMemoryLimit", "[data-part=memoryLimit]", [][]event{guest, {browserInfo(512 * mib), offer("r1", "b.pdf", 10)}}, ""},
+		{"transferInterrupted", receivedTray + " [data-part=note]", [][]event{guest, interruptedEvents()}, ""},
+		{"endedInterrupted", receivedTray + " [data-part=note]", [][]event{guest, interruptedEvents(), {ended("ended", nil)}}, ""},
 		{"reconnecting", "#reconnecting", then(linkState("reconnecting")), ""},
 		{"leaveQuestion", "#leaveSheet:modal", transfer, leaveButton},
 		{"ended", "#ended[data-over=true] #goHome", over("ended"), ""},

@@ -27,7 +27,6 @@
  * @property {number} refused files with this note, as the next two
  * @property {number} interrupted
  * @property {number} interruptedAgain
- * @property {number} unsaved always 0, until the shell no longer asks for it
  * @property {number} size bytes of all files
  * @property {number} offeredSize bytes of the offered files
  * @property {number} held bytes of the offered files that are stored already
@@ -99,7 +98,7 @@ const urgency = ["running", "waiting", "failed", "offered", "declined", "finishe
 
 const noTotals = {
   files: 0, texts: 0, running: 0, waiting: 0, failed: 0, offered: 0, declined: 0, finished: 0,
-  retryable: 0, again: 0, arrived: 0, refused: 0, interrupted: 0, interruptedAgain: 0, unsaved: 0,
+  retryable: 0, again: 0, arrived: 0, refused: 0, interrupted: 0, interruptedAgain: 0,
   size: 0, offeredSize: 0, held: 0, wantedSize: 0, bytes: 0,
 };
 

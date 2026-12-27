@@ -19,9 +19,9 @@ import templstackref "github.com/yspoof/templstack/rx/ref"
 
 import templstackui "github.com/yspoof/templstack/ui/gen"
 
-// waitingItems says above the two ways to connect what is there without a
-// session: items to send, and received files that were never saved. Until the
-// session before is over, its items are still in the counts and nothing shows.
+// waitingItems says above the two ways to connect how many items are ready to
+// send. Until the session before is over, its items are still in the counts and
+// nothing shows.
 func waitingItems(session Signal[Session], counts Signal[Counts], heading ElementRef) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -41,10 +41,9 @@ func waitingItems(session Signal[Session], counts Signal[Counts], heading Elemen
 		ctx = templ.ClearChildren(ctx)
 		filesToSend := text.FilesToSend()
 		itemsToSend := text.ItemsToSend()
-		unsaved := text.UnsavedFiles()
 		focused := templstackref.SeedKeys(State(ctx, false), "adab9ac8:0")
-		templ_7745c5c3_Err = templstackref.EffectRef("cbae8932.0", "cbae8932.1", func() any { return Counts{ToSend: min(counts.Get().ToSend, 1), Unsaved: min(counts.Get().Unsaved, 1)} }, func(left Counts) {
-			if focused.Get() && (left.ToSend == 0 || left.Unsaved == 0) {
+		templ_7745c5c3_Err = templstackref.EffectRef("cbae8932.0", "cbae8932.1", func() any { return counts.Get().ToSend == 0 }, func(isEmpty bool) {
+			if focused.Get() && isEmpty {
 				heading.Focus()
 			}
 		}, []any{counts}, []any{focused, heading}).Render(ctx, templ_7745c5c3_Buffer)
@@ -55,11 +54,11 @@ func waitingItems(session Signal[Session], counts Signal[Counts], heading Elemen
 			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 			templ_7745c5c3_Buffer := templ.GetBuffer()
 			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"waitingItems\" class=\"grid flex-none grid-cols-1 gap-2 px-4 pt-1 wide:col-span-2 wide:px-0 wide:pb-5\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"waitingItems\" class=\"flex-none px-4 pt-1 wide:col-span-2 wide:px-0 wide:pb-5\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.AttrRef(ctx, "hidden", "cbae8932.2", !session.Get().Ready || counts.Get().ToSend == 0 && counts.Get().Unsaved == 0, session, counts))
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.AttrRef(ctx, "hidden", "cbae8932.2", !session.Get().Ready || counts.Get().ToSend == 0, session, counts))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -81,33 +80,7 @@ func waitingItems(session Signal[Session], counts Signal[Counts], heading Elemen
 			}
 			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, ">")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		{
-			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
-			templ_7745c5c3_Buffer := templ.GetBuffer()
-			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<div id=\"toSend\" class=\"flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-field bg-base-100 px-4 py-2.5\"")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.AttrRef(ctx, "hidden", "cbae8932.5", counts.Get().ToSend == 0, counts))
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templ.RenderScriptItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_ElementScripts...)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteTo(templ_7745c5c3_ElementWriter)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, ">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "><div id=\"toSend\" class=\"flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-field bg-base-100 px-4 py-2.5\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -115,124 +88,25 @@ func waitingItems(session Signal[Session], counts Signal[Counts], heading Elemen
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<p id=\"toSendText\" class=\"min-w-0 flex-1 basis-36 font-semibold\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<p id=\"toSendText\" class=\"min-w-0 flex-1 basis-36 font-semibold\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templstackref.TextRef("cbae8932.6", toSendText(filesToSend, itemsToSend, counts.Get()), filesToSend, itemsToSend, counts).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = templstackref.TextRef("cbae8932.5", toSendText(filesToSend, itemsToSend, counts.Get()), filesToSend, itemsToSend, counts).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</p>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templstackref.VaryIn(ctx)
-		templ_7745c5c3_Err = confirmButton("discardToSend", text.Discard, text.DiscardConfirm, "toSendText", templstackref.OnRef(ctx, "drop:confirmed", "cbae8932.7", func() { Dispatch("drop:discardAll", "toSend") })).Render(ctx, templ_7745c5c3_Buffer)
-		templstackref.VaryOut(ctx)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		{
-			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
-			templ_7745c5c3_Buffer := templ.GetBuffer()
-			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<div id=\"unsaved\" class=\"flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-field bg-base-100 px-4 py-2.5\"")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", templstackref.AttrRef(ctx, "hidden", "cbae8932.8", counts.Get().Unsaved == 0, counts))
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templ.RenderScriptItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_ElementScripts...)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteTo(templ_7745c5c3_ElementWriter)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, ">")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = icon("down", "size-5.5 text-primary-text").Render(ctx, templ_7745c5c3_Buffer)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<p id=\"unsavedText\" class=\"min-w-0 flex-1 basis-36 font-semibold\">")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templstackref.TextRef("cbae8932.9", countText(unsaved, counts.Get().Unsaved), unsaved, counts).Render(ctx, templ_7745c5c3_Buffer)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "</p><div class=\"flex flex-wrap gap-2\">")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		{
-			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
-			templ_7745c5c3_Buffer := templ.GetBuffer()
-			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<button type=\"button\" id=\"saveUnsaved\" class=\"btn btn-primary text-base\" aria-labelledby=\"saveUnsaved unsavedText\"")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", templstackref.OnRef(ctx, "click", "cbae8932.10", func() { Dispatch("drop:saveAll") }))
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templ.RenderScriptItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_ElementScripts...)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteTo(templ_7745c5c3_ElementWriter)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, ">")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = icon("save", "size-5.5").Render(ctx, templ_7745c5c3_Buffer)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, " ")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		var templ_7745c5c3_Var2 string
-		templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinStringErrs(text.Save)
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/waitingitems.templ`, Line: 43, Col: 16}
-		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "</button>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</p>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		templstackref.VaryIn(ctx)
-		templ_7745c5c3_Err = confirmButton("discardReceived", text.Discard, text.DiscardConfirm, "unsavedText", templstackref.OnRef(ctx, "drop:confirmed", "cbae8932.11", func() { Dispatch("drop:discardAll", "received") })).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = confirmButton("discardToSend", text.Discard, text.DiscardConfirm, "toSendText", templstackref.OnRef(ctx, "drop:confirmed", "cbae8932.6", func() { Dispatch("drop:discardAll") })).Render(ctx, templ_7745c5c3_Buffer)
 		templstackref.VaryOut(ctx)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</div></div></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "</div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -244,6 +118,6 @@ var _ = templruntime.GeneratedTemplate
 
 // init registers the JavaScript of the reactive expressions of waitingitems.templ, and the types of their captures.
 func init() {
-	templstackui.RegisterScript("cbae8932", "[[(counts) => ({ToSend: $.min(counts.get().ToSend, 1n), ToSendTexts: 0n, Unfinished: 0n, Unsaved: $.min(counts.get().Unsaved, 1n)}), [\"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [(focused, heading) => (left) => { if ((focused.get() && ((left.ToSend === 0n) || (left.Unsaved === 0n)))) { heading.focus(); } }, [\"sb\", \"r\"]], [(session, counts) => ((!session.get().Ready) || ((counts.get().ToSend === 0n) && (counts.get().Unsaved === 0n))), [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [(focused) => () => { focused.set(true); }, [\"sb\"]], [(focused) => () => { focused.set(false); }, [\"sb\"]], [(counts) => (counts.get().ToSend === 0n), [\"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [(filesToSend, itemsToSend, counts) => { const toSendText = (files, items, c) => { if ((c.ToSendTexts > 0n)) { return countText(items, c.ToSend); } return countText(files, c.ToSend); }; const countText = (words, n) => { { let switch$ = n; switch (true) { case (switch$ === 0n): { return text$WordsFor(words, \"none\"); } break; case (switch$ === 1n): { return text$WordsFor(words, \"one\"); } break; default: { return text$FillWords(text$WordsFor(words, \"many\"), \"{n}\", $.itoa(n)); } break; } } }; const text$WordsFor = (words$1, code) => { let unknown = \"\"; for (let range$ = words$1, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const text$FillWords = (words$2, place, value) => { return $.replaceAll(words$2, place, value); }; return toSendText(filesToSend, itemsToSend, counts.get()); }, [\"[{Code:t,Text:t}]\", \"[{Code:t,Text:t}]\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [() => (e$) => { $.dispatch(e$, \"drop:discardAll\", \"toSend\"); }, []], [(counts) => (counts.get().Unsaved === 0n), [\"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [(unsaved, counts) => { const countText = (words, n) => { { let switch$ = n; switch (true) { case (switch$ === 0n): { return text$WordsFor(words, \"none\"); } break; case (switch$ === 1n): { return text$WordsFor(words, \"one\"); } break; default: { return text$FillWords(text$WordsFor(words, \"many\"), \"{n}\", $.itoa(n)); } break; } } }; const text$WordsFor = (words$1, code) => { let unknown = \"\"; for (let range$ = words$1, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const text$FillWords = (words$2, place, value) => { return $.replaceAll(words$2, place, value); }; return countText(unsaved, counts.get().Unsaved); }, [\"[{Code:t,Text:t}]\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}\"]], [() => (e$) => { $.dispatch(e$, \"drop:saveAll\"); }, []], [() => (e$) => { $.dispatch(e$, \"drop:discardAll\", \"received\"); }, []]]")
-	templstackref.RegisterCaptures("cbae8932", [][]string{{"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {"sb", "r"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}", "s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {"sb"}, {"sb"}, {"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {"[{Code:t,Text:t}]", "[{Code:t,Text:t}]", "s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {}, {"s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {"[{Code:t,Text:t}]", "s{ToSend:i,ToSendTexts:i,Unfinished:i,Unsaved:i}"}, {}, {}})
+	templstackui.RegisterScript("cbae8932", "[[(counts) => (counts.get().ToSend === 0n), [\"s{ToSend:i,ToSendTexts:i,Unfinished:i}\"]], [(focused, heading) => (isEmpty) => { if ((focused.get() && isEmpty)) { heading.focus(); } }, [\"sb\", \"r\"]], [(session, counts) => ((!session.get().Ready) || (counts.get().ToSend === 0n)), [\"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i}\"]], [(focused) => () => { focused.set(true); }, [\"sb\"]], [(focused) => () => { focused.set(false); }, [\"sb\"]], [(filesToSend, itemsToSend, counts) => { const toSendText = (files, items, c) => { if ((c.ToSendTexts > 0n)) { return countText(items, c.ToSend); } return countText(files, c.ToSend); }; const countText = (words, n) => { { let switch$ = n; switch (true) { case (switch$ === 0n): { return text$WordsFor(words, \"none\"); } break; case (switch$ === 1n): { return text$WordsFor(words, \"one\"); } break; default: { return text$FillWords(text$WordsFor(words, \"many\"), \"{n}\", $.itoa(n)); } break; } } }; const text$WordsFor = (words$1, code) => { let unknown = \"\"; for (let range$ = words$1, for$ = 0n; for$ < range$.length; for$++) { let each = range$[for$]; { if ((each.Code === code)) { return each.Text; } if ((each.Code === \"unknown\")) { unknown = each.Text; } } } if ((code === \"\")) { return \"\"; } return unknown; }; const text$FillWords = (words$2, place, value) => { return $.replaceAll(words$2, place, value); }; return toSendText(filesToSend, itemsToSend, counts.get()); }, [\"[{Code:t,Text:t}]\", \"[{Code:t,Text:t}]\", \"s{ToSend:i,ToSendTexts:i,Unfinished:i}\"]], [() => (e$) => { $.dispatch(e$, \"drop:discardAll\"); }, []]]")
+	templstackref.RegisterCaptures("cbae8932", [][]string{{"s{ToSend:i,ToSendTexts:i,Unfinished:i}"}, {"sb", "r"}, {"s{Ready:b,Screen:t,Link:t,Role:t,Code:t,ShareLink:t,Peer:t,Lan:b,HostAway:b,ServerLost:b,Problem:t,RetryAfter:i,Outcome:t}", "s{ToSend:i,ToSendTexts:i,Unfinished:i}"}, {"sb"}, {"sb"}, {"[{Code:t,Text:t}]", "[{Code:t,Text:t}]", "s{ToSend:i,ToSendTexts:i,Unfinished:i}"}, {}})
 }

@@ -218,3 +218,50 @@ func TestAddButtons(t *testing.T) {
 		}
 	})
 }
+
+func TestWindowForSmallFiles(t *testing.T) {
+	const limit = "#receivedTray [data-part=memoryLimit]"
+	page := openFeed(t)
+
+	page.atEachWidth(t, "Private window", func(p *feedPage, wide bool) {
+		p.push(event{"type": "reset"}, browserInfo(0), event{"type": "resetEnd"}, guestSession, linkState("connected"), offer("r1", "a.pdf", 1))
+		p.wantVisible(limit, false)
+		// The engine learns late that there is no service worker, and one can still come.
+		p.push(browserInfo(512 * mib))
+		p.wantText(limit, "Esta janela só recebe até 512 MB por vez. "+
+			"Para receber mais, use uma janela normal de um navegador atualizado ou o aplicativo para computador.")
+		p.push(browserInfo(0))
+		p.wantVisible(limit, false)
+		p.push(browserInfo(512 * mib))
+		p.wantVisible(limit, true)
+		p.push(event{"type": "reset"}, event{"type": "resetEnd"})
+		p.wantVisible(limit, false)
+		if !p.is(fmt.Sprintf(`document.querySelector(%q).hidden`, limit)) {
+			p.t.Error("a native engine has a limit")
+		}
+	})
+
+	page.atEachWidth(t, "Download above the limit", func(p *feedPage, wide bool) {
+		p.push(event{"type": "reset"}, browserInfo(512*mib), event{"type": "resetEnd"}, guestSession, linkState("connected"))
+		p.push(offer("r1", "a/1.iso", 600*mib), offer("r2", "a/2.iso", gib))
+		for reason, want := range map[string]string{
+			"fileLimit": "Este arquivo é grande demais para esta janela. " +
+				"Use uma janela normal de um navegador atualizado ou o aplicativo para computador.",
+			"zipLimit": "Estes arquivos juntos são grandes demais para esta janela. Baixe menos de cada vez, " +
+				"ou use uma janela normal de um navegador atualizado ou o aplicativo para computador.",
+		} {
+			p.click(row("received", 1) + " [data-action=download]")
+			p.wantCommand("pull", "r1", "r2")
+			p.push(event{"type": "commandFailed", "command": "pull", "reason": reason})
+			if got := p.messages(); !slices.Equal(got, []message{{"error", want, ""}}) {
+				p.t.Errorf("%s: messages %q, want %q", reason, got, want)
+			}
+			p.wantText(row("received", 1)+" [data-part=word]", "· disponível")
+			p.wantActions(row("received", 1), "Baixar: a", "Remover: a")
+		}
+		p.push(event{"type": "commandFailed", "command": "pull", "reason": "state"})
+		if got := p.messages(); len(got) != 0 {
+			p.t.Errorf("messages %q for a pull that came too late", got)
+		}
+	})
+}

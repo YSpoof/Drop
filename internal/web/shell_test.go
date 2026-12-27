@@ -106,6 +106,25 @@ func TestLostSession(t *testing.T) {
 	}
 }
 
+// Covers the sentence of "Reconnecting" for each engine.
+func TestReconnectingText(t *testing.T) {
+	lost := Session{Screen: "transfer", Link: "reconnecting"}
+	for _, tt := range []struct {
+		session Session
+		desktop Desktop
+		want    string
+	}{
+		{lost, Desktop{}, text.ConnectionLost + " " + text.DownloadsStopped},
+		{lost, Desktop{Window: "app"}, text.ConnectionLost + " " + text.Continues},
+		{lost, Desktop{Window: "tab"}, text.ConnectionLost + " " + text.Continues},
+		{Session{Screen: "transfer", Link: "connected"}, Desktop{}, ""},
+	} {
+		if got := reconnectingText(tt.session, tt.desktop); got != tt.want {
+			t.Errorf("%+v, %+v: %q, want %q", tt.session, tt.desktop, got, tt.want)
+		}
+	}
+}
+
 // The sheet judges a text as the engine sends it.
 func TestCleanText(t *testing.T) {
 	body := "\x00a\tb\r\nc\x1f \x7f\u0080\u009f\u00a0ç🌊"
@@ -165,7 +184,6 @@ func TestDueSheet(t *testing.T) {
 		{"start or session starting", Session{Screen: "home"}, Counts{}, both, Sheet{}, false, ""},
 		{"session", Session{Screen: "transfer", Ready: true}, Counts{}, both, Sheet{}, false, ""},
 		{"items to send", idle, Counts{ToSend: 1}, both, Sheet{}, false, ""},
-		{"unsaved files", idle, Counts{Unsaved: 1}, donation, Sheet{}, false, ""},
 		{"open sheet", idle, Counts{}, both, Sheet{Name: "about"}, false, ""},
 		{"failure", Session{Screen: "home", Ready: true, Outcome: "unreachable"}, Counts{}, both, Sheet{}, false, ""},
 		{"code entered", idle, Counts{}, both, Sheet{}, true, ""},

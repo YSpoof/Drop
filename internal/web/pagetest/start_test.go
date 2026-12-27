@@ -42,7 +42,7 @@ func TestOpeningAShareLink(t *testing.T) {
 
 	page.atEachSize(t, "Browser that lacks something", "/?c=4821", func(p *feedPage, wide bool) {
 		p.push(event{"type": "reset"},
-			event{"type": "browserInfo", "storage": "memory", "fileLimit": 512 * mib, "saveByTap": false, "missing": []string{"webRtc"}},
+			event{"type": "browserInfo", "missing": []string{"webRtc"}},
 			event{"type": "settings", "autoDownload": false, "name": ""}, event{"type": "resetEnd"})
 		p.wantAsked()
 		p.wantVisible(hostButton+":disabled", true)

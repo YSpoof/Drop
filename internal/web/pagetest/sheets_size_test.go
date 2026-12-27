@@ -56,9 +56,9 @@ func TestSheetsOnASmallPhone(t *testing.T) {
 			p.visit("/")
 			p.Wait(t, started)
 			p.do(fmt.Sprintf(`document.documentElement.style.fontSize = "%d%%"`, size.percent))
-			p.attach(ownFile("o1", "a.jpg", 10), offer("r1", "a.pdf", 10), received("r1", "done"), copies("ready", "r1"))
+			p.attach(ownFile("o1", "a.jpg", 10))
 			p.wantNoSidewaysScroll("home")
-			p.wantReachable("home", discardToSend, "#saveUnsaved", discardReceived, hostButton, codeField)
+			p.wantReachable("home", discardToSend, hostButton, codeField)
 		})
 	}
 }

@@ -25,7 +25,7 @@ const (
 // lacking is the feed in a browser that lacks something.
 func lacking(parts ...string) []event {
 	return []event{
-		{"type": "reset"}, {"type": "browserInfo", "storage": "memory", "fileLimit": 512 * mib, "saveByTap": false, "missing": parts},
+		{"type": "reset"}, {"type": "browserInfo", "missing": parts},
 		{"type": "settings", "autoDownload": false, "name": ""}, {"type": "resetEnd"},
 	}
 }
@@ -41,7 +41,7 @@ func TestBrowserThatLacksSomething(t *testing.T) {
 
 	for part, want := range map[string]string{
 		"secureContext": "endereço seguro", "webRtc": "Use outro navegador", "language": "Atualize o navegador",
-		"storage": "Recarregue a página", "somethingNew": "não pode usar o Drop",
+		"somethingNew": "não pode usar o Drop",
 	} {
 		page.atEachSize(t, "Missing "+part, "/?c=4821", func(p *feedPage, wide bool) {
 			p.wantVisible(cannotRun, false)
@@ -60,7 +60,7 @@ func TestBrowserThatLacksSomething(t *testing.T) {
 
 	page.atEachSize(t, "Missing after a session", "/", func(p *feedPage, wide bool) {
 		p.attach()
-		p.push(lacking("storage")...)
+		p.push(lacking("webRtc")...)
 		p.wantVisible(cannotRun, true)
 		p.wantNoWayToConnect()
 	})
@@ -70,7 +70,7 @@ func TestBrowserThatLacksSomething(t *testing.T) {
 		run(t, p.Page, chromedp.EmulateViewport(320, 568))
 		p.visit("/")
 		p.Wait(t, started)
-		p.push(lacking("secureContext", "webRtc", "language", "storage")...)
+		p.push(lacking("secureContext", "webRtc", "language", "somethingNew")...)
 		p.wantFits("home")
 		p.do(`document.querySelector("#cannotRun").scrollTo(0, 10_000)`)
 		if !p.is(`(() => {

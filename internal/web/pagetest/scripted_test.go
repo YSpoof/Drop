@@ -311,6 +311,21 @@ func progress(id string, own bool, bytes, size int64) event {
 	return event{"type": "progress", "id": id, "own": own, "bytes": bytes, "size": size}
 }
 
+// browserInfo is what the browser engine says about itself. Without a limit it has
+// a service worker.
+func browserInfo(fileLimit int64) event {
+	about := event{"type": "browserInfo", "missing": []string{}}
+	if fileLimit > 0 {
+		about["fileLimit"] = fileLimit
+	}
+	return about
+}
+
+// again is the state of a finished file that the other device still offers.
+func again(id string) event {
+	return event{"type": "receivedState", "id": id, "state": "done", "again": true}
+}
+
 func copies(state string, ids ...string) event {
 	return event{"type": "copyState", "ids": ids, "state": state}
 }

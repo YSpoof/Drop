@@ -217,7 +217,7 @@ func TestConnectionStrip(t *testing.T) {
 		for _, state := range []event{linkState("reconnecting"), linkState("connecting")} {
 			p.push(state)
 			p.wantScreen("transfer")
-			p.wantText("#reconnecting", text.ConnectionLost+" "+text.Continues)
+			p.wantText("#reconnecting", "Conexão perdida. Reconectando… Se um download foi interrompido, baixe de novo quando a conexão voltar.")
 			p.wantText(link, "Reconectando…")
 			p.wantText(peer, "Galaxy de Ana")
 			p.wantVisible(solid, false)
@@ -228,4 +228,17 @@ func TestConnectionStrip(t *testing.T) {
 		p.wantVisible(solid, true)
 		p.wantToasts()
 	})
+}
+
+// Covers "Reconnecting" for a native engine, whose transfers continue.
+func TestDesktopReconnecting(t *testing.T) {
+	d := openDesktop(t, "")
+	d.loadConnected(linuxInfo(nil), offer("r1", "a.zip", 10), received("r1", "receiving"))
+	d.tell(linkState("reconnecting"), received("r1", "interrupted"))
+	d.wantText("#reconnecting", "Conexão perdida. Reconectando… Tudo continua de onde parou.")
+	d.wantText(row("received", 1)+" [data-part=word]", "· esperando quem envia voltar")
+	d.wantVisible(row("received", 1)+" [data-part=note]", false)
+	d.tell(connectedTo("Galaxy de Ana", false))
+	d.wantVisible("#reconnecting", false)
+	d.wantToasts()
 }

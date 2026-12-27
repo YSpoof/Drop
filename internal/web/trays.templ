@@ -41,21 +41,16 @@ templ Trays() {
 		}
 		@tray("received", text.TrayReceived) {
 			<p class="bg-warning-soft px-4 py-2.5 text-warning-text wide:px-5" data-part="memoryLimit" hidden></p>
-			<p class="bg-primary-soft px-4 py-2.5 wide:px-5" data-part="saveByTap" hidden>{ text.SaveByTap }</p>
 			@emptyTray("down", text.EmptyTrayArrived) {
 				<p class="text-muted">{ text.EmptyTrayPeer }</p>
 				<button type="button" class="btn border-transparent bg-primary-soft text-primary-text wide:hidden" data-show="own">{ text.EmptyTraySend }</button>
 			}
 			@trayRows()
-			// On a wide window nothing but these two actions stands here.
-			@trayFooter("flex wide:not-group-data-actions/tray:hidden") {
+			// On a wide window nothing but this action stands here.
+			@trayFooter("flex wide:not-group-data-offers/tray:hidden") {
 				<button type="button" class="btn btn-primary max-wide:btn-lg flex-1 px-3 text-base" data-action="download" data-part="downloadAll" hidden>
 					@icon("download", "size-5.5")
 					<span>{ text.ActionDownloadAll }<span class="max-wide:hidden" data-part="offers"></span></span>
-				</button>
-				<button type="button" class="btn max-wide:btn-lg flex-1 border-transparent px-3 text-base bg-primary-soft text-primary-text" data-action="save" data-part="saveAll" hidden>
-					@icon("save", "size-5.5")
-					{ text.ActionSaveAll }
 				</button>
 				@addMenuButton("border-base-300 bg-base-100")
 			}

@@ -35,7 +35,6 @@ type (
 		ToSend      int
 		ToSendTexts int // how many of ToSend are texts
 		Unfinished  int
-		Unsaved     int // finished files that were never saved
 	}
 
 	// Settings are the stored values, also the way back when the user saves them.
@@ -251,7 +250,7 @@ func toSendText(files, items []text.Words, c Counts) string {
 // about to enter a code there, or reads why a connection failed.
 func dueSheet(s Session, c Counts, set Settings, open Sheet, busy bool) string {
 	idle := s.Screen == "home" && s.Ready && failureOf(s) == "" && !busy
-	if !idle || open.Name != "" || c.ToSend > 0 || c.Unsaved > 0 {
+	if !idle || open.Name != "" || c.ToSend > 0 {
 		return ""
 	}
 	if !set.SetupDone {
@@ -274,6 +273,19 @@ func downloadModeOf(set Settings) string {
 func inSession(s Session) bool { return s.Screen == "waiting" || s.Screen == "transfer" }
 
 func reconnecting(s Session) bool { return s.Link == "reconnecting" }
+
+// reconnectingText says that the link is lost and what happens to the transfers.
+// Only the native engine of the desktop app continues a download.
+func reconnectingText(s Session, d Desktop) string {
+	switch {
+	case !reconnecting(s):
+		return ""
+	case onDesktop(d):
+		return text.ConnectionLost + " " + text.Continues
+	default:
+		return text.ConnectionLost + " " + text.DownloadsStopped
+	}
+}
 
 // isOver says whether the session has ended and its lists are still in view.
 func isOver(s Session) bool { return s.Link == "ended" }

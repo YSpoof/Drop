@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 
+	"drop/internal/text"
 	"drop/internal/web/enginetest"
 )
 
@@ -145,6 +147,104 @@ func TestStates(t *testing.T) {
 			p.wantText(item+" [data-part=word]", c.word)
 		}
 	})
+}
+
+func TestInterruptedDownloads(t *testing.T) {
+	page := openFeed(t)
+	begin := []event{{"type": "reset"}, browserInfo(0), {"type": "resetEnd"}, guestSession, linkState("connected")}
+	first, second, refused := text.OfferedNote("interrupted"), text.DoneNote("interrupted"), text.OfferedNote("refused")
+	want := func(p *feedPage, word, note string, actions ...string) {
+		p.t.Helper()
+		item := row("received", 1)
+		p.wantText(item+" [data-part=word]", word)
+		p.wantText(item+" [data-part=note]", note)
+		p.wantActions(item, actions...)
+	}
+
+	page.atEachWidth(t, "Link lost during a download", func(p *feedPage, wide bool) {
+		p.push(append(begin, offer("r1", "a.pdf", mib), received("r1", "receiving"), progress("r1", false, mib/2, mib))...)
+		want(p, "· recebendo", "", "Cancelar: a.pdf")
+		p.push(linkState("reconnecting"), because(received("r1", "available"), "interrupted"))
+		want(p, "· disponível", first, "Baixar: a.pdf", "Remover: a.pdf")
+		p.wantText(row("received", 1)+" [data-part=detail]", "1,0 MB")
+		p.click(row("received", 1) + " [data-action=download]")
+		p.wantCommand("pull", "r1")
+		p.push(received("r1", "pulled"))
+		want(p, "· na fila", "", "Cancelar: a.pdf")
+	})
+
+	page.atEachWidth(t, "Session over", func(p *feedPage, wide bool) {
+		p.push(append(begin, offer("r1", "a.pdf", mib), because(received("r1", "available"), "interrupted"), sessionLost)...)
+		want(p, "· disponível", first, "Remover: a.pdf")
+	})
+
+	page.atEachWidth(t, "Browser that did not begin", func(p *feedPage, wide bool) {
+		p.push(append(begin, offer("r1", "a.pdf", mib), because(received("r1", "available"), "refused"))...)
+		want(p, "· disponível", refused, "Baixar: a.pdf", "Remover: a.pdf")
+	})
+
+	page.atEachWidth(t, "Withdrawn after an interruption", func(p *feedPage, wide bool) {
+		p.push(append(begin, offer("r1", "a.pdf", mib), because(received("r1", "available"), "interrupted"), withdrawn("r1"))...)
+		want(p, "· falhou: o outro dispositivo não oferece mais o arquivo", first, "Remover: a.pdf")
+	})
+
+	page.atEachWidth(t, "Download again", func(p *feedPage, wide bool) {
+		p.push(append(begin, offer("r1", "a.pdf", mib), again("r1"))...)
+		want(p, "· concluído", "", "Baixar de novo: a.pdf", "Remover: a.pdf")
+		p.click(row("received", 1) + " [data-action=downloadAgain]")
+		p.wantCommand("pull", "r1")
+		p.push(received("r1", "pulled"), received("r1", "receiving"))
+		want(p, "· recebendo", "", "Cancelar: a.pdf")
+		if !p.is(`document.activeElement.dataset.action === "cancel"`) {
+			p.t.Error("the focus has left the row")
+		}
+		p.push(because(again("r1"), "interrupted"))
+		want(p, "· concluído", second, "Baixar de novo: a.pdf", "Remover: a.pdf")
+		p.push(because(received("r1", "done"), "interrupted"))
+		want(p, "· concluído", second, "Remover: a.pdf")
+		p.push(received("r1", "done"))
+		want(p, "· concluído", "", "Remover: a.pdf")
+	})
+
+	page.atEachWidth(t, "Folder", func(p *feedPage, wide bool) {
+		events, ids := files("fotos", 3)
+		p.push(append(append(begin, events...), again(ids[0]), again(ids[1]), again(ids[2]))...)
+		want(p, "· concluído", "", "Baixar de novo: fotos", "Remover: fotos")
+		p.click(row("received", 1) + " [data-action=downloadAgain]")
+		p.wantCommand("pull", ids...)
+		p.push(because(again(ids[0]), "interrupted"))
+		want(p, "· concluído", second, "Baixar de novo: fotos", "Remover: fotos")
+		p.push(offer("r1", "fotos/b.jpg", mib), because(received("r1", "available"), "interrupted"))
+		want(p, "· disponível", first, "Baixar: fotos", "Remover: fotos")
+		p.push(because(received("r1", "available"), "refused"))
+		want(p, "· disponível", refused, "Baixar: fotos", "Remover: fotos")
+	})
+}
+
+// The longest sentences below a state, on the smallest window and with enlarged text.
+func TestNotesFit(t *testing.T) {
+	p := openShell(t, "/")
+	p.attach()
+	p.push(guest4821, connectedTo("Galaxy de Ana", true))
+	p.push(interruptedEvents()...)
+	for _, size := range []struct{ width, height, percent int64 }{{320, 568, 100}, {320, 568, 200}, {380, 800, 200}, {1280, 800, 200}} {
+		run(t, p.Page, chromedp.EmulateViewport(size.width, size.height))
+		p.do(fmt.Sprintf(`document.documentElement.style.fontSize = "%d%%"`, size.percent))
+		at := fmt.Sprintf("%d by %d, %d%%", size.width, size.height, size.percent)
+		p.wantNoSidewaysScroll(at)
+		for n := range 6 {
+			item := row("received", n+1)
+			p.do(fmt.Sprintf(`document.querySelector(%q).scrollIntoView()`, item))
+			if n != 4 { // It was downloaded again without a note.
+				p.wantWhole(at, item+" [data-part=note]")
+			}
+			for _, action := range p.actions(item) {
+				kind := map[string]string{text.ActionDownload: "download", text.ActionDownloadAgain: "downloadAgain", text.ActionRemove: "remove"}
+				name, _, _ := strings.Cut(action, ":")
+				p.wantReachable(at, item+" [data-action="+kind[name]+"]")
+			}
+		}
+	}
 }
 
 func TestFolders(t *testing.T) {

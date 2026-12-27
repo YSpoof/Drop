@@ -143,7 +143,7 @@ export function createTrayList({tray, side, model, describe, texts}) {
 
   function fillEntry(entry) {
     const {row, element, parts} = entry;
-    const {status, detail, word, moving, progress} = describe(row);
+    const {status, detail, word, note, moving, progress} = describe(row);
     if (status) element.dataset.status = status;
     else delete element.dataset.status;
     element.toggleAttribute("data-speed", moving);
@@ -154,6 +154,8 @@ export function createTrayList({tray, side, model, describe, texts}) {
     setText(parts.name, row.name);
     parts.name.title = row.name;
     setText(parts.detail, detail);
+    setText(parts.note, note);
+    parts.note.hidden = !note;
     parts.progress.hidden = progress === undefined;
     parts.progress.value = progress ?? 0;
     parts.progress.ariaLabel = fill(texts.progress, {name: row.name});

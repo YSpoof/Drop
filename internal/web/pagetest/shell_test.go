@@ -18,7 +18,7 @@ import (
 func (p *feedPage) visit(address string) {
 	p.t.Helper()
 	origin := enginetest.Eval[string](p.t, p.Page, `(() => {
-		dispatchEvent(new CustomEvent("drop:counts", {detail: {ToSend: 0, ToSendTexts: 0, Unfinished: 0, Unsaved: 0}}));
+		dispatchEvent(new CustomEvent("drop:counts", {detail: {ToSend: 0, ToSendTexts: 0, Unfinished: 0}}));
 		return location.origin;
 	})()`)
 	run(p.t, p.Page, chromedp.Navigate(origin+address))
@@ -28,7 +28,7 @@ func (p *feedPage) visit(address string) {
 // The feed when nothing has happened yet.
 var attached = []event{
 	{"type": "reset"},
-	{"type": "browserInfo", "storage": "disk", "saveByTap": false, "missing": []string{}},
+	browserInfo(0),
 	{"type": "settings", "autoDownload": false, "name": ""},
 	{"type": "resetEnd"},
 }
@@ -299,15 +299,14 @@ func TestDependenceOnTheFeed(t *testing.T) {
 		p.wantAsked(asked{Type: "host"})
 		p.push(hostSession, codeIs("4821"), connectedTo("Galaxy de Ana", false), offer("r1", "b.txt", 20), received("r1", "done"))
 		p.wantScreen("transfer")
-		p.wantVisible(receivedTray+" [data-action=save]", false)
+		p.wantVisible(receivedTray+" [data-action=downloadAgain]", false)
 	})
 }
 
 // What the shell asks for beside the session, from the events of its table.
 func TestShellActions(t *testing.T) {
 	p := openShell(t, "/")
-	p.attach(ownFile("o1", "a.txt", 10), ownFile("o2", "b.txt", 10),
-		offer("r1", "c.txt", 20), received("r1", "done"), copies("ready", "r1"))
+	p.attach(ownFile("o1", "a.txt", 10), ownFile("o2", "b.txt", 10))
 	ask := func(name, detail string) {
 		p.do(fmt.Sprintf(`dispatchEvent(new CustomEvent("drop:%s", {detail: %s}))`, name, detail))
 	}
@@ -318,12 +317,8 @@ func TestShellActions(t *testing.T) {
 	if !p.is("feed.store.values().setupDone") {
 		t.Error("the settings were not stored")
 	}
-	ask("saveAll", "null")
-	p.wantCommand("save", "r1")
-	ask("discardAll", `"toSend"`)
+	ask("discardAll", "null")
 	p.wantCommand("remove", "added-o1", "added-o2")
-	ask("discardAll", `"received"`)
-	p.wantCommand("dismiss", "r1")
 	p.do(`feed.store.countFile(true, 5)`)
 	ask("resetStats", "null")
 	if p.is("feed.store.values().sentFiles > 0") {

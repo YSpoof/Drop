@@ -47,15 +47,9 @@ export function createPublisher({shell, session, model, store, host, timers}) {
     timers.clearTimeout(countsTimer);
     countsTimer = undefined;
     const own = totalsOf("own");
-    const received = totalsOf("received");
     const unfinished = countUnfinished();
     hasUnfinished = unfinished > 0;
-    shell.counts({
-      toSend: own.offered + own.texts,
-      toSendTexts: own.texts,
-      unfinished,
-      unsaved: received.unsaved,
-    });
+    shell.counts({toSend: own.offered + own.texts, toSendTexts: own.texts, unfinished});
   }
 
   return {

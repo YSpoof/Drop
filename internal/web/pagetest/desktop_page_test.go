@@ -153,7 +153,7 @@ func (d *desktopPage) load() {
 func (d *desktopPage) navigate() {
 	d.t.Helper()
 	// The browser would ask before it leaves transfers.
-	enginetest.Eval[any](d.t, d.Page, `dispatchEvent(new CustomEvent("drop:counts", {detail: {ToSend: 0, ToSendTexts: 0, Unfinished: 0, Unsaved: 0}}))`)
+	enginetest.Eval[any](d.t, d.Page, `dispatchEvent(new CustomEvent("drop:counts", {detail: {ToSend: 0, ToSendTexts: 0, Unfinished: 0}}))`)
 	run(d.t, d.Page, chromedp.Navigate(d.origin+"/"))
 }
 

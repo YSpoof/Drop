@@ -8,10 +8,8 @@ import (
 )
 
 const (
-	toSendLine      = "#toSend"
-	unsavedLine     = "#unsaved"
-	discardToSend   = "#discardToSend"
-	discardReceived = "#discardReceived"
+	toSendLine    = "#toSend"
+	discardToSend = "#discardToSend"
 )
 
 // confirm activates a button that asks first, as soon as a click is no longer
@@ -80,9 +78,7 @@ func (p *feedPage) wantSaveInClick(ids ...string) {
 func TestItemsOnTheHomeScreen(t *testing.T) {
 	page := openShell(t, "/")
 	photos := []event{ownFile("o1", "a.jpg", 10), ownFile("o2", "b.jpg", 10), ownFile("o3", "c.jpg", 10)}
-	unsaved := []event{
-		offer("r1", "a.pdf", 10), received("r1", "done"), offer("r2", "b.pdf", 10), received("r2", "done"), copies("ready", "r1", "r2"),
-	}
+	finished := []event{offer("r1", "a.pdf", 10), received("r1", "done"), offer("r2", "b.pdf", 10), again("r2")}
 
 	page.atEachSize(t, "Nothing waits", "/", func(p *feedPage, wide bool) {
 		p.attach()
@@ -92,7 +88,6 @@ func TestItemsOnTheHomeScreen(t *testing.T) {
 	page.atEachSize(t, "Shared from another app", "/", func(p *feedPage, wide bool) {
 		p.attach(photos...)
 		p.wantText(toSendLine+" p", "3 arquivos prontos para enviar.")
-		p.wantVisible(unsavedLine, false)
 		p.click(hostButton)
 		p.push(hostSession, codeIs("4821"))
 		p.wantNames("own", "a.jpg", "b.jpg", "c.jpg")
@@ -114,21 +109,14 @@ func TestItemsOnTheHomeScreen(t *testing.T) {
 		p.wantText(toSendLine+" p", "2 itens prontos para enviar.")
 	})
 
-	page.atEachSize(t, "Files left from a closed tab", "/", func(p *feedPage, wide bool) {
-		p.attach(unsaved...)
-		p.wantText(unsavedLine+" p", "2 arquivos recebidos ainda não foram salvos.")
-		p.wantText("#saveUnsaved", "Salvar")
-		p.wantVisible(toSendLine, false)
-		p.click("#saveUnsaved")
-		p.wantSaveInClick("r1", "r2")
-		p.push(copies("saved", "r1", "r2"))
-		p.pass(250)
+	// They are in the downloads folder already.
+	page.atEachSize(t, "Received files", "/", func(p *feedPage, wide bool) {
+		p.attach(finished...)
 		p.wantVisible("#waitingItems", false)
-		p.wantHeadingFocused()
 	})
 
 	page.atEachSize(t, "Items of the session just left", "/", func(p *feedPage, wide bool) {
-		p.connectedGuest(append(photos, unsaved...)...)
+		p.connectedGuest(append(photos, finished...)...)
 		p.click(leaveButton)
 		p.wantScreen("home")
 		p.wantVisible("#waitingItems", false)
@@ -136,13 +124,12 @@ func TestItemsOnTheHomeScreen(t *testing.T) {
 		p.pass(250)
 		p.wantVisible("#waitingItems", false)
 		p.wantAsked(asked{Type: "end"}, asked{Type: "clear"})
-		p.attach(unsaved...)
-		p.wantVisible(toSendLine, false)
-		p.wantText(unsavedLine+" p", "2 arquivos recebidos ainda não foram salvos.")
+		p.attach()
+		p.wantVisible("#waitingItems", false)
 	})
 
 	page.atEachSize(t, "Unwanted files", "/", func(p *feedPage, wide bool) {
-		p.attach(append(photos, unsaved...)...)
+		p.attach(append(photos, finished...)...)
 		p.do(listenAsReader)
 		p.doubleClick(discardToSend) // One activation.
 		p.wantText(discardToSend, "Descartar?")
@@ -155,11 +142,7 @@ func TestItemsOnTheHomeScreen(t *testing.T) {
 		p.pass(250)
 		p.wantVisible(toSendLine, false)
 		p.wantHeadingFocused()
-
-		p.confirm(discardReceived)
-		p.wantCommand("dismiss", "r1", "r2")
-		p.pass(250)
-		p.wantVisible("#waitingItems", false)
+		p.wantNoCommand()
 	})
 
 	t.Run("Code field keeps the focus", func(t *testing.T) {

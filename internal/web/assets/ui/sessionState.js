@@ -27,22 +27,20 @@
  * @typedef {{type: "addedProblem", addedId: string, path: string, reason: string}} AddedProblemEvent
  * @typedef {{type: "offerReceived", id: string, kind: "file" | "text", name?: string, size?: number,
  *   held?: number, text?: string, replaces?: string}} OfferReceivedEvent
- * @typedef {{type: "receivedState", id: string, state: string, reason?: string,
- *   savedAs?: string}} ReceivedStateEvent
+ * @typedef {{type: "receivedState", id: string, state: string, reason?: string, again?: boolean,
+ *   savedAs?: string}} ReceivedStateEvent with `again` a finished file can be pulled again
  * @typedef {{type: "offerRemoved", id: string}} OfferRemovedEvent
  * @typedef {{type: "progress", id: string, own: boolean, bytes: number, size: number}} ProgressEvent
  * @typedef {{type: "transfersEnded", received: number, delivered: number, failed: number}} TransfersEndedEvent
  *
- * @typedef {{type: "browserInfo", storage: "disk" | "memory", fileLimit?: number, saveByTap: boolean,
- *   missing: string[]}} BrowserInfoEvent
+ * @typedef {{type: "browserInfo", fileLimit?: number, missing: string[]}} BrowserInfoEvent also when
+ *   the limit comes or goes
  * @typedef {{type: "sessionSaved", role: "host" | "guest", code: string, ownItems: number}} SessionSavedEvent
- * @typedef {{type: "copyState", ids: string[], state: "ready" | "saved" | "gone", name?: string}} CopyStateEvent
  *
  * @typedef {AttachEvent | SettingsEvent | CommandFailedEvent | SessionStartedEvent | ServerEvent |
  *   CodeEvent | JoinFailedEvent | LinkStateEvent | SessionEndedEvent | OwnItemEvent | OwnStateEvent |
  *   OwnItemRemovedEvent | AddedProblemEvent | OfferReceivedEvent | ReceivedStateEvent |
- *   OfferRemovedEvent | ProgressEvent | TransfersEndedEvent | BrowserInfoEvent | SessionSavedEvent |
- *   CopyStateEvent} FeedEvent
+ *   OfferRemovedEvent | ProgressEvent | TransfersEndedEvent | BrowserInfoEvent | SessionSavedEvent} FeedEvent
  */
 
 /**
@@ -50,7 +48,7 @@
  *
  * @typedef {{type: "host" | "end" | "clear"} | {type: "join", code: string} |
  *   {type: "addText", text: string} |
- *   {type: "remove" | "pull" | "stop" | "dismiss" | "save", ids: string[]} |
+ *   {type: "remove" | "pull" | "stop" | "dismiss", ids: string[]} |
  *   {type: "setAutoDownload", on: boolean} | {type: "setName", name: string}} FeedCommand
  */
 

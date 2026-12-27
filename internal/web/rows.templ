@@ -70,10 +70,9 @@ templ FileRow() {
 	<template id="rowActions">
 		@mainAction("download", "download", text.ActionDownload)
 		@mainAction("retry", "retry", text.ActionRetry)
-		@mainAction("save", "save", text.Save)
 		@mainAction("copy", "copy", text.ActionCopy)
 		@rowAction("showInFolder", "folder", text.ShowInFolder, "btn-ghost")
-		@rowAction("saveAgain", "save", text.ActionSaveAgain, "btn-ghost")
+		@rowAction("downloadAgain", "download", text.ActionDownloadAgain, "btn-ghost")
 		@rowAction("cancel", "close", text.ActionCancel, "btn-ghost")
 		@rowAction("remove", "trash", text.ActionRemove, "btn-ghost")
 	</template>
@@ -86,11 +85,13 @@ templ FileRow() {
 	</template>
 }
 
-// rowState is the progress and the line below a name. While a speed is known,
-// a narrow window has no room for the word of the state.
+// rowState is the progress and the lines below a name: the state, and a sentence
+// about a download that ended early. While a speed is known, a narrow window has
+// no room for the word of the state.
 templ rowState() {
 	<progress class="progress h-1.25 text-primary-text" max="1" value="0" data-part="progress" hidden></progress>
 	<p class="text-sm wrap-anywhere text-muted tabular-nums group-data-[status=failed]:text-error-text"><span data-part="detail"></span><span class="max-wide:group-data-speed:sr-only" data-part="word"></span></p>
+	<p class="text-sm wrap-anywhere text-warning-text" data-part="note" hidden></p>
 }
 
 templ mainAction(action, iconName, label string) {

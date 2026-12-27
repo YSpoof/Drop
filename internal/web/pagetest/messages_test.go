@@ -7,6 +7,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 
+	"drop/internal/text"
 	"drop/internal/web/enginetest"
 )
 
@@ -187,7 +188,7 @@ func TestMessages(t *testing.T) {
 					t.Errorf("%s: messages cover %q", screen, got.Covered)
 				}
 			}
-			p.attach(ownFile("o1", "a.txt", 10), offer("r1", "b.txt", 10), received("r1", "done"), copies("ready", "r1"))
+			p.attach(ownFile("o1", "a.txt", 10))
 			covered("home")
 			p.pass(6000)
 			p.push(guest4821)
@@ -204,6 +205,50 @@ func TestMessages(t *testing.T) {
 			covered("waiting")
 		})
 	}
+}
+
+// Covers the message of "Interrupted downloads in a folder".
+func TestInterruptedMessage(t *testing.T) {
+	const interruptedMessage = "error: O download foi interrompido."
+	page := openShell(t, "/")
+	folder, ids := files("fotos", 240)
+
+	page.atEachSize(t, "Folder interrupted", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest(append(folder, inState("receiving", ids)...)...)
+		p.push(linkState("reconnecting"))
+		for _, id := range ids {
+			p.push(because(received(id, "available"), "interrupted"))
+		}
+		p.pass(1000)
+		p.wantToasts(interruptedMessage)
+		p.wantText(row("received", 1)+" [data-part=word]", "· disponível")
+		p.wantText(row("received", 1)+" [data-part=note]", text.OfferedNote("interrupted"))
+		p.pass(6000)
+		// The next link brings the offers again, with their reason.
+		p.push(connectedTo("Galaxy de Ana", false), offer(ids[0], "fotos/0.jpg", mib), because(received(ids[0], "available"), "interrupted"))
+		p.push(withdrawn(ids[1]))
+		p.pass(1000)
+		p.wantToasts()
+	})
+
+	page.atEachSize(t, "Second download of a folder cut", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest(offer("r1", "fotos/a.jpg", 10), again("r1"), received("r1", "receiving"))
+		p.push(because(again("r1"), "interrupted"))
+		p.pass(1000)
+		p.wantToasts(interruptedMessage)
+		p.pass(6000)
+		p.push(because(received("r1", "done"), "interrupted")) // Only the offer has gone.
+		p.pass(1000)
+		p.wantToasts()
+	})
+
+	page.atEachSize(t, "Other ends", "/", func(p *feedPage, wide bool) {
+		p.connectedGuest(offer("r1", "a", 10), received("r1", "receiving"), offer("r2", "b", 10), received("r2", "receiving"))
+		p.push(received("r1", "available"), because(received("r2", "available"), "refused"))
+		p.attach(guest4821, connectedTo("Galaxy de Ana", false), offer("r1", "a", 10), because(received("r1", "available"), "interrupted"))
+		p.pass(1000)
+		p.wantToasts()
+	})
 }
 
 // listenAsReader records what a screen reader is told: the text that appears in

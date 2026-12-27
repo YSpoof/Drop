@@ -87,9 +87,8 @@ export async function start({feed, store, host, clock}) {
     saveSettings,
     resetStats: () => store.resetStats(),
     donationClosed: () => store.closeDonation(),
-    saveAll: () => view.model.act("received", "", "save"),
-    discardAll(which) {
-      view.model.act(which === "toSend" ? "own" : "received", "", "remove");
+    discardAll() {
+      view.model.act("own", "", "remove");
       view.model.flush();
     },
     toastAction,
@@ -172,8 +171,7 @@ export async function start({feed, store, host, clock}) {
   // not while the home screen shows something that would be gone.
   function onArrive() {
     const {screen, retryAfter} = session.session;
-    const isEmpty = sides.every((side) => itemsOf(side) === 0);
-    if (isOutdated && screen === "home" && retryAfter === 0 && isEmpty) host.newerBuild();
+    if (isOutdated && screen === "home" && retryAfter === 0 && itemsOf("own") === 0) host.newerBuild();
   }
 
   // The button of the message goes, and the focus with it. It moves to the tray
@@ -258,12 +256,25 @@ export async function start({feed, store, host, clock}) {
 
   const failedFiles = () => sides.reduce((sum, side) => sum + totalsOf(side).failed, 0);
 
-  // Says how many files failed. The end of a session gives its own reason.
+  function activeDownloads() {
+    const {running, waiting} = totalsOf("received");
+    return running + waiting;
+  }
+
+  // Says once that downloads were interrupted, and how many files failed. The end
+  // of a session gives its own reason, and an offer that is withdrawn after its
+  // download had ended is nothing new.
   function applyToTrays(event) {
-    const before = failedFiles();
+    const failedBefore = failedFiles();
+    const activeBefore = activeDownloads();
     view.apply(event);
-    const count = failedFiles() - before;
-    if (count <= 0 || replaying || event.reason === "sessionEnded") return;
+    if (replaying) return;
+    const count = failedFiles() - failedBefore;
+    const hasEnded = activeDownloads() < activeBefore;
+    if (event.reason === "interrupted" && hasEnded) {
+      toasts.add({...texts.notices.downloadInterrupted, group: "interrupted"});
+    }
+    if (count <= 0 || event.reason === "sessionEnded" || (event.type === "offerRemoved" && !hasEnded)) return;
     toasts.add({kind: "error", group: "failed", count, text: (sum) => plural(sum, texts.filesFailed)});
   }
 

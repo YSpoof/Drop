@@ -3,7 +3,7 @@
 // and internal/web/shell.go holds the structs.
 
 /** @typedef {import("./sessionState.js").Session & {shareLink: string}} ShellSession */
-/** @typedef {{toSend: number, toSendTexts: number, unfinished: number, unsaved: number}} Counts */
+/** @typedef {{toSend: number, toSendTexts: number, unfinished: number}} Counts */
 /**
  * @typedef {{name: string, autoDownload: boolean, notify: boolean, notifyBlocked: boolean,
  *   setupDone: boolean, donationDue: boolean, developer: boolean}} Settings
@@ -16,7 +16,7 @@
 
 /**
  * What the user does in the shell. Each one runs within the event of the user,
- * so it may open a dialog, save a file or ask for a permission.
+ * so it may open a dialog or ask for a permission.
  *
  * @typedef {object} ShellHandlers
  * @property {() => void} host
@@ -28,8 +28,7 @@
  * @property {(settings: Settings) => void} saveSettings
  * @property {() => void} resetStats
  * @property {() => void} donationClosed
- * @property {() => void} saveAll the finished files on the home screen
- * @property {(which: "toSend" | "received") => void} discardAll
+ * @property {() => void} discardAll takes the items to send off the list
  * @property {(id: number) => void} toastAction
  * @property {(hold: {id: number, by: import("./toasts.js").Hold, held: boolean}) => void} toastHold
  *   the pointer or the focus is on a message, or has left it
@@ -40,8 +39,8 @@
  */
 
 const heard = [
-  "host", "join", "leave", "retry", "typed", "sendText", "saveSettings", "resetStats", "donationClosed", "saveAll",
-  "discardAll", "toastAction", "toastHold", "notice", "install", "reload", "logo",
+  "host", "join", "leave", "retry", "typed", "sendText", "saveSettings", "resetStats", "donationClosed", "discardAll",
+  "toastAction", "toastHold", "notice", "install", "reload", "logo",
 ];
 
 // The shell refuses a detail with more than 65,536 characters of JSON, where a

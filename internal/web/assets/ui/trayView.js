@@ -9,6 +9,8 @@ import {createTrayRates} from "./trayRates.js";
 /** @typedef {import("./sessionState.js").FeedEvent} FeedEvent */
 /** @typedef {import("./trayModel.js").Side} Side */
 
+// Why the feed refuses a pull in a window that receives only small files.
+const limitReasons = ["fileLimit", "zipLimit"];
 const announceMillis = 1000;
 const tickMillis = 1000;
 
@@ -58,7 +60,8 @@ export function createTrayView({
   let frame;
   let tickTimer;
   let paused = false;
-  let browser;
+  // The most bytes of one download, or 0 without a limit.
+  let fileLimit = 0;
   let replaying = false;
   /** @type {Side} */
   let openSide = "own";
@@ -162,16 +165,13 @@ export function createTrayView({
     parts.scroller.hidden = !isFilled(totals);
     if (side === "own") return;
 
-    const {storage, fileLimit = 0, saveByTap = false} = browser ?? {};
     const canDownload = actions.includes("download");
-    const canSave = saveByTap && actions.includes("save");
     setHidden(parts.downloadAll, !canDownload);
     setText(parts.offers, rowTexts.offers(totals));
-    setHidden(parts.saveAll, !canSave);
-    parts.saveByTap.hidden = !canSave;
-    tray.toggleAttribute("data-actions", canDownload || canSave);
-    parts.memoryLimit.hidden = storage !== "memory";
-    setText(parts.memoryLimit, fill(texts.memoryLimit, {size: size(fileLimit)}));
+    tray.toggleAttribute("data-offers", canDownload);
+    parts.memoryLimit.hidden = !fileLimit;
+    // The limit is a round number, as people say it.
+    setText(parts.memoryLimit, fill(texts.memoryLimit, {size: size(fileLimit).replace(",0", "")}));
   }
 
   /** @param {Side} side */
@@ -320,14 +320,14 @@ export function createTrayView({
       switch (event.type) {
         case "reset":
           replaying = true;
-          browser = undefined;
+          fileLimit = 0;
           seen.clear();
           break;
         case "resetEnd":
           endReset();
           break;
         case "browserInfo":
-          browser = event;
+          ({fileLimit = 0} = event);
           drawAll();
           break;
         case "linkState":
@@ -339,9 +339,7 @@ export function createTrayView({
           announce(event);
           break;
         case "commandFailed":
-          if (event.command === "save" && event.reason === "share") {
-            toasts.add({kind: "error", text: `${texts.command.share} ${texts.advice.share}`});
-          }
+          if (limitReasons.includes(event.reason)) toasts.add({kind: "error", text: texts.command[event.reason]});
           break;
       }
     },

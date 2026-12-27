@@ -207,10 +207,10 @@ func TestDonationReminder(t *testing.T) {
 	})
 
 	page.withValues(t, "Items and an open sheet", "", dueReminder, func(p *feedPage, wide bool) {
-		p.attach(offer("r1", "a.txt", 10), received("r1", "done"), copies("ready", "r1"))
+		p.attach(ownFile("o1", "a.txt", 10))
 		p.wantNoSheet()
 		p.openMenu(aboutSheet)
-		p.push(copies("saved", "r1"))
+		p.push(event{"type": "ownItemRemoved", "id": "o1", "addedId": "added-o1"})
 		p.pass(250)
 		p.wantVisible(donationSheet, false)
 		p.press("\x1b")

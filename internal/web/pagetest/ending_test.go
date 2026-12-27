@@ -378,6 +378,31 @@ func TestClosingThePageAfterLeaving(t *testing.T) {
 	}
 }
 
+// Covers "Closing the page" for downloads that the browser takes as they come.
+func TestClosingThePageDuringADownload(t *testing.T) {
+	p := openShell(t, "/")
+	p.connectedGuest(offer("r1", "a.txt", 10), offer("r2", "b.txt", 10))
+	for _, step := range []struct {
+		what  string
+		event event
+		asks  bool
+	}{
+		{"a waiting download", received("r1", "pulled"), true},
+		{"a running one", received("r1", "receiving"), true},
+		{"one whose last bytes the browser has not taken", progress("r1", false, 10, 10), true},
+		{"a complete one", again("r1"), false},
+		{"a second one", received("r1", "pulled"), true},
+		{"a second one that was interrupted", because(again("r1"), "interrupted"), false},
+		{"another one", received("r2", "pulled"), true},
+		{"one that the browser did not begin", because(received("r2", "available"), "refused"), false},
+	} {
+		p.push(step.event) // The clock stands still, so the page knows it at once.
+		if asks := !p.is(`dispatchEvent(new Event("beforeunload", {cancelable: true}))`); asks != step.asks {
+			t.Errorf("%s: the browser asks: %v, want %v", step.what, asks, step.asks)
+		}
+	}
+}
+
 // Covers "Tab closed by mistake", with a reload and with closing the tab.
 func TestClosingThePage(t *testing.T) {
 	p := openShell(t, "/")
@@ -544,7 +569,7 @@ func TestPageOlderThanTheServer(t *testing.T) {
 		p.push(newer)
 		p.click(leaveButton)
 		p.push(ended("ended", nil))
-		p.attach(offer("r1", "a.txt", 10), received("r1", "done"), copies("ready", "r1"))
+		p.attach(ownFile("o1", "a.txt", 10))
 		if n := p.reloads(); n != 0 {
 			p.t.Errorf("%d reloads", n)
 		}
