@@ -53,7 +53,7 @@ Em **Instalar o Drop**, toque em **Instalar**. No iPhone e no iPad, use o botão
 
 ### Navegadores
 
-Chrome ou Edge 119, Firefox 121, Safari 17.4, ou mais novos, em um endereço `https://` ou em `localhost`. Os testes automáticos usam o Chrome e, para a transferência e a página, também o Firefox no computador; Safari e celulares de verdade ainda não foram conferidos. Algumas janelas anônimas não têm service worker e recebem até 512 MiB por vez: a página avisa o limite e indica uma janela normal do navegador ou o aplicativo para computador.
+Chrome ou Edge 119, Firefox 121, Safari 17.4, ou mais novos, em um endereço `https://` ou em `localhost`. Os testes automáticos usam o Chrome e, para a transferência e a página, também o Firefox no computador; Safari e celulares de verdade ainda não foram conferidos. Algumas janelas anônimas não têm service worker e recebem até 512 MB por vez: a página avisa o limite e indica uma janela normal de um navegador atualizado ou o aplicativo para computador.
 
 ## Cliente de linha de comando
 
