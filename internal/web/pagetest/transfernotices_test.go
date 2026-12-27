@@ -60,6 +60,13 @@ func TestHintOnPhones(t *testing.T) {
 	})
 }
 
+// setActive makes the page report that its window is the active one, or that it
+// is not: nothing else takes the focus from the window of a headless browser.
+func (p *feedPage) setActive(isActive bool) {
+	p.t.Helper()
+	p.do(fmt.Sprintf(`document.hasFocus = () => %t`, isActive))
+}
+
 // Covers "Finish notification" and "Notification content": what the host of the
 // page is asked to show.
 func TestFinishNotification(t *testing.T) {
@@ -103,6 +110,12 @@ func TestFinishNotification(t *testing.T) {
 		p.wantFeedCalls()
 	})
 	at("Page visible", true, func(p *feedPage) {
+		p.push(ends(12, 0, 0))
+		p.wantFeedCalls()
+	})
+	// Only the window of the desktop app asks whether it is the active one.
+	at("Page visible but not active", true, func(p *feedPage) {
+		p.setActive(false)
 		p.push(ends(12, 0, 0))
 		p.wantFeedCalls()
 	})

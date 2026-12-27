@@ -5,6 +5,16 @@ import {plural} from "./format.js";
 
 const permission = () => globalThis.Notification?.permission;
 
+// Only the desktop app sends its state to the shell. It is heard from the import
+// on, because the first one is sent before the page is started.
+let isAppWindow = false;
+addEventListener("drop:desktop", ({detail}) => { isAppWindow = detail.Window === "app"; });
+
+// A browser does not always learn that its window was minimized or covered, and
+// the page stays visible then. So in its own window the desktop app also asks
+// whether that window is the active one.
+const isUnseen = () => document.hidden || (isAppWindow && !document.hasFocus());
+
 /**
  * @param {object} config
  * @param {ReturnType<typeof import("./store.js").createStore>} config.store
@@ -65,7 +75,7 @@ export function createTransferNotices({store, host, toasts, texts, onPermission}
       const parts = [[received, finished.received], [delivered, finished.delivered], [failed, finished.failed]]
         .filter(([count]) => count > 0)
         .map(([count, words]) => plural(count, words));
-      if (!document.hidden || !store.values().notify || parts.length === 0) return;
+      if (!isUnseen() || !store.values().notify || parts.length === 0) return;
       host.notify(finished.title, {body: parts.join(" ")});
     },
   };

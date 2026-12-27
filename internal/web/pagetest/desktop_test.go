@@ -550,9 +550,10 @@ func TestDesktopNotification(t *testing.T) {
 	d.permit("notifications", browser.PermissionSettingGranted)
 	d.loadConnected(linuxInfo(nil), storedFile("r1", "a.txt")...)
 	ends := event{"type": "transfersEnded", "received": 1, "delivered": 0, "failed": 0}
+	d.setActive(true)
 	d.tell(ends)
 	if d.is("shown.length > 0") {
-		t.Error("a notification appeared while the page was visible")
+		t.Error("a notification appeared while the window was visible and active")
 	}
 
 	// hide lies another page over this one, and returns what takes it away.
@@ -599,4 +600,41 @@ func TestDesktopNotification(t *testing.T) {
 		t.Error("a notification appeared although the setting is off")
 	}
 	show()
+}
+
+// Covers "Window visible but not active" of "Notice at the end of transfers",
+// which is a rule of the app's own window only.
+func TestDesktopNotificationByFocus(t *testing.T) {
+	d := openDesktop(t, `{
+		globalThis.shown = [];
+		globalThis.Notification = class extends Notification {
+			constructor(title, options) {
+				super(title, options);
+				shown.push(title);
+			}
+		};
+	}`)
+	d.permit("notifications", browser.PermissionSettingGranted)
+	for _, c := range []struct {
+		scenario, window string
+		isActive         bool
+		want             int
+	}{
+		{"Window visible but not active", "app", false, 1},
+		{"Window visible and active", "app", true, 0},
+		{"Fallback tab visible but not active", "tab", false, 0},
+	} {
+		t.Run(c.scenario, func(t *testing.T) {
+			d := d.in(t)
+			d.load()
+			// The default browser has the setting off until the user turns it on.
+			d.attachWith(linuxInfo(event{"window": c.window}), event{"setupDone": "true", "notify": "true"})
+			d.tell(append([]event{guest4821, connectedTo("Galaxy de Ana", false)}, storedFile("r1", "a.txt")...)...)
+			d.setActive(c.isActive)
+			d.tell(event{"type": "transfersEnded", "received": 1, "delivered": 0, "failed": 0})
+			if got := enginetest.Eval[int](t, d.Page, "shown.length"); got != c.want {
+				t.Errorf("%d notifications, want %d", got, c.want)
+			}
+		})
+	}
 }
