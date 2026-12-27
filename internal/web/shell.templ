@@ -159,13 +159,16 @@ templ toastList(id string, toasts Signal[[]Toast]) {
 // pageToasts stands above the screens. On a narrow window its messages move the
 // screen down, so that none of its buttons is below them. Over the trays, where the
 // rows would move below the fingers, and on a wide window they lie above the buttons
-// at the bottom. Under an open sheet, which shows them itself, they stay in the page,
+// at the bottom. The home screen has none there, and with enlarged text they must not
+// lie on its code field, so they stand lower. Under an open sheet, which shows them itself, they stay in the page,
 // or they would be announced again when it closes.
 //
 // More than fit scroll, from the newest one at the bottom on.
 templ pageToasts(session Signal[Session], sheet Signal[Sheet], toasts Signal[[]Toast]) {
 	<div
-		{ Class("peer pointer-events-none z-40 mx-auto flex max-h-[30dvh] w-full max-w-116 flex-none flex-col-reverse overflow-y-auto px-3 wide:fixed wide:right-6 wide:bottom-[min(6.5rem,17dvh)] wide:w-[min(26.25rem,33vw)] wide:px-0",
+		{ Class("peer pointer-events-none z-40 mx-auto flex max-h-[30dvh] w-full max-w-116 flex-none flex-col-reverse overflow-y-auto px-3 wide:fixed wide:right-6 wide:w-[min(26.25rem,33vw)] wide:px-0",
+			"wide:bottom-[min(6.5rem,17dvh)]", session.Get().Screen != "home",
+			"wide:bottom-6", session.Get().Screen == "home",
 			"max-wide:has-data-kind:pb-2", session.Get().Screen != "transfer",
 			"max-wide:fixed", session.Get().Screen == "transfer",
 			"max-wide:inset-x-0", session.Get().Screen == "transfer",
