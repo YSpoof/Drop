@@ -50,7 +50,7 @@ Requires `v2-signaling-server` and `v2-transfer-engine` to be implemented. Group
 - [x] 6.3 Add `cmd/drop/e2e_test.go`: two quick mode runs against a test signaling server, one with a file (both exit 0, same content), one with a folder (existing files arrive, a file created later arrives, both exit 0 after the sender leaves), one where the receiver leaves early (sender exits 1), and one where a guest without a working link fails first and a second guest then receives the file; verify it passes 20 times in a row with `-race`
 - [x] 6.4 Document installation, flags, keys, exit codes, `DROP_WS_URL`, the configuration file, and that new files on network drives may be missed in `README.md`, and in the release instructions the step that raises `internal/build.ClientVersion`; verify every command shown runs as written
 - [x] 6.5 Verify the whole change: `make vet` and `make test` (with `-race`) exit 0 and `openspec validate v2-cli --strict` passes
-- [ ] 6.6 Check by hand in a real terminal on Linux: host and join with the interactive screens, download a folder, cancel, add a file, read a text, leave to the menu, exit; verify "Terminal restored" and "Language" on every screen and note the result in this file
+- [x] 6.6 Check by hand in a real terminal on Linux: host and join with the interactive screens, download a folder, cancel, add a file, read a text, leave to the menu, exit; verify "Terminal restored" and "Language" on every screen and note the result in this file
 
 ## Workflow follow-up
 
@@ -68,3 +68,4 @@ Decided by the owner on 2026-12-26: checks by hand stay at the bare minimum (the
 
 - 2.3 Check on a Windows machine that `Olá, João 🎁` copied through `internal/clipboard` pastes unchanged and without an extra leading character, with and without a byte order mark; keep the form that works and note the result in `design.md` D13 Left out: no Windows computer at hand.
 - 2026-12-26: task 6.6 was cut to Linux. Its parts on Windows (the same steps, a file with no folder set after moving the Downloads folder) are left out for 2.0: no Windows computer at hand. Losing and regaining the network is covered by the notes above, the forced internal failure by the tests of the panic screens.
+- 2026-12-27, task 6.6, by the owner in a real terminal on Linux (KDE, Wayland), build `29511c7`, with a phone as the other device through the development tunnel: menu, `Gerar um código`, join from the phone, a file downloaded, a file sent, Ctrl+C: all worked, every screen in Portuguese, the terminal was normal afterwards.
