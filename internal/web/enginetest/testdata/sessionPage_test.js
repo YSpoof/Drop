@@ -490,4 +490,89 @@ const page = {
   },
 };
 
-export const tests = {...keptSession, ...restored, ...page};
+// Content keys as the receiver makes them: a SHA-256 in hexadecimal.
+const keys = (count, from = 0) => Array.from({length: count}, (_, i) => (from + i).toString(16).padStart(64, "0"));
+const [first] = keys(1);
+
+const finishedContent = {
+  async receiverReloaded() {
+    const tab = new Tab();
+    await tab.linkedGuest();
+    tab.session.addFinished(keys(3));
+    equal(tab.storage.kept.finished, keys(3));
+    const next = await reloaded(tab);
+    equal(keys(4).map(next.session.hasFinished), [true, true, true, false]);
+    next.session.hidden();
+    equal([next.storage.kept.finished, next.storage.kept.hostDeviceId], [keys(3), "host-device"]);
+  },
+
+  async zipOfManyFilesIsOneWrite() {
+    const tab = new Tab();
+    await tab.linkedHost();
+    const {writes} = tab.storage;
+    tab.session.addFinished(keys(100));
+    equal([tab.storage.writes - writes, tab.storage.kept.finished], [1, keys(100)]);
+  },
+
+  async moreThan10000FinishedFiles() {
+    const tab = new Tab();
+    await tab.linkedGuest();
+    tab.session.addFinished(keys(10_000));
+    tab.session.addFinished([first]); // downloaded again, so no longer the oldest
+    tab.session.addFinished(keys(1, 10_000));
+    equal(tab.storage.kept.finished.length, 10_000);
+    const next = await reloaded(tab);
+    for (const {session} of [tab, next]) {
+      equal([first, ...keys(2, 1), ...keys(1, 10_000)].map(session.hasFinished), [true, false, true, true]);
+    }
+  },
+
+  async storageRefusesTheLargerEntry() {
+    const storage = new TabStorage();
+    storage.limit = 1000;
+    const tab = new Tab({storage});
+    await tab.linkedGuest();
+    tab.session.addFinished(keys(2));
+    equal(storage.kept.finished, keys(2));
+    tab.session.addFinished(keys(20, 2));
+    equal([storage.kept.finished ?? null, storage.kept.hostDeviceId], [null, "host-device"]);
+    equal(tab.session.hasFinished(first), true);
+    const next = await reloaded(tab);
+    equal(next.session.hasFinished(first), false);
+    await next.server.welcome();
+    next.expectSent(join("token-1"));
+  },
+
+  async sessionEndForgetsTheKeptKeys() {
+    const tab = new Tab();
+    await tab.linkedGuest();
+    tab.session.addFinished(keys(1));
+    tab.session.end();
+    tab.session.addFinished(keys(1, 1)); // a download that the end completes
+    equal(tab.storage.kept, null);
+    equal(tab.reload().session.hasFinished(first), false);
+    // The page itself remembers until clear, also for its next session.
+    equal(keys(2).map(tab.session.hasFinished), [true, true]);
+    tab.session.host();
+    await tab.server.welcome();
+    await tab.server.receive({type: "code", code, token: "code-token"});
+    equal(tab.storage.kept.finished, keys(2));
+  },
+
+  async listsCleared() {
+    // The entry outlives its session when the server was not reached.
+    const tab = new Tab();
+    await tab.joined();
+    tab.session.addFinished(keys(2));
+    const next = await reloaded(tab);
+    await next.pass(10 * second);
+    next.expect(ended("serverUnreachable"));
+    equal(next.storage.kept.finished, keys(2));
+    next.session.clearFinished();
+    equal(next.session.hasFinished(first), false);
+    equal([next.storage.kept.finished ?? null, next.storage.kept.hostDeviceId], [null, "host-device"]);
+    equal(next.reload().session.hasFinished(first), false);
+  },
+};
+
+export const tests = {...keptSession, ...restored, ...page, ...finishedContent};

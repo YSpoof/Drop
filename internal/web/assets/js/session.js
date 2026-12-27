@@ -2,8 +2,9 @@
 // engine on a link to the peer, and restores whichever of the two is lost. The
 // Go twin is internal/rtc/session.go.
 
+import {createKept} from "./kept.js";
 import {createTimer} from "./timer.js";
-import {decodeNegotiation, joinReasons, peerLeftReasons, roles, validCode} from "./wire.js";
+import {decodeNegotiation, joinReasons, peerLeftReasons, roles} from "./wire.js";
 
 const second = 1000;
 const minute = 60 * second;
@@ -28,24 +29,7 @@ const maxCountStep = minute;
 // The longest block of the server. setTimeout runs at once above 24 days.
 const maxRetryAfter = 15 * minute;
 
-const entryKey = "session";
 const entryInterval = minute;
-// As long as the server reserves a code. Later it may belong to a stranger.
-const entryLimit = 10 * minute;
-
-/**
- * What the tab keeps of a session under the key "session", as JSON.
- *
- * @typedef {object} Kept
- * @property {"host" | "guest"} role
- * @property {string} code
- * @property {string} [token] of the code or, for a guest, of its last pairing
- * @property {string} [peerDeviceId] the peer of the last open link
- * @property {string} [hostDeviceId] of a guest, its host from the first paired on, also without a link so far
- * @property {number} ownItems the number of own files that are not delivered
- * @property {number} time when it was written, or that of the entry it continues
- *   while the server has not answered
- */
 
 /**
  * @typedef {object} SessionConfig
@@ -75,49 +59,18 @@ const entryLimit = 10 * minute;
  * @param {SessionConfig} config
  */
 export function createSession(config) {
-  const {now, storage} = config;
+  const tabEntry = createKept(config.storage, config.now);
   let running = null;
   let ownItems = 0;
 
-  /** @returns {Kept | null} */
-  function read() {
-    try {
-      const kept = JSON.parse(storage.getItem(entryKey));
-      const isRecent = Math.abs(now() - kept.time) <= entryLimit;
-      return isRecent && Object.hasOwn(roles, kept.role) && validCode(kept.code) ? kept : null;
-    } catch {
-      return null; // no entry, a damaged one, or no access to the storage
-    }
-  }
+  const entries = {
+    write: (entry) => tabEntry.write(entry && {...entry, ownItems}),
+    holds: tabEntry.holds,
+  };
 
-  // Returns what is stored now. Without a code there is nothing to continue.
-  function write(entry) {
-    try {
-      if (entry?.code) {
-        storage.setItem(entryKey, JSON.stringify({...entry, ownItems}));
-        return entry;
-      }
-      storage.removeItem(entryKey);
-    } catch {
-      // The session works without it, but not across a reload.
-    }
-    return null;
-  }
-
-  // Whether the entry of a session is still there. Another page of the tab can
-  // have ended that session, or begun one of its own.
-  function holds({role, code}) {
-    try {
-      const kept = JSON.parse(storage.getItem(entryKey));
-      return kept?.role === role && kept.code === code;
-    } catch {
-      return true; // It is not known.
-    }
-  }
-
-  function start(kept) {
+  function start(entry) {
     if (running) throw new Error("session: one is running");
-    running = run(config, kept, {write, holds}, () => {
+    running = run(config, entry, entries, () => {
       running = null;
     });
   }
@@ -134,27 +87,27 @@ export function createSession(config) {
      * @returns {{role: "host" | "guest", code: string, ownItems: number} | null}
      */
     saved() {
-      const kept = read();
-      return kept && {role: kept.role, code: kept.code, ownItems: kept.ownItems};
+      const entry = tabEntry.read();
+      return entry && {role: entry.role, code: entry.code, ownItems: entry.ownItems};
     },
 
     /** Starts a session as host. It continues a kept one. */
     host() {
-      const kept = read();
-      start(kept?.role === roles.host ? kept : {role: roles.host});
+      const entry = tabEntry.read();
+      start(entry?.role === roles.host ? entry : {role: roles.host});
     },
 
     /** Starts a session as guest. It continues a kept one with the same code. @param {string} code */
     join(code) {
-      const kept = read();
-      start(kept?.role === roles.guest && kept.code === code ? kept : {role: roles.guest, code});
+      const entry = tabEntry.read();
+      start(entry?.role === roles.guest && entry.code === code ? entry : {role: roles.guest, code});
     },
 
     /** Continues the kept session, whatever its role is. @returns {boolean} whether there is one */
     restore() {
-      const kept = read();
-      if (kept) start(kept);
-      return kept !== null;
+      const entry = tabEntry.read();
+      if (entry) start(entry);
+      return entry !== null;
     },
 
     /** The user ends the session. sessionEnded follows within 2 seconds. */
@@ -166,6 +119,26 @@ export function createSession(config) {
       ownItems = count;
       running?.save();
     },
+
+    /**
+     * Whether this tab has downloaded the content of this key completely.
+     *
+     * @type {(key: string) => boolean}
+     */
+    hasFinished: tabEntry.has,
+
+    /**
+     * Remembers the content of finished downloads, with one write of the entry.
+     *
+     * @param {string[]} keys
+     */
+    addFinished(keys) {
+      tabEntry.add(keys);
+      running?.save();
+    },
+
+    /** Forgets all finished content, for clear. */
+    clearFinished: tabEntry.clear,
 
     /** The page is visible, resumed or online again. */
     returned: () => running?.returned(),

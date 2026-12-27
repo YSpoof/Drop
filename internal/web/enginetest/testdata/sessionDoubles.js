@@ -63,8 +63,15 @@ export class Clock {
 /** The storage of a tab. */
 export class TabStorage {
   entries = new Map();
+  /** The longest value that it takes, as a quota does. */
+  limit = Infinity;
+  writes = 0;
   getItem = (key) => this.entries.get(key) ?? null;
-  setItem = (key, value) => void this.entries.set(key, String(value));
+  setItem = (key, value) => {
+    if (String(value).length > this.limit) throw new DOMException("full", "QuotaExceededError");
+    this.writes++;
+    this.entries.set(key, String(value));
+  };
   removeItem = (key) => void this.entries.delete(key);
 
   /** The kept entry, or null. */
