@@ -12,7 +12,7 @@ require (
 	github.com/pion/logging v0.2.4
 	github.com/pion/transport/v5 v5.1.7
 	github.com/pion/webrtc/v4 v4.2.30
-	github.com/yspoof/templstack v0.0.0-20261226112235-632813959b85
+	github.com/yspoof/templstack v0.0.0-20261227101544-4c3f6783131f
 	golang.org/x/term v0.49.0
 )
 
