@@ -1,6 +1,6 @@
 package text
 
-// What the home screen says about items without a session. Saving is Save.
+// What the home screen says about items without a session.
 const (
 	Discard        = "Descartar"
 	DiscardConfirm = "Descartar?"
@@ -15,12 +15,4 @@ func FilesToSend() []Words {
 // ItemsToSend is FilesToSend when texts are among them.
 func ItemsToSend() []Words {
 	return []Words{{"one", "1 item pronto para enviar."}, {"many", "{n} itens prontos para enviar."}}
-}
-
-// UnsavedFiles returns the words for received files that were never saved.
-func UnsavedFiles() []Words {
-	return []Words{
-		{"one", "1 arquivo recebido ainda não foi salvo."},
-		{"many", "{n} arquivos recebidos ainda não foram salvos."},
-	}
 }

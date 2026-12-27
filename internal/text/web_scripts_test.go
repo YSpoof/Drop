@@ -34,7 +34,7 @@ func TestScriptCodes(t *testing.T) {
 			"available", "pulled", "receiving", "interrupted", "done", "failed", "dismissed",
 		}},
 		{"command", texts.Command, []string{
-			"state", "text", "unsupported", "share", "fileLimit", "zipLimit", "invalid",
+			"state", "text", "unsupported", "fileLimit", "zipLimit", "invalid",
 		}},
 		{"missing", texts.Missing, []string{"secureContext", "webRtc", "language"}},
 		{"added", texts.Added, []string{"read", "name", "watch", "duplicate"}},
@@ -50,7 +50,7 @@ func TestScriptCodes(t *testing.T) {
 		}
 	}
 
-	for _, reason := range []string{"space", "changed", "inUse", "share"} {
+	for _, reason := range []string{"space", "changed", "inUse"} {
 		if texts.Advice[reason] == "" {
 			t.Errorf("no advice for %q", reason)
 		}

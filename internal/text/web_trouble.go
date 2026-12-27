@@ -15,7 +15,7 @@ const (
 // MissingParts returns what helps, for the entries of missing in browserInfo.
 func MissingParts() []Words {
 	parts := []Words{}
-	for _, code := range []string{"secureContext", "webRtc", "language", "storage", "unknown"} {
+	for _, code := range []string{"secureContext", "webRtc", "language", "unknown"} {
 		parts = append(parts, Words{code, BrowserMissing(code)})
 	}
 	return parts

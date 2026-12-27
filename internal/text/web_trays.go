@@ -17,16 +17,14 @@ const (
 )
 
 // Actions of the trays. On a button with an icon alone, a screen reader reads
-// the name of the item after the action. Saving is Save.
+// the name of the item after the action.
 const (
 	ActionDownload    = "Baixar"
 	ActionDownloadAll = "Baixar todos"
 	ActionRetry       = "Tentar de novo"
 	ActionCancel      = "Cancelar"
-	ActionSaveAgain   = "Salvar de novo"
 	// ActionDownloadAgain is for a finished file or folder that is still offered.
 	ActionDownloadAgain = "Baixar de novo"
-	ActionSaveAll       = "Salvar todos"
 	ActionCopy          = "Copiar"
 	ActionRemove        = "Remover"
 	ActionFolderBack    = "Voltar uma pasta"
@@ -40,12 +38,8 @@ const (
 	ActionPaste     = "Colar o que copiei"
 )
 
-const (
-	// TextKind stands below a text in a tray, where a file has its size.
-	TextKind = "Texto"
-	// SaveByTap explains why finished files are not in the downloads yet.
-	SaveByTap = "Neste dispositivo, um arquivo recebido só é salvo quando você toca em Salvar."
-)
+// TextKind stands below a text in a tray, where a file has its size.
+const TextKind = "Texto"
 
 // TrayTexts are the words that the script of the trays fills in, together with
 // those for all scripts.

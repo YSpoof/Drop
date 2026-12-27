@@ -4,7 +4,9 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -31,6 +33,39 @@ func TestPage(t *testing.T) {
 		if !strings.Contains(page.Body, want) {
 			t.Errorf("the page has no %s", want)
 		}
+	}
+}
+
+// Received files go to the downloads folder by themselves, so nothing in the page or
+// in the words of its scripts speaks of saving them or of copies in the browser.
+func TestNoWordsOfStoredCopies(t *testing.T) {
+	sources := map[string]string{}
+	for name, entry := range map[string]string{"web app": "", "desktop app": assets.Static.URL("ui/desktop.js")} {
+		sources[name] = uitest.New(t, New(Config{Entry: entry})).Get("/").Body
+	}
+	scripts, err := filepath.Glob("assets/ui/*.js")
+	if err != nil || len(scripts) == 0 {
+		t.Fatal("no scripts", err)
+	}
+	for _, name := range scripts {
+		source, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources[name] = string(source)
+	}
+	for name, source := range sources {
+		for _, gone := range []string{
+			"Salvar de novo", "Salvar todos", "toca em Salvar", "não foi salvo", "não foram salvos", "não aceita compartilhar",
+			"navegador Safari", "guardar os arquivos", "saveAgain", "saveAll", "saveByTap", "copyState", "nsaved",
+		} {
+			if strings.Contains(source, gone) {
+				t.Errorf("%s still has %q", name, gone)
+			}
+		}
+	}
+	if !strings.Contains(sources["web app"], text.ActionDownloadAgain) {
+		t.Errorf("the page has no %q", text.ActionDownloadAgain)
 	}
 }
 

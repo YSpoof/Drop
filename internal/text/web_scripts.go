@@ -4,7 +4,7 @@ import "strings"
 
 // Advice is what the web app says after the shared reason of a failure the user
 // can do something about, and empty for every other reason. The advice for
-// changed fits only an own item. share is the reason of a refused save.
+// changed fits only an own item.
 func Advice(reason string) string {
 	switch reason {
 	case "space":
@@ -13,8 +13,6 @@ func Advice(reason string) string {
 		return "Adicione o arquivo de novo."
 	case "inUse":
 		return "Feche o outro programa que recebe o arquivo."
-	case "share":
-		return "Receba o arquivo no navegador Safari."
 	default:
 		return ""
 	}
@@ -57,8 +55,6 @@ func CommandFailed(reason string) string {
 		return "O texto está vazio ou é longo demais. Um texto longo pode ser enviado como arquivo."
 	case "unsupported":
 		return cannotRun
-	case "share":
-		return "Este dispositivo não aceita compartilhar este arquivo."
 	case "fileLimit":
 		return "Este arquivo é grande demais para esta janela. " +
 			"Use uma janela normal de um navegador atualizado ou o aplicativo para computador."
@@ -81,8 +77,6 @@ func BrowserMissing(code string) string {
 		return "Este navegador não permite a conexão direta entre dispositivos. Use outro navegador."
 	case "language":
 		return "Este navegador é antigo demais. Atualize o navegador ou use outro."
-	case "storage":
-		return "O navegador não deixou o Drop guardar os arquivos recebidos. Recarregue a página ou use outro navegador."
 	default:
 		return cannotRun
 	}
@@ -131,7 +125,7 @@ func ScriptTexts() Scripts {
 	fail["noLongerOffered"] = NoLongerOffered
 
 	advice := map[string]string{}
-	for _, reason := range []string{"space", "changed", "inUse", "share"} {
+	for _, reason := range []string{"space", "changed", "inUse"} {
 		advice[reason] = Advice(reason)
 	}
 
@@ -154,8 +148,8 @@ func ScriptTexts() Scripts {
 			"offered", "queued", "sending", "sent", "delivered", "declined", "failed"),
 		Download: words(DownloadState,
 			"available", "pulled", "receiving", "interrupted", "done", "failed", "dismissed"),
-		Command: words(CommandFailed, "state", "text", "unsupported", "share", "fileLimit", "zipLimit", "invalid"),
-		Missing: words(BrowserMissing, "secureContext", "webRtc", "language", "storage"),
+		Command: words(CommandFailed, "state", "text", "unsupported", "fileLimit", "zipLimit", "invalid"),
+		Missing: words(BrowserMissing, "secureContext", "webRtc", "language"),
 		Added:   words(added, "read", "name", "watch", "duplicate"),
 	}
 }
