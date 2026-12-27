@@ -1,12 +1,12 @@
-// Two engines that send to each other while their users, their stores and the
-// link do random things. The seed is in the address of the page. The browser
+// Two engines that send to each other while their users, their browsers and
+// the link do random things. The seed is in the address of the page. The browser
 // decides when a file is read, so a seed gives the same steps, but not always
 // the same order of all events.
 
 import {equal} from "../harness/assert.js";
-import {decodeControl} from "../js/wire.js";
+import {decodeControl, frameHeaderSize} from "../js/wire.js";
+import {createDownloadDouble} from "./downloadDouble.js";
 import {createClock, memLinks, settle, turn} from "./memLink.js";
-import {MemStore} from "./memStore.js";
 import {brokenFile, bytes, equalBytes, file, KiB, MiB, Subject} from "./scriptPeer.js";
 
 export const timeout = 240_000;
@@ -28,7 +28,7 @@ function randomFrom(start) {
 }
 
 const random = randomFrom(seed);
-const contents = new Map(); // the bytes of every file by its name
+const contents = new Map(); // the bytes of every file by the last segment of its name
 const files = new Map(); // every file by its name
 
 // A device with its user: the lists show what the events of its engine say.
@@ -37,14 +37,20 @@ class Side {
   received = new Map();
   chosen = new Map(); // the files of the user by name, also those not in the list
   added = []; // the names that are being added
-  resumed = 0; // pulls with an offset
-  refused = new Set(); // the names that were stopped, declined or failed
+  // The names that were declined, or pulled without success.
+  refused = new Set();
+  commanded = new Set(); // the ids of the pull command that runs
+  finished = new Set(); // what the tab remembers, also after a reload
+  pages = []; // the downloads of each page of the tab
+  secondPulls = 0;
   linked = false;
+  // Content bytes of the present link that arrived, and those in the last credit.
+  arrived = 0;
+  credited = 0;
 
   constructor(name, clock) {
     this.name = name;
     this.clock = clock;
-    this.store = new MemStore(clock);
     this.start();
   }
 
@@ -52,8 +58,16 @@ class Side {
     this.own.clear();
     this.received.clear();
     this.refused.clear();
+    this.downloads = createDownloadDouble();
+    this.held = new Set();
+    this.pages.push(this.downloads);
     const subject = new Subject({
-      store: this.store, clock: this.clock, deviceId: `device-${this.name}`, autoDownload: random.chance(0.3),
+      clock: this.clock,
+      deviceId: `device-${this.name}`,
+      autoDownload: random.chance(0.3),
+      downloads: this.downloads,
+      finished: this.finished,
+      limit: random.pick([null, Infinity]),
     });
     this.engine = subject.engine;
     subject.events.push = (event) => {
@@ -71,14 +85,13 @@ class Side {
       case "offerReceived":
         equal(list.has(id), false);
         if (replaces) equal(list.delete(replaces), true);
-        // The user pulled it, or it continues an earlier pull.
-        list.set(id, {...event, state: "available", wanted: replaces !== undefined});
+        list.set(id, {...event, state: "available"});
         break;
       case "ownState":
       case "receivedState":
         equal(list.has(id), true);
         if (list === this.received) this.checkWish(list.get(id), state, reason);
-        Object.assign(list.get(id), {state, reason});
+        Object.assign(list.get(id), {state, reason, again: event.again});
         break;
       case "ownItemRemoved":
       case "offerRemoved":
@@ -88,28 +101,41 @@ class Side {
     }
   }
 
-  // Remembers what the user refused and what failed. Only the user may pull that
-  // again.
+  // Only the user may pull again what was refused, or was pulled without success.
   checkWish(item, state, reason) {
     if (state === "pulled") {
-      if (this.refused.has(item.name) && !item.wanted) {
+      if (this.refused.has(item.name) && !this.commanded.has(item.id)) {
         throw new Error(`${JSON.stringify(item)} is pulled against the wish of the user`);
       }
-      item.wanted = true;
+      this.refused.delete(item.name);
     } else if (["available", "dismissed", "failed"].includes(state) && item.state !== "done") {
-      if (reason === "sessionEnded") return;
-      item.wanted = false;
       if (reason !== "changed") this.refused.add(item.name);
     }
   }
 
   pull(ids) {
-    for (const item of ids.map((id) => this.received.get(id))) {
-      if (!["available", "failed"].includes(item.state)) continue;
-      item.wanted = true;
-      this.refused.delete(item.name);
-    }
+    this.secondPulls += ids.filter((id) => this.received.get(id).again).length;
+    this.commanded = new Set(ids);
     this.engine.pull(ids);
+    this.commanded.clear();
+  }
+
+  /** The browser takes nothing for a while. */
+  hold(kind, milliseconds) {
+    const {held, downloads} = this;
+    if (held.has(kind)) return;
+    held.add(kind);
+    downloads.hold(kind);
+    this.clock.timers.setTimeout(() => {
+      held.delete(kind);
+      downloads.release(kind);
+    }, milliseconds);
+  }
+
+  /** The browser, its user or the worker ends a download. */
+  cut(reason) {
+    const running = this.downloads.opened.filter(({state}) => state === "open");
+    if (running.length > 0) random.pick(running).fail(reason);
   }
 
   // Adds a new file, or one that is not in the list any more.
@@ -125,10 +151,11 @@ class Side {
   }
 
   choose() {
-    const name = `${this.name}/${contents.size}`;
+    const number = `${contents.size}`;
+    const name = `${this.name}/${number}`;
     const most = random.pick([1, KiB, 200 * KiB, 200 * KiB, 3 * MiB]);
     const data = bytes(random.below(most + 1), contents.size + 1);
-    contents.set(name, data);
+    contents.set(number, data);
     const broken = random.chance(0.1) && data.length > 64 * KiB;
     const at = Math.max(64 * KiB, random.below(data.length + 1));
     const error = random.pick(["Error", "NotReadableError"]);
@@ -153,8 +180,8 @@ class Side {
 
   /** The page is gone and comes back. */
   restart() {
+    this.downloads.downloads.close();
     this.start();
-    this.store.crash();
     this.linked = false;
   }
 }
@@ -175,11 +202,20 @@ function world() {
       end.low = end.high / 4;
       const {sendControl} = end;
       end.sendControl = (text) => {
-        const {type, reason, items} = decodeControl(text);
-        if (type === "pull") side.resumed += items.filter(({offset}) => offset > 0).length;
+        const {type, reason, bytes: credited} = decodeControl(text);
+        if (type === "credit") side.credited = credited;
         if (type === "fail" && reason === "protocol") protocolErrors.push(`${side.name}: ${text}`);
         sendControl.call(end, text);
       };
+      const {listen} = end;
+      end.listen = (handlers) => listen.call(end, {
+        ...handlers,
+        frame(data) {
+          side.arrived += data.byteLength - frameHeaderSize;
+          handlers.frame(data);
+        },
+      });
+      side.arrived = side.credited = 0;
       side.linked = true;
       const {engine} = side;
       side.engine.serve(end, {
@@ -203,32 +239,21 @@ function world() {
   const actions = [
     [14, (side) => side.add()],
     [2, (side) => side.engine.addText(`text ${random.below(1000)}`)],
-    [22, (side) => side.pull(side.some(side.received))],
+    [18, (side) => side.pull(side.some(side.received))],
+    [4, (side) => side.pull([...side.received.keys()])],
     [7, (side) => side.engine.stop(side.some(side.received))],
     [4, (side) => side.engine.dismiss(side.some(side.received))],
     [4, (side) => side.engine.remove(side.some(side.own))],
     [2, (side) => side.engine.setAutoDownload(random.chance(0.5))],
-    [4, ({store, received}) => {
-      const reason = random.pick(["space", "write"]);
-      const failure = random.chance(0.3) ? {finish: reason} : {at: random.below(300 * KiB), reason};
-      const listed = random.pick([...received.values()]);
-      if (listed) store.failures.set(listed.name, failure);
-    }],
-    [2, ({store}) => store.failures.clear()],
-    [2, ({store}) => {
-      const slow = random.pick([0, 0, 3]);
-      store.delay = () => slow;
-    }],
+    [5, (side) => side.cut(random.pick(["canceled", "refused", "worker", "size"]))],
+    [1, ({downloads}) => downloads.refuse(random.pick(["refused", "worker", "memory"]))],
+    [1, ({engine}) => engine.setLimit(random.pick([MiB, Infinity]))],
     [3, () => {
       const pipe = random.pick([ends?.[0].control, ends?.[0].data, ends?.[1].control, ends?.[1].data]);
       pipe?.hold();
       clock.timers.setTimeout(() => pipe?.release(), random.below(300));
     }],
-    [2, ({store}) => {
-      const kind = random.pick(["find", "open", "write", "finish"]);
-      store.hold(kind);
-      clock.timers.setTimeout(() => store.release(kind), random.below(300));
-    }],
+    [4, (side) => side.hold(random.pick(["open", "write", "end"]), random.below(300))],
     [5, lose],
     [16, connect],
     [1, endSession],
@@ -254,10 +279,7 @@ function world() {
 
   // No more disturbance: everything that was pulled comes to its end.
   async function quietEnd() {
-    for (const {store} of sides) {
-      store.failures.clear();
-      store.delay = () => 0;
-    }
+    for (const {engine} of sides) engine.setLimit(Infinity);
     await clock.pass(10_000);
     connect();
     await clock.pass(60_000);
@@ -267,38 +289,73 @@ function world() {
   return {sides, step, quietEnd, protocolErrors};
 }
 
-const open = {
-  own: ["queued", "sending", "sent"],
-  received: ["pulled", "receiving", "interrupted"],
-};
+const open = ["queued", "sending", "sent", "pulled", "receiving"];
 const waiting = ["offered", "failed"];
 
 // Whether the states of an item are ones that both sides can agree on.
 function agree(own, received) {
-  if (open.own.includes(own?.state) || open.received.includes(received?.state)) return false;
-  if (received?.reason === "sessionEnded") return false;
+  if (open.includes(own?.state) || open.includes(received?.state)) return false;
   switch (received?.state) {
     case "available":
     case "failed":
       return waiting.includes(own?.state) && own.reason !== "changed";
     case "done":
-      return !own || own.state === "delivered";
+      return !own || own.state === "delivered" || own.reason === "changed";
     case "dismissed":
-      return !own || ["delivered", "declined"].includes(own.state);
+      return !own || ["delivered", "declined"].includes(own.state) || own.reason === "changed";
     default:
-      // A receiver confirms a finished file that it has listed already.
+      // A receiver confirms a finished file that its user has dismissed.
       return own?.reason === "changed" || own?.state === "delivered";
   }
 }
 
-function check(sender, receiver) {
+// The files of a zip of zipStream.js without 64-bit records, by their names.
+async function unpack(zip) {
+  const view = new DataView(zip.buffer);
+  const end = zip.length - 22;
+  const unpacked = new Map();
+  let at = view.getUint32(end + 16, true);
+  for (let left = view.getUint16(end + 10, true); left > 0; left--) {
+    const nameLength = view.getUint16(at + 28, true);
+    const name = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + nameLength));
+    const header = view.getUint32(at + 42, true);
+    const from = header + 30 + view.getUint16(header + 26, true) + view.getUint16(header + 28, true);
+    const packed = new Blob([zip.subarray(from, from + view.getUint32(at + 20, true))]).stream();
+    const content = await new Response(packed.pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+    unpacked.set(name, new Uint8Array(content));
+    at += 46 + nameLength + view.getUint16(at + 30, true);
+  }
+  return unpacked;
+}
+
+// The files in the whole downloads of a device, by the last segment of their
+// names. Each one is checked.
+async function downloaded({pages}) {
+  const found = new Set();
+  const whole = pages.flatMap(({opened}) => opened).filter(({state}) => state === "ended");
+  for (const {name, bytes: content} of whole) {
+    const inside = name.endsWith(".zip") ? await unpack(content()) : new Map([[name, content()]]);
+    for (const [path, data] of inside) {
+      const last = path.split("/").at(-1);
+      equalBytes(data, contents.get(last));
+      found.add(last);
+    }
+  }
+  return {found, zips: whole.filter(({name}) => name.endsWith(".zip")).length};
+}
+
+async function check(sender, receiver) {
   for (const id of new Set([...sender.own.keys(), ...receiver.received.keys()])) {
     const [own, received] = [sender.own.get(id), receiver.received.get(id)];
     if (!agree(own, received)) throw new Error(`${JSON.stringify(own)} against ${JSON.stringify(received)}`);
-    if (received?.state !== "done" || received.kind !== "file") continue;
-    equalBytes(receiver.store.finished(id), contents.get(received.name));
   }
-  equal(receiver.store.twice, []);
+  const {found, zips} = await downloaded(receiver);
+  for (const {kind, name, state} of receiver.received.values()) {
+    if (kind === "file" && state === "done") equal([name, found.has(name.split("/").at(-1))], [name, true]);
+  }
+  // Every byte was counted once.
+  equal(receiver.credited, receiver.arrived);
+  return zips;
 }
 
 export const tests = {
@@ -308,11 +365,10 @@ export const tests = {
       for (let i = 0; i < steps; i++) await step();
       await quietEnd();
       equal([a.linked, b.linked], [true, true]);
-      check(a, b);
-      check(b, a);
+      const zips = (await check(a, b)) + (await check(b, a));
       equal(protocolErrors, []);
       // Without them the test would show little.
-      equal(a.resumed + b.resumed > 0, true);
+      equal([zips > 0, a.secondPulls + b.secondPulls > 0], [true, true]);
     } catch (error) {
       throw new Error(`seed ${seed}: ${error.message}`, {cause: error});
     }

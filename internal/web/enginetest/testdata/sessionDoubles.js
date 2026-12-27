@@ -6,7 +6,6 @@ import {equal} from "../harness/assert.js";
 import {createEngine} from "../js/engine.js";
 import {createSession} from "../js/session.js";
 import {decodeControl, decodeSignaling, encodeControl, encodeNegotiation, encodeSignaling} from "../js/wire.js";
-import {MemStore} from "./memStore.js";
 import {settle, track, turn} from "./memLink.js";
 
 export const second = 1000;
@@ -299,7 +298,6 @@ export class Tab {
     this.engine = createEngine({
       deviceId: "own-device",
       autoDownload: false,
-      store: new MemStore(clock),
       emit,
       hash: async () => "0".repeat(64),
       random: (bytes) => crypto.getRandomValues(bytes),

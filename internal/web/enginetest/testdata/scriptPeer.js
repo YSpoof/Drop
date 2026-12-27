@@ -1,12 +1,12 @@
-// An engine with a store in memory and a log of its events, and a scripted peer
-// for it: the test writes each message of the peer, which answers nothing by
-// itself.
+// An engine with downloads that only record, and a log of its events, and a
+// scripted peer for it: the test writes each message of the peer, which answers
+// nothing by itself.
 
 import {equal} from "../harness/assert.js";
 import {createEngine} from "../js/engine.js";
 import {decodeControl, encodeControl, endFrame, parseFrame, putFrameHeader, splitPull} from "../js/wire.js";
+import {createDownloadDouble} from "./downloadDouble.js";
 import {createClock, memLinks, settle, track} from "./memLink.js";
-import {join, MemStore} from "./memStore.js";
 
 export const KiB = 1 << 10;
 export const MiB = 1 << 20;
@@ -25,6 +25,17 @@ export function bytes(size, seed = 1) {
   const words = new Uint32Array(Math.ceil(size / 4));
   for (let i = 0; i < words.length; i++) words[i] = Math.imul(i + 1, 2654435761) ^ (seed * 40503);
   return new Uint8Array(words.buffer, 0, size);
+}
+
+/** Joins pieces of content. */
+function join(chunks) {
+  const joined = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+  let at = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, at);
+    at += chunk.length;
+  }
+  return joined;
 }
 
 /** Fails unless both hold the same bytes; equal is slow for large ones. */
@@ -50,8 +61,10 @@ export function brokenFile(name, data, at, errorName) {
   };
 }
 
-/** The content that the engine knows an offer of the scripted peer by. */
-export const contentOf = ({name, size, mtime, head}, deviceId = peerDevice) => ({deviceId, name, size, mtime, head});
+/** The key by which a tab remembers the content of an offer. */
+export const keyOf = ({name, size, mtime, head}, deviceId = peerDevice) => (
+  sha256(new TextEncoder().encode(JSON.stringify([deviceId, name, size, mtime, head])))
+);
 
 /** The offer of a file by the scripted peer. */
 export async function fileOffer(digit, name, data) {
@@ -61,16 +74,57 @@ export async function fileOffer(digit, name, data) {
 
 export const textOffer = (digit, text) => ({type: "offer", kind: "text", id: repeatId(digit), text});
 
+// The other messages of a peer, and the events of a received item.
+
+export const offersEnd = {type: "offersEnd"};
+export const ack = (id) => ({type: "ack", id});
+export const stop = (id) => ({type: "stop", id});
+export const decline = (id) => ({type: "decline", id});
+export const withdraw = (id) => ({type: "withdraw", id});
+export const credit = (count) => ({type: "credit", bytes: count});
+export const fail = (id, reason, stream) => ({type: "fail", id, reason, ...(stream && {stream})});
+
+/** A pull of whole files, each as [id, stream]. */
+export const pull = (...items) => ({type: "pull", items: items.map(([id, stream]) => ({id, offset: 0, stream}))});
+
+export const state = (id, name, reason) => ({type: "receivedState", id, state: name, ...(reason && {reason})});
+
+/** The state of a finished file that can be pulled again. */
+export const doneAgain = (id, reason) => ({...state(id, "done", reason), again: true});
+export const offerRemoved = (id) => ({type: "offerRemoved", id});
+export const refusedPull = (reason) => ({type: "commandFailed", command: "pull", reason});
+
 export class Subject {
   events = [];
 
-  constructor({autoDownload = false, store, deviceId = "engine-device", clock = createClock()} = {}) {
+  /** The arguments of each call of addFinished. */
+  remembered = [];
+
+  /**
+   * `finished` holds the keys that the tab remembers. `limit` is given as null for
+   * one that is not known yet.
+   */
+  constructor({
+    autoDownload = false,
+    deviceId = "engine-device",
+    clock = createClock(),
+    downloads = createDownloadDouble(),
+    finished = new Set(),
+    limit = Infinity,
+  } = {}) {
     this.clock = clock;
-    this.store = store ?? new MemStore(clock);
+    this.downloads = downloads;
     this.engine = createEngine({
       deviceId,
       autoDownload,
-      store: this.store,
+      open: downloads.downloads.open,
+      now: clock.now,
+      limit: limit ?? undefined,
+      hasFinished: (key) => finished.has(key),
+      addFinished: (keys) => {
+        this.remembered.push(keys);
+        for (const key of keys) finished.add(key);
+      },
       emit: (event) => this.events.push(event),
       hash: sha256,
       random: (target) => crypto.getRandomValues(target),
@@ -88,10 +142,18 @@ export class Subject {
     equal(await this.take(), events);
   }
 
-  /** The states of one item since the last call, as "state" or "state:reason". */
+  /**
+   * The states of one item since the last call, as "state" or "state:reason", with
+   * "+again" when it can be pulled again.
+   */
   async states(id) {
     const states = (await this.take()).filter((event) => event.id === id && event.state);
-    return states.map(({state, reason}) => (reason ? `${state}:${reason}` : state));
+    return states.map((event) => [event.state, event.reason].filter(Boolean).join(":") + (event.again ? "+again" : ""));
+  }
+
+  /** The names and the ends of the downloads so far. */
+  downloaded() {
+    return this.downloads.opened.map(({name, state: end}) => [name, end]);
   }
 
   /** Adds files and returns the ids of their items. */
@@ -114,7 +176,7 @@ export class Subject {
     return peer;
   }
 
-  /** Lets the peer offer files, which the user pulls. Drops all messages. */
+  /** Lets the peer offer files, which one command pulls. Drops all messages. */
   async offerAndPull(peer, ...offers) {
     peer.tell(...offers);
     await settle();
@@ -122,7 +184,12 @@ export class Subject {
     const pulled = (await peer.take()).flatMap(({items = []}) => items);
     equal(pulled.map(({id}) => id), offers.map(({id}) => id));
     await this.take();
-    return pulled;
+    return pulled.map(({stream}) => stream);
+  }
+
+  /** As offerAndPull, with a command for each file. */
+  async offerAndPullEach(peer, ...offers) {
+    for (const offer of offers) await this.offerAndPull(peer, offer);
   }
 }
 
@@ -182,6 +249,12 @@ class ScriptPeer {
     this.link.sendFrame(endFrame(stream));
   }
 
+  /** Sends all content of a stream and its end. */
+  sendAll(stream, content) {
+    this.send(stream, content);
+    this.end(stream);
+  }
+
   /** The messages since the last call, when nothing moves any more. */
   async take() {
     await settle();
@@ -190,6 +263,11 @@ class ScriptPeer {
 
   async expect(...messages) {
     equal(await this.take(), messages);
+  }
+
+  /** As expect, without the credits. */
+  async expectAnswers(...messages) {
+    equal((await this.take()).filter(({type}) => type !== "credit"), messages);
   }
 
   /** The frames since the last call, joined by stream, in their order. */

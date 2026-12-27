@@ -1,7 +1,12 @@
+// The rules of the wire for a receiver: offers, streams, credit, and what each end
+// of a transfer tells the peer. What is particular to downloads of a browser is in
+// receiverDownloads_test.js.
+
 import {equal} from "../harness/assert.js";
 import {settle} from "./memLink.js";
 import {
-  bytes, contentOf, equalBytes, file, fileOffer, KiB, MiB, repeatId, Subject, textOffer,
+  ack, bytes, credit, decline, doneAgain, equalBytes, fail, file, fileOffer, KiB, MiB, offerRemoved, offersEnd, pull,
+  repeatId, state, stop, Subject, textOffer, withdraw,
 } from "./scriptPeer.js";
 
 // Each read of a Blob takes milliseconds on a loaded computer.
@@ -11,15 +16,9 @@ export const timeout = 60_000;
 async function receiving(config) {
   const subject = new Subject(config);
   const peer = await subject.handshake();
-  await peer.expect({type: "offersEnd"});
-  return {subject, peer, engine: subject.engine, store: subject.store};
+  await peer.expect(offersEnd);
+  return {subject, peer, engine: subject.engine, downloads: subject.downloads};
 }
-
-const fail = (id, reason, stream) => ({type: "fail", id, reason, ...(stream && {stream})});
-const ack = (id) => ({type: "ack", id});
-const credit = (count) => ({type: "credit", bytes: count});
-const pull = (...items) => ({type: "pull", items: items.map(([id, offset, stream]) => ({id, offset, stream}))});
-const state = (id, name, reason) => ({type: "receivedState", id, state: name, ...(reason && {reason})});
 
 const id1 = repeatId(1);
 const id2 = repeatId(2);
@@ -33,20 +32,16 @@ function lastCredit(messages) {
   return credits.at(-1);
 }
 
-// Identifiers and offers of many files.
-const numbered = (count) => Array.from({length: count}, (_, i) => (i + 256).toString(16).padStart(32, "0"));
-const numberedOffer = async (id, i, data) => ({...(await fileOffer(1, `${i}`, data)), id});
-
 export const tests = {
   // Offers
 
   async offerIsShown() {
     const {subject, peer} = await receiving();
     const offer = await fileOffer(1, "notes/what?.txt", bytes(10));
-    peer.tell(offer, offer, {type: "offersEnd"});
+    peer.tell(offer, offer, offersEnd);
     await subject.expect(
       {type: "offerReceived", id: id1, kind: "file", name: "notes/what_.txt", size: 10, held: 0},
-      {type: "offersEnd"},
+      offersEnd,
     );
     await peer.expect();
   },
@@ -61,27 +56,47 @@ export const tests = {
     await subject.expect();
   },
 
+  // A file waits for its key, a text does not.
   async offersKeepTheirOrder() {
-    const {subject, peer, store} = await receiving();
-    const offers = [await fileOffer(1, "a", bytes(5)), textOffer(2, "b"), await fileOffer(3, "c", bytes(5))];
-    store.hold("find");
-    peer.tell(...offers, {type: "offersEnd"});
-    await subject.expect();
-    store.release("find");
+    const {subject, peer} = await receiving();
+    peer.tell(await fileOffer(1, "a", bytes(5)), textOffer(2, "b"), await fileOffer(3, "c", bytes(5)), offersEnd);
     const events = await subject.take();
     equal(events.map(({type, id}) => id ?? type), [id1, id2, id2, id3, "offersEnd"]);
   },
 
-  async withdrawnDuringTheLookup() {
-    const {subject, engine, peer, store} = await receiving({autoDownload: true});
-    store.hold("find");
-    peer.tell(await fileOffer(1, "a", bytes(5)), {type: "withdraw", id: id1});
-    await settle();
-    store.release("find");
-    equal((await subject.take()).at(-1), {type: "offerRemoved", id: id1});
+  async withdrawnRightAfterTheOffer() {
+    const {subject, engine, peer} = await receiving({autoDownload: true});
+    peer.tell(await fileOffer(1, "a", bytes(5)), withdraw(id1), offersEnd);
+    equal((await subject.take()).slice(1), [offerRemoved(id1), offersEnd]);
     engine.pull([id1]);
+    await subject.clock.pass(1000);
     await subject.expect();
-    equal(store.files, []);
+    await peer.expect();
+  },
+
+  async offerWithAnOwnId() {
+    const {subject, peer} = await receiving();
+    const [id] = await subject.add(file("a", bytes(1)));
+    peer.tell({...(await fileOffer(1, "b", bytes(1))), id});
+    await subject.expect();
+  },
+
+  async lookupsOfALostLinkAreSkipped() {
+    const {subject, peer} = await receiving();
+    const offers = await Promise.all([1, 2, 3].map((n) => fileOffer(n, `${n}`, bytes(1))));
+    peer.tell(...offers);
+    let taken = 0;
+    const {take} = peer.engineEnd;
+    // The link is lost right behind the last offer.
+    peer.engineEnd.take = (name, data) => {
+      take.call(peer.engineEnd, name, data);
+      if (name === "control" && ++taken === 3) peer.link.lose();
+    };
+    await settle();
+    const next = await subject.handshake();
+    next.tell(offers[2]);
+    equal((await subject.take()).filter(({type, name}) => type === "offerReceived" && name === "3").length, 1);
+    equal((await subject.take()).length, 0);
   },
 
   // Text items, State of a text item
@@ -103,67 +118,66 @@ export const tests = {
   // Completion
 
   async completeFile() {
-    const {subject, engine, peer, store} = await receiving();
+    const {subject, engine, peer, downloads} = await receiving();
     const data = bytes(100_000);
     peer.tell(await fileOffer(1, "a", data));
     await subject.take();
     engine.pull([id1, id1, id2]);
     await subject.expect(state(id1, "pulled"));
-    await peer.expect(pull([id1, 0, 1]));
-    store.hold("finish");
-    peer.send(1, data);
-    peer.end(1);
+    await peer.expect(pull([id1, 1]));
+    downloads.hold("end");
+    peer.sendAll(1, data);
     await subject.expect(state(id1, "receiving"));
-    equal((await peer.take()).filter(({type}) => type !== "credit"), []);
-    equal(store.finished(id1), undefined);
-    store.release("finish");
-    await subject.expect(state(id1, "done"));
+    await peer.expectAnswers();
+    downloads.release("end");
+    await subject.expect(doneAgain(id1));
     await peer.expect(ack(id1));
-    equalBytes(store.finished(id1), data);
+    equal(subject.downloaded(), [["a", "ended"]]);
+    equalBytes(downloads.opened[0].bytes(), data);
   },
 
   async emptyFile() {
     const {subject, peer} = await receiving();
     await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(0)));
+    equal(subject.downloaded(), []);
     peer.end(1);
     await peer.expect(ack(id1));
-    await subject.expect(state(id1, "done"));
+    await subject.expect(state(id1, "receiving"), doneAgain(id1));
+    equal(subject.downloaded(), [["a", "ended"]]);
   },
 
   async missingBytes() {
-    const {subject, peer, store} = await receiving();
+    const {subject, peer} = await receiving();
     await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(1000)));
-    peer.send(1, bytes(900));
-    peer.end(1);
+    peer.sendAll(1, bytes(900));
     await peer.expect(credit(900), fail(id1, "size", 1));
     equal(await subject.states(id1), ["receiving", "failed:size"]);
-    equal(store.files, []);
+    equal(subject.downloaded(), [["a", "aborted"]]);
   },
 
   // Size limit of a received item
 
   async tooManyBytes() {
-    const {subject, peer, store} = await receiving();
+    const {subject, peer} = await receiving();
     await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(1000)));
     peer.send(1, bytes(1200), 600);
-    equal(lastCredit(await peer.take()), 1200);
+    const messages = await peer.take();
+    equal([lastCredit(messages), messages.filter(({type}) => type === "fail")], [1200, [fail(id1, "size", 1)]]);
     equal(await subject.states(id1), ["receiving", "failed:size"]);
-    equal(store.files, []);
+    equal(subject.downloaded(), [["a", "aborted"]]);
   },
 
   async framesAfterTheEnd() {
-    const {subject, peer, store} = await receiving();
-    store.hold("write");
+    const {subject, peer, downloads} = await receiving();
+    downloads.hold("write");
     await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(10)));
-    peer.send(1, bytes(10));
-    peer.end(1);
-    peer.send(1, bytes(7));
-    peer.end(1);
+    peer.sendAll(1, bytes(10));
+    peer.sendAll(1, bytes(7));
     await settle();
-    store.release("write");
+    downloads.release("write");
     const messages = await peer.take();
-    equal(messages.filter(({type}) => type !== "credit"), [ack(id1)]);
-    equalBytes(store.finished(id1), bytes(10));
+    equal([lastCredit(messages), messages.at(-1)], [17, ack(id1)]);
+    equalBytes(downloads.opened[0].bytes(), bytes(10));
   },
 
   // Stream numbers
@@ -171,16 +185,18 @@ export const tests = {
   async sameItemTwice() {
     const {subject, engine, peer} = await receiving();
     const offers = await Promise.all([1, 2, 3].map((n) => fileOffer(n, `${n}`, bytes(9))));
-    await subject.offerAndPull(peer, ...offers);
+    await subject.offerAndPullEach(peer, ...offers);
     engine.stop([id3]);
     engine.pull([id3]);
-    await peer.expect({type: "stop", id: id3}, pull([id3, 0, 4]));
+    await peer.expect(stop(id3), pull([id3, 4]));
     equal(await subject.states(id3), ["available", "pulled"]);
     // A new link starts again.
     peer.link.lose();
     const next = await subject.handshake();
     next.tell(offers[1]);
-    await next.expect({type: "offersEnd"}, pull([id2, 0, 1]));
+    await settle();
+    engine.pull([id2]);
+    await next.expect(offersEnd, pull([id2, 1]));
   },
 
   async manyItems() {
@@ -198,18 +214,17 @@ export const tests = {
   // Frames of closed streams
 
   async lateFramesOfAStoppedItem() {
-    const {subject, engine, peer, store} = await receiving();
+    const {subject, engine, peer, downloads} = await receiving();
     const [a, b] = [bytes(100_000, 1), bytes(50_000, 2)];
-    await subject.offerAndPull(peer, await fileOffer(1, "a", a), await fileOffer(2, "b", b));
+    await subject.offerAndPullEach(peer, await fileOffer(1, "a", a), await fileOffer(2, "b", b));
     peer.send(1, a.subarray(0, 1000));
     await settle();
     engine.stop([id1]);
     peer.send(1, a.subarray(1000));
-    peer.send(2, b);
-    peer.end(2);
+    peer.sendAll(2, b);
     equal(lastCredit(await peer.take()), 150_000);
-    equalBytes(store.finished(id2), b);
-    equal(store.files.map(({stored}) => stored), [1000, 50_000]);
+    equal(subject.downloaded(), [["a", "aborted"], ["b", "ended"]]);
+    equalBytes(downloads.opened[1].bytes(), b);
   },
 
   async unknownStream() {
@@ -222,94 +237,106 @@ export const tests = {
 
   // Credit
 
-  async creditOfAResumedItem() {
-    const {subject, peer, store} = await receiving();
-    const offer = await fileOffer(1, "a", bytes(5_000_000 + 3 * MiB));
-    store.put(contentOf(offer), bytes(5_000_000));
-    equal(await subject.offerAndPull(peer, offer), [{id: id1, offset: 5_000_000, stream: 1}]);
-    store.hold("write");
+  async creditInSteps() {
+    const {subject, peer, downloads} = await receiving();
+    await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(3 * MiB)));
+    downloads.hold("write");
     peer.send(1, bytes(2 * MiB));
     await settle();
-    const {length} = store.files;
-    store.release("write");
-    const credits = (await peer.take()).map((message) => message.bytes);
-    equal([length, credits], [1, [MiB, 2 * MiB]]);
+    downloads.release("write");
+    await peer.expect(credit(MiB), credit(2 * MiB));
   },
 
   async creditOfTwoItems() {
     const {subject, engine, peer} = await receiving();
-    await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(300)), await fileOffer(2, "b", bytes(300)));
+    await subject.offerAndPullEach(peer, await fileOffer(1, "a", bytes(300)), await fileOffer(2, "b", bytes(300)));
     engine.stop([id2]);
     peer.send(1, bytes(300));
     peer.send(2, bytes(200));
     equal(lastCredit(await peer.take()), 500);
   },
 
-  async nothingIsCreditedBeforeItIsStored() {
-    const {subject, engine, peer, store} = await receiving();
+  async nothingIsCreditedBeforeItIsTaken() {
+    const {subject, engine, peer, downloads} = await receiving();
     await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(4 * MiB)));
-    store.hold("write");
+    downloads.hold("write");
     peer.send(1, bytes(4 * MiB));
     await peer.expect();
     engine.stop([id1]);
-    await peer.expect({type: "stop", id: id1});
-    store.release("write");
-    equal(lastCredit(await peer.take()), 4 * MiB);
+    // It is dropped at once.
+    const messages = await peer.take();
+    equal([messages[0], lastCredit(messages)], [stop(id1), 4 * MiB]);
+  },
+
+  async creditHoweverADownloadEnds() {
+    const ends = {
+      stop: ({engine}) => engine.stop([id1]),
+      dismiss: ({engine}) => engine.dismiss([id1]),
+      withdraw: ({peer}) => peer.tell(withdraw(id1)),
+      failure: ({peer}) => peer.tell(fail(id1, "read", 1)),
+      cancel: ({downloads}) => downloads.opened[0].fail("canceled"),
+    };
+    for (const end of Object.values(ends)) {
+      const all = await receiving();
+      const {subject, peer, downloads} = all;
+      await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(1000)));
+      downloads.hold("write");
+      peer.send(1, bytes(500), 100);
+      await peer.expect();
+      end(all);
+      equal(lastCredit(await peer.take()), 500);
+      peer.send(1, bytes(400), 100);
+      equal(lastCredit(await peer.take()), 900);
+    }
   },
 
   // Window overrun
 
   async senderIgnoresTheWindow() {
-    const {subject, peer, store} = await receiving();
+    const {subject, peer, downloads} = await receiving();
     await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(20 * MiB)));
-    store.hold("write");
-    peer.send(1, bytes(20 * MiB));
-    // What is dropped counts, but no more than the step at a time.
-    const early = await peer.take();
-    equal(early.filter(({type}) => type !== "credit"), [fail(id1, "protocol", 1)]);
-    equal(lastCredit(early), 12 * MiB);
-    equal(store.mostWaiting, 8 * MiB);
+    downloads.hold("write");
+    peer.send(1, bytes(8 * MiB));
+    await peer.expect();
+    peer.send(1, bytes(12 * MiB));
+    const messages = await peer.take();
+    equal(messages.filter(({type}) => type !== "credit"), [fail(id1, "protocol", 1)]);
+    equal(lastCredit(messages), 20 * MiB);
     equal(await subject.states(id1), ["receiving", "failed:protocol"]);
-    store.release("write");
-    equal(lastCredit(await peer.take()), 20 * MiB);
+    equal(subject.downloaded(), [["a", "aborted"]]);
   },
 
   // Finishing an item
 
-  async nothingCancelsTheFinalStep() {
-    const {subject, engine, peer, store} = await receiving();
+  async nothingOfThePeerCancelsTheLastStep() {
+    const {subject, peer, downloads} = await receiving();
     await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(9)));
-    store.hold("finish");
-    peer.send(1, bytes(9));
-    peer.end(1);
+    downloads.hold("end");
+    peer.sendAll(1, bytes(9));
     await settle();
-    engine.stop([id1]);
-    engine.dismiss([id1]);
-    peer.tell({type: "withdraw", id: id1}, fail(id1, "read", 1));
+    peer.tell(withdraw(id1), fail(id1, "read", 1));
     equal(await subject.states(id1), ["receiving"]);
-    store.release("finish");
+    downloads.release("end");
     equal(await subject.states(id1), ["done"]);
     await peer.expect(credit(9), ack(id1));
   },
 
-  async finalStepOfAWithdrawnItemFails() {
-    const {subject, peer, store} = await receiving();
+  async lastStepOfAWithdrawnItemFails() {
+    const {subject, peer, downloads} = await receiving();
     await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(9)));
-    store.hold("finish");
-    store.failures.set("a", {finish: "write"});
-    peer.send(1, bytes(9));
-    peer.end(1);
+    downloads.hold("end");
+    peer.sendAll(1, bytes(9));
     await subject.take();
-    peer.tell({type: "withdraw", id: id1});
-    store.release("finish");
-    await subject.expect({type: "offerRemoved", id: id1});
-    equal(store.files, []);
+    peer.tell(withdraw(id1));
+    await subject.expect();
+    downloads.opened[0].fail("canceled");
+    await subject.expect(offerRemoved(id1));
   },
 
-  // Stop by the receiver, Resume point
+  // Stop by the receiver
 
-  async stopAndContinue() {
-    const {subject, engine, peer, store} = await receiving();
+  async stopAndPullAgain() {
+    const {subject, engine, peer, downloads} = await receiving();
     const data = bytes(3 * MiB);
     await subject.offerAndPull(peer, await fileOffer(1, "a", data));
     peer.send(1, data.subarray(0, MiB));
@@ -317,151 +344,49 @@ export const tests = {
     engine.stop([id1]);
     engine.stop([id1]);
     engine.pull([id1]);
-    await peer.expect({type: "stop", id: id1}, pull([id1, MiB, 2]));
+    await peer.expect(stop(id1), pull([id1, 2]));
     equal(await subject.states(id1), ["receiving", "available", "pulled"]);
-    peer.send(2, data.subarray(MiB));
-    peer.end(2);
+    peer.sendAll(2, data);
     equal((await peer.take()).at(-1), ack(id1));
-    equalBytes(store.finished(id1), data);
-  },
-
-  async stopBeforeThePull() {
-    const {subject, engine, peer, store} = await receiving();
-    peer.tell(await fileOffer(1, "a", bytes(9)), await fileOffer(2, "b", bytes(9)));
-    await subject.take();
-    store.hold("open");
-    engine.pull([id1, id2]);
-    await settle();
-    engine.stop([id1]);
-    store.release("open");
-    await peer.expect(pull([id2, 0, 1]));
-    equal(store.files.filter(({open}) => open === id1), []);
-  },
-
-  async changedFirstBytes() {
-    const {subject, peer, store} = await receiving();
-    const old = await fileOffer(1, "a", bytes(100, 1));
-    store.put(contentOf(old), bytes(50, 1));
-    equal(await subject.offerAndPull(peer, await fileOffer(2, "a", bytes(100, 2))), [{id: id2, offset: 0, stream: 1}]);
-    peer.tell(old);
-    const [offered] = await subject.take();
-    equal(offered.held, 50);
-  },
-
-  async allBytesHeld() {
-    const {subject, peer, store} = await receiving();
-    const offer = await fileOffer(1, "a", bytes(100));
-    Object.assign(store.put(contentOf(offer), bytes(100)), {done: false});
-    equal(await subject.offerAndPull(peer, offer), [{id: id1, offset: 100, stream: 1}]);
-    peer.end(1);
-    await peer.expect(ack(id1));
-  },
-
-  // The store has to wait for another page
-
-  async lockedItemIsPulledLater() {
-    const {subject, engine, peer, store} = await receiving();
-    peer.tell(await fileOffer(1, "a", bytes(9)), await fileOffer(2, "b", bytes(9)), await fileOffer(3, "c", bytes(9)));
-    await subject.take();
-    store.locked.add("a");
-    store.locked.add("c");
-    engine.pull([id1, id2, id3]);
-    await peer.expect(pull([id2, 0, 1]));
-    store.locked.delete("a");
-    await subject.clock.pass(250);
-    await peer.expect(pull([id1, 0, 2]));
-    await subject.clock.pass(9750);
-    await peer.expect(fail(id3, "inUse"));
-    equal((await subject.states(id3)), ["pulled", "failed:inUse"]);
+    equal(subject.downloaded(), [["a", "aborted"], ["a", "ended"]]);
+    equalBytes(downloads.opened[1].bytes(), data);
   },
 
   // Declining an offer, Dismissing a finished item
 
   async dismiss() {
-    const {subject, engine, peer, store} = await receiving();
+    const {subject, engine, peer} = await receiving();
     peer.tell(await fileOffer(1, "a", bytes(MiB)), await fileOffer(2, "b", bytes(9)));
     await subject.take();
     engine.dismiss([id2, id2]);
-    await peer.expect({type: "decline", id: id2});
+    await peer.expect(decline(id2));
     await subject.expect(state(id2, "dismissed"));
     engine.pull([id2, id1]);
     peer.send(1, bytes(KiB));
     await settle();
     engine.dismiss([id1]);
-    await peer.expect(pull([id1, 0, 1]), credit(KiB), {type: "decline", id: id1});
+    await peer.expect(pull([id1, 1]), credit(KiB), decline(id1));
     equal(await subject.states(id1), ["pulled", "receiving", "dismissed"]);
-    await settle();
-    equal(store.files, []);
+    equal(subject.downloaded(), [["a", "aborted"]]);
   },
 
   async dismissAFinishedItem() {
-    const {subject, engine, peer, store} = await receiving();
+    const {subject, engine, peer} = await receiving();
     const offer = await fileOffer(1, "a", bytes(9));
     await subject.offerAndPull(peer, offer);
-    peer.send(1, bytes(9));
-    peer.end(1);
+    peer.sendAll(1, bytes(9));
     await peer.take();
     engine.dismiss([id1]);
-    equal(await subject.states(id1), ["receiving", "done", "dismissed"]);
-    equal(store.files, []);
+    equal(await subject.states(id1), ["receiving", "done+again", "dismissed"]);
     await peer.expect();
     peer.link.lose();
     const next = await subject.handshake();
     next.tell(offer);
-    await next.expect({type: "offersEnd"}, ack(id1));
+    await next.expect(offersEnd, ack(id1));
     await subject.expect();
   },
 
   // Failure of an item, Stream of a failure
-
-  async fullStore() {
-    const {subject, engine, peer, store} = await receiving();
-    const data = bytes(3 * 64 * KiB);
-    store.failures.set("a", {at: 64 * KiB, reason: "space"});
-    await subject.offerAndPull(peer, await fileOffer(1, "a", data), await fileOffer(2, "b", bytes(9)));
-    peer.send(1, data);
-    peer.end(1);
-    peer.send(2, bytes(9));
-    peer.end(2);
-    const messages = await peer.take();
-    equal(messages.filter(({type}) => type !== "credit"), [fail(id1, "space", 1), ack(id2)]);
-    equal(lastCredit(messages), data.length + 9);
-    equal(await subject.states(id1), ["receiving", "failed:space"]);
-    store.failures.clear();
-    engine.pull([id1]);
-    await peer.expect(pull([id1, 64 * KiB, 3]));
-  },
-
-  // The end has arrived before the store answers: the final step has the error.
-  async fullStoreDuringTheFinalStep() {
-    const {subject, engine, peer, store} = await receiving();
-    store.failures.set("a", {at: 64 * KiB, reason: "space"});
-    await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(192 * KiB)));
-    store.hold("write");
-    peer.send(1, bytes(192 * KiB));
-    peer.end(1);
-    await settle();
-    store.release("write");
-    const messages = await peer.take();
-    equal(messages.filter(({type}) => type !== "credit"), [fail(id1, "space", 1)]);
-    equal(lastCredit(messages), 192 * KiB);
-    equal(await subject.states(id1), ["receiving", "failed:space"]);
-    engine.pull([id1]);
-    await peer.expect(pull([id1, 64 * KiB, 2]));
-  },
-
-  async refusedBeforeThePull() {
-    const {subject, engine, peer, store} = await receiving();
-    peer.tell(await fileOffer(1, "a", bytes(9)));
-    await subject.take();
-    store.open = () => Promise.reject(Object.assign(new Error("full"), {reason: "space"}));
-    engine.pull([id1]);
-    await peer.expect(fail(id1, "space"));
-    store.open = () => Promise.reject(new Error("unknown"));
-    engine.pull([id1]);
-    await peer.expect(fail(id1, "write"));
-    equal(await subject.states(id1), ["pulled", "failed:space", "pulled", "failed:write"]);
-  },
 
   async failureAtTheSender() {
     const {subject, engine, peer} = await receiving();
@@ -470,168 +395,31 @@ export const tests = {
     engine.pull([id1]);
     peer.tell(fail(id1, "read", 1), fail(id1, "read"), fail(id2, "read", 2));
     equal(await subject.states(id1), ["available", "pulled"]);
+    await peer.take();
     peer.tell(fail(id1, "diskOnFire", 2));
     equal(await subject.states(id1), ["failed:unknown"]);
+    await peer.expect();
   },
 
   // Withdrawing an offer
 
   async withdrawnItems() {
-    const {subject, peer, store} = await receiving();
-    await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(100)), await fileOffer(2, "b", bytes(9)));
+    const {subject, peer} = await receiving();
+    await subject.offerAndPullEach(peer, await fileOffer(1, "a", bytes(100)), await fileOffer(2, "b", bytes(9)));
     peer.tell(await fileOffer(3, "c", bytes(9)));
     peer.send(1, bytes(50));
     await subject.take();
-    peer.tell({type: "withdraw", id: id1}, {type: "withdraw", id: id3});
-    await subject.expect({type: "offerRemoved", id: id1}, {type: "offerRemoved", id: id3});
-    equal(store.files.map(({content}) => content.name), ["b"]);
+    peer.tell(withdraw(id1), withdraw(id3));
+    await subject.expect(offerRemoved(id1), offerRemoved(id3));
     peer.send(1, bytes(50));
-    peer.send(2, bytes(9));
-    peer.end(2);
+    peer.sendAll(2, bytes(9));
     const messages = await peer.take();
     equal([lastCredit(messages), messages.at(-1)], [109, ack(id2)]);
-    peer.tell({type: "withdraw", id: id2});
-    equal(await subject.states(id2), ["receiving", "done"]);
+    equal(messages.some(({type}) => type === "stop"), false);
+    equal(subject.downloaded(), [["a", "aborted"], ["b", "ended"]]);
   },
 
-  // Automatic download
-
-  async automaticDownload() {
-    const {subject, engine, peer} = await receiving({autoDownload: true});
-    const offers = await Promise.all([1, 2, 3].map((n) => fileOffer(n, `${n}`, bytes(9))));
-    peer.tell(...offers);
-    const pulled = (await peer.take()).flatMap(({items}) => items);
-    equal(pulled.map(({id, stream}) => [id, stream]), [[id1, 1], [id2, 2], [id3, 3]]);
-    peer.tell(fail(id1, "read", 1));
-    await settle();
-    engine.stop([id2]);
-    await peer.expect({type: "stop", id: id2});
-    engine.setAutoDownload(true);
-    await peer.expect();
-    // Not by itself on the next link either.
-    peer.link.lose();
-    const next = await subject.handshake();
-    next.tell(...offers);
-    await next.expect({type: "offersEnd"}, pull([id3, 0, 1]));
-  },
-
-  async automaticDownloadSwitchedOn() {
-    const {engine, peer} = await receiving();
-    peer.tell(await fileOffer(1, "1", bytes(9)), await fileOffer(2, "2", bytes(9)));
-    await peer.expect();
-    engine.setAutoDownload(true);
-    await peer.expect(pull([id1, 0, 1], [id2, 0, 2]));
-    engine.setAutoDownload(false);
-    peer.tell(await fileOffer(3, "3", bytes(9)));
-    await peer.expect();
-  },
-
-  // Limits against a peer, and with a slow store
-
-  async smallFilesWithASlowStore() {
-    const {subject, peer, store} = await receiving();
-    const count = 100;
-    const offers = await Promise.all(numbered(count).map((id, i) => numberedOffer(id, i, bytes(10))));
-    await subject.offerAndPull(peer, ...offers);
-    store.hold("write");
-    for (let i = 1; i <= count; i++) {
-      peer.send(i, bytes(10));
-      peer.end(i);
-    }
-    await settle();
-    store.release("write");
-    equal((await peer.take()).filter(({type}) => type === "ack").length, count);
-    equal(store.mostOpen, 1);
-  },
-
-  async stopAfterTheEnd() {
-    const {subject, engine, peer, store} = await receiving();
-    await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(9)));
-    store.hold("write");
-    peer.send(1, bytes(9));
-    peer.end(1);
-    await settle();
-    engine.stop([id1]);
-    store.release("write");
-    await peer.expect(credit(9), ack(id1));
-    equal(await subject.states(id1), ["receiving", "done"]);
-  },
-
-  async smallFramesWithASlowStore() {
-    const {subject, peer, store} = await receiving();
-    const size = 100_000;
-    const small = 16 * KiB;
-    const data = bytes(size);
-    await subject.offerAndPull(peer, await fileOffer(1, "a", data));
-    store.hold("write");
-    peer.send(1, data.subarray(0, 5000), 1);
-    peer.send(1, data.subarray(5000, 5000 + small), small); // behind the small ones
-    peer.send(1, data.subarray(5000 + small), 37);
-    await settle();
-    equal(store.mostCalls <= size / small + 3, true);
-    peer.end(1);
-    await settle();
-    store.release("write");
-    equal(lastCredit(await peer.take()), size);
-    equalBytes(store.finished(id1), data);
-    equal(store.writes <= size / small + 4, true);
-  },
-
-  // What waits for a write counts in the credit however the stream ends.
-  async smallFramesOfAClosedStream() {
-    const ends = {
-      stop: ({engine}) => engine.stop([id1]),
-      withdraw: ({peer}) => peer.tell({type: "withdraw", id: id1}),
-      full: ({store}) => store.failures.set("a", {at: 0, reason: "space"}),
-    };
-    for (const end of Object.values(ends)) {
-      const all = await receiving();
-      const {subject, peer, store} = all;
-      await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(1000)));
-      store.hold("write");
-      peer.send(1, bytes(500), 1);
-      await settle();
-      end(all);
-      await settle();
-      store.release("write");
-      equal(lastCredit(await peer.take()), 500);
-      equal(store.writes, 1);
-    }
-  },
-
-  async tooManyBegunStreams() {
-    const {peer, store} = await receiving({autoDownload: true});
-    const most = 32;
-    const ids = numbered(most + 2);
-    peer.tell(...(await Promise.all(ids.map((id, i) => numberedOffer(id, i, bytes(2))))));
-    await peer.take();
-    for (let i = 1; i <= most + 1; i++) peer.send(i, bytes(1));
-    const fails = (await peer.take()).filter(({type}) => type === "fail");
-    equal(fails, [fail(ids[most], "protocol", most + 1)]);
-    equal(store.mostOpen, most);
-    // The end of one makes room for another.
-    peer.send(1, bytes(2).subarray(1));
-    peer.end(1);
-    peer.send(most + 2, bytes(2));
-    peer.end(most + 2);
-    const messages = (await peer.take()).filter(({type}) => type !== "credit");
-    equal(messages, [ack(ids[0]), ack(ids[most + 1])]);
-  },
-
-  async lookupsOfALostLinkAreSkipped() {
-    const {subject, peer, store} = await receiving();
-    const offers = await Promise.all(numbered(100).map((id, i) => numberedOffer(id, i, bytes(1))));
-    store.hold("find");
-    peer.tell(...offers);
-    await settle();
-    peer.link.lose();
-    const next = await subject.handshake();
-    next.tell(await fileOffer("a", "b", bytes(1)));
-    await settle();
-    store.release("find");
-    equal((await subject.take()).map(({type, name}) => [type, name]), [["offerReceived", "b"]]);
-    equal(store.finds, 2);
-  },
+  // Limits against a peer
 
   async creditsWithAnUnreadControlChannel() {
     const {subject, peer} = await receiving();
@@ -656,31 +444,38 @@ export const tests = {
     await settle();
     equal(peer.ends, [{reason: "lost"}, "closed"]);
     equal(peer.messages, []);
-    await subject.expect(state(id1, "interrupted"));
-    const next = await subject.handshake();
-    next.tell(offer);
-    await next.expect({type: "offersEnd"}, pull([id1, 0, 1]));
+    await subject.expect(state(id1, "available", "interrupted"));
   },
 
-  // Progress
+  // The lengths of such files together are no exact number.
+  async sizesThatNoFileHas() {
+    const {subject, engine, peer} = await receiving();
+    const offer = await fileOffer(1, "a", bytes(1));
+    const huge = {...offer, size: Number.MAX_SAFE_INTEGER};
+    peer.tell(huge, {...huge, id: id2, name: "b"});
+    await subject.take();
+    engine.pull([id1, id2]);
+    await subject.expect({type: "commandFailed", command: "pull", reason: "zipLimit"});
+    await peer.expect();
+  },
+
+  // Progress of a download in a browser
 
   async progress() {
-    const {subject, peer, store} = await receiving();
-    const offer = await fileOffer(1, "a", bytes(1000));
-    store.put(contentOf(offer), bytes(300));
-    await subject.offerAndPull(peer, offer);
+    const {subject, engine, peer} = await receiving();
+    await subject.offerAndPull(peer, await fileOffer(1, "a", bytes(1000)));
+    const progress = (count) => ({type: "progress", id: id1, own: false, bytes: count, size: 1000});
     peer.send(1, bytes(200), 50);
     await subject.expect(state(id1, "receiving"));
     await subject.clock.pass(100);
-    await subject.expect({type: "progress", id: id1, own: false, bytes: 500, size: 1000});
+    await subject.expect(progress(200));
     await subject.clock.pass(1000);
     await subject.expect();
-  },
-
-  async offerWithAnOwnId() {
-    const {subject, peer} = await receiving();
-    const [id] = await subject.add(file("a", bytes(1)));
-    peer.tell({...(await fileOffer(1, "b", bytes(1))), id});
-    await subject.expect();
+    engine.stop([id1]);
+    engine.pull([id1]);
+    peer.send(2, bytes(100));
+    await subject.take();
+    await subject.clock.pass(100);
+    await subject.expect(progress(100));
   },
 };

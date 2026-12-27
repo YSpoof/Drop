@@ -1,7 +1,8 @@
 import {equal} from "../harness/assert.js";
 import {createClock, memLinks, settle} from "./memLink.js";
 import {
-  bytes, contentOf, equalBytes, file, fileOffer, KiB, MiB, peerDevice, repeatId, Subject, textOffer,
+  ack, bytes, decline, fail, file, fileOffer, KiB, offerRemoved, offersEnd, peerDevice, pull, repeatId, state, Subject,
+  textOffer, withdraw,
 } from "./scriptPeer.js";
 
 // Each read of a Blob takes milliseconds on a loaded computer.
@@ -12,10 +13,6 @@ const id2 = repeatId(2);
 const id3 = repeatId(3);
 const id4 = repeatId(4);
 
-const offersEnd = {type: "offersEnd"};
-const ack = (id) => ({type: "ack", id});
-const pull = (...items) => ({type: "pull", items: items.map(([id, offset, stream]) => ({id, offset, stream}))});
-const state = (id, name, reason) => ({type: "receivedState", id, state: name, ...(reason && {reason})});
 const names = (messages) => messages.map(({type, name}) => name ?? type);
 
 // The two ends of a link with what each of them has got.
@@ -98,21 +95,15 @@ const linkTests = {
   },
 };
 
-// An engine with a download of 3 MiB that stops after 1 MiB, when the link is
-// lost, and a second one that has only been pulled.
-async function interrupted(lose = true) {
+// An engine that receives one file, and has pulled a second one.
+async function receiving() {
   const subject = new Subject();
   const peer = await subject.handshake();
-  const data = bytes(3 * MiB);
-  const offers = [await fileOffer(1, "a", data), await fileOffer(2, "b", bytes(9))];
-  await subject.offerAndPull(peer, ...offers);
-  peer.send(1, data.subarray(0, MiB));
+  const offers = [await fileOffer(1, "a", bytes(100)), await fileOffer(2, "b", bytes(9))];
+  await subject.offerAndPullEach(peer, ...offers);
+  peer.send(1, bytes(50));
   equal(await subject.states(id1), ["receiving"]);
-  if (lose) {
-    peer.link.lose();
-    equal(await subject.take(), [state(id1, "interrupted"), state(id2, "interrupted")]);
-  }
-  return {subject, engine: subject.engine, store: subject.store, peer, offers, data};
+  return {subject, engine: subject.engine, peer, offers};
 }
 
 const handshakeTests = {
@@ -213,7 +204,7 @@ const offerTests = {
     const files = ["a", "b", "c", "d", "e"].map((name) => file(name, bytes(1)));
     const ids = await subject.add(...files);
     const peer = await subject.handshake();
-    peer.tell(ack(ids[0]), {type: "decline", id: ids[1]}, {type: "fail", id: ids[2], reason: "space"});
+    peer.tell(ack(ids[0]), decline(ids[1]), fail(ids[2], "space"));
     await subject.take();
     peer.link.lose();
 
@@ -265,8 +256,8 @@ const offerTests = {
     const next = await subject.handshake();
     next.tell(offers[1], offersEnd);
     await subject.expect(
-      {type: "offerRemoved", id: id1},
-      {type: "offerRemoved", id: id2},
+      offerRemoved(id1),
+      offerRemoved(id2),
       {type: "offerReceived", id: id2, kind: "file", name: "b", size: 1, held: 0},
       offersEnd,
     );
@@ -291,329 +282,160 @@ const offerTests = {
 };
 
 const receivedTests = {
-  // Interrupted items
-
-  async downloadContinues() {
-    const {subject, engine, store, offers, data} = await interrupted();
-    // The user can do nothing wrong in the meantime.
-    engine.pull([id1]);
-    await subject.expect();
-    const peer = await subject.handshake();
-    peer.tell(...offers, offersEnd);
-    await peer.expect(offersEnd, pull([id1, MiB, 1]), pull([id2, 0, 2]));
-    await subject.expect(state(id1, "pulled"), state(id2, "pulled"), offersEnd);
-    peer.send(1, data.subarray(MiB));
-    peer.end(1);
-    equal((await peer.take()).at(-1), ack(id1));
-    equalBytes(store.finished(id1), data);
-  },
-
-  // Interrupted items, Item in the place of an earlier one
-
-  async senderRestarted() {
-    const {subject, offers} = await interrupted();
-    const peer = await subject.handshake("b");
-    peer.tell({...offers[0], id: id3}, offersEnd);
-    await peer.expect(offersEnd, pull([id3, MiB, 1]));
-    await subject.expect(
-      {type: "offerReceived", id: id3, kind: "file", name: "a", size: 3 * MiB, held: MiB, replaces: id1},
-      state(id3, "pulled"),
-      // Interrupted items that are gone
-      {type: "offerRemoved", id: id2},
-      offersEnd,
-    );
-  },
-
-  async sameContentTwice() {
-    const subject = new Subject();
-    const peer = await subject.handshake();
-    const offer = await fileOffer(1, "a", bytes(100));
-    await subject.offerAndPull(peer, offer, {...offer, id: id2});
-    peer.send(1, bytes(30));
-    peer.send(2, bytes(20));
-    await subject.take();
-    peer.link.lose();
-    await subject.take();
-    const next = await subject.handshake("b");
-    next.tell({...offer, id: id3}, {...offer, id: id4}, offersEnd);
-    const pulls = (await next.take()).flatMap(({items = []}) => items);
-    equal(pulls.map(({id, offset}) => [id, offset]).toSorted(), [[id3, 30], [id4, 20]]);
-    const replaced = (await subject.take()).filter(({type}) => type === "offerReceived").map((event) => event.replaces);
-    equal(replaced, [id1, id2]);
-  },
-
-  async stoppedWhileOffline() {
-    const {subject, engine, offers} = await interrupted();
-    engine.setAutoDownload(true);
-    engine.stop([id1]);
-    await subject.expect(state(id1, "available"));
-    const peer = await subject.handshake();
-    peer.tell(...offers, offersEnd);
-    await peer.expect(offersEnd, pull([id2, 0, 1]));
-    equal((await subject.states(id1)), []);
-    engine.pull([id1]);
-    await peer.expect(pull([id1, MiB, 2]));
-  },
-
   // Interrupted items that are gone
 
-  async deletedWhileOffline() {
-    const {subject, store, offers} = await interrupted();
-    // Another device does not decide about them.
-    const other = await subject.handshake("a", "other-device");
-    other.tell(offersEnd);
-    await subject.expect(offersEnd);
-    other.link.lose();
-    const peer = await subject.handshake();
-    peer.tell(offers[1]);
-    await subject.expect(state(id2, "pulled"));
-    peer.tell(offersEnd);
-    await subject.expect({type: "offerRemoved", id: id1}, offersEnd);
-    equal(store.files[0].durable, MiB);
-  },
-
   async failedFileThatIsGone() {
-    const {subject, peer, store} = await interrupted(false);
-    peer.tell({type: "fail", id: id1, reason: "read", stream: 1});
+    const {subject, engine, peer} = await receiving();
+    peer.tell(fail(id1, "read", 1));
     equal(await subject.states(id1), ["failed:read"]);
+    engine.stop([id2]);
     peer.link.lose();
     await subject.take();
     // Another device does not decide about it.
     const other = await subject.handshake("a", "other-device");
     other.tell(offersEnd);
-    await subject.expect(offersEnd);
+    await subject.expect(offerRemoved(id2), offersEnd);
     other.link.lose();
     const next = await subject.handshake();
     await subject.expect();
     next.tell(offersEnd);
-    await subject.expect({type: "offerRemoved", id: id1}, {type: "offerRemoved", id: id2}, offersEnd);
-    equal(store.files[0].durable, MiB);
+    await subject.expect(offerRemoved(id1), offersEnd);
   },
 
   async failedFileOfARestartedSender() {
-    const {subject, peer, offers} = await interrupted(false);
-    peer.tell({type: "fail", id: id1, reason: "read", stream: 1}, {type: "withdraw", id: id2});
+    const {subject, peer, offers} = await receiving();
+    peer.tell(fail(id1, "read", 1), withdraw(id2));
     await settle();
     peer.link.lose();
     await subject.take();
     const next = await subject.handshake("b");
     next.tell({...offers[0], id: id3}, offersEnd);
     await subject.expect(
-      {type: "offerReceived", id: id3, kind: "file", name: "a", size: 3 * MiB, held: MiB},
-      {type: "offerRemoved", id: id1},
+      {type: "offerReceived", id: id3, kind: "file", name: "a", size: 100, held: 0},
+      offerRemoved(id1),
       offersEnd,
     );
   },
 
-  // The item is judged when its final step has ended.
-  async finalStepEndsAfterOffersEnd() {
-    for (const reason of [undefined, "write"]) {
-      const {subject, peer, store} = await interrupted(false);
-      store.hold("finish");
-      store.failures.set("b", {finish: reason});
-      peer.send(2, bytes(9));
-      peer.end(2);
-      await settle();
-      peer.link.lose();
-      await subject.take();
-      const next = await subject.handshake();
-      next.tell(offersEnd);
-      await subject.expect();
-      store.release("finish");
-      const gone = (id) => ({type: "offerRemoved", id});
-      const events = reason ? [state(id2, "failed", reason), gone(id1), gone(id2)] : [state(id2, "done"), gone(id1)];
-      await subject.expect(...events, offersEnd);
-    }
-  },
-
-  // Received items at the end of a session, Joined again after the end
-
-  async reconnectingGivenUp() {
-    const {subject, engine, offers} = await interrupted();
-    engine.end();
-    const ended = [state(id1, "failed", "sessionEnded"), state(id2, "failed", "sessionEnded")];
-    await subject.expect(...ended);
-    engine.end();
-    await subject.expect();
-    const peer = await subject.handshake();
-    peer.tell(...offers);
-    await peer.expect(offersEnd, pull([id1, MiB, 1]), pull([id2, 0, 2]));
-  },
+  // Received items at the end of a session
 
   async ownEnd() {
     for (const byPeer of [false, true]) {
-      const {subject, engine, peer} = await interrupted(false);
+      const {subject, engine, peer} = await receiving();
       peer.tell(await fileOffer(3, "c", bytes(1)));
       await subject.take();
       if (byPeer) peer.tell({type: "bye"});
       else engine.end(true);
       await subject.expect(state(id1, "failed", "sessionEnded"), state(id2, "failed", "sessionEnded"));
+      equal(subject.downloaded(), [["a", "aborted"]]);
     }
   },
 
   // Items already stored
 
   async lostAcknowledgement() {
-    const {subject, peer, offers} = await interrupted(false);
-    peer.send(2, bytes(9));
-    peer.end(2);
+    const {subject, peer, offers} = await receiving();
+    peer.send(1, bytes(50));
+    peer.end(1);
     await settle();
     peer.link.lose();
     await subject.take();
     const next = await subject.handshake();
-    next.tell(offers[1]);
-    await next.expect(offersEnd, ack(id2));
-    await subject.expect();
+    next.tell(offers[0]);
+    await next.expect(offersEnd, ack(id1));
     next.link.lose();
-    // The sender restarted: the content is still held.
+    await subject.take();
+    // The sender restarted: the tab remembers the content.
     const restarted = await subject.handshake("b");
-    restarted.tell({...offers[1], id: id3});
+    restarted.tell({...offers[0], id: id3});
     await restarted.expect(offersEnd, ack(id3));
-    await subject.expect();
-    // It is not held any more, so it is a new offer.
-    subject.store.files = [];
-    restarted.link.lose();
-    const last = await subject.handshake("c");
-    last.tell({...offers[1], id: id4});
-    await last.expect(offersEnd);
-    equal((await subject.take()).map(({type, held}) => [type, held]), [["offerReceived", 0]]);
+    equal((await subject.take()).at(-1).state, "done");
   },
 
   async anotherDeviceIsNew() {
-    const {subject, offers} = await interrupted();
+    const {subject, peer, offers} = await receiving();
+    peer.link.lose();
+    await subject.take();
     const other = await subject.handshake("a", "other-device");
     other.tell(...offers.map((offer, i) => ({...offer, id: repeatId(i + 3)})), offers[0]);
     await other.expect(offersEnd);
-    equal((await subject.take()).map(({type, id, held}) => [type, id, held]), [
-      ["offerReceived", id3, 0],
-      ["offerReceived", id4, 0],
+    equal((await subject.take()).map(({type, id, replaces}) => [type, id, replaces]), [
+      ["offerReceived", id3, undefined],
+      ["offerReceived", id4, undefined],
     ]);
   },
 
   // Declined items after a reconnect
 
   async declineWasLost() {
-    const {subject, engine, offers, store} = await interrupted();
+    const {subject, engine, peer, offers} = await receiving();
+    peer.link.lose();
     engine.dismiss([id1]);
-    await subject.expect(state(id1, "dismissed"));
-    equal(store.files.map(({content}) => content.name), ["b"]);
-    const peer = await subject.handshake();
-    peer.tell(offers[0]);
-    await peer.expect(offersEnd, {type: "decline", id: id1});
+    await subject.expect(
+      state(id1, "available", "interrupted"), state(id2, "available", "interrupted"), state(id1, "dismissed"),
+    );
+    const next = await subject.handshake();
+    next.tell(offers[0]);
+    await next.expect(offersEnd, decline(id1));
     await subject.expect();
     engine.pull([id1]);
-    await peer.expect();
-  },
-
-  // Receiver without its earlier state
-
-  async receiverRestarted() {
-    const {store, offers} = await interrupted();
-    const subject = new Subject({store});
-    const peer = await subject.handshake();
-    peer.tell(offers[0]);
-    await subject.expect({type: "offerReceived", id: id1, kind: "file", name: "a", size: 3 * MiB, held: MiB});
-    subject.engine.pull([id1]);
-    await peer.expect(offersEnd, pull([id1, MiB, 1]));
-  },
-
-  // Pull without a link
-
-  async pulledWhileReconnecting() {
-    const subject = new Subject();
-    const peer = await subject.handshake();
-    const offers = [await fileOffer(1, "a", bytes(9)), await fileOffer(2, "b", bytes(9)), await fileOffer(3, "c", bytes(9))];
-    peer.tell(...offers);
-    await settle();
-    subject.engine.pull([id2]);
-    await settle();
-    peer.tell({type: "fail", id: id2, reason: "read", stream: 1});
-    await settle();
-    peer.link.lose();
-    await subject.take();
-    subject.engine.pull([id1, id2]);
-    await subject.expect(state(id1, "pulled"), state(id2, "pulled"));
-    const other = await subject.handshake("a", "other-device");
-    other.tell(...offers.map((offer, i) => ({...offer, id: repeatId(i + 5)})), offersEnd);
-    await other.expect(offersEnd);
-    other.link.lose();
-    await subject.take();
-    const next = await subject.handshake();
-    next.tell(...offers.slice(0, 1), offersEnd);
-    await next.expect(offersEnd, pull([id1, 0, 1]));
-    equal((await subject.take()).filter(({type}) => type === "offerRemoved").at(-1), {type: "offerRemoved", id: id2});
-  },
-
-  // Item in the place of an earlier one
-
-  async fileFinishedBeforeAReload() {
-    const subject = new Subject();
-    const {engine, store} = subject;
-    const offer = await fileOffer(1, "a?", bytes(9));
-    store.put(contentOf(offer), bytes(9));
-    engine.addFinished([{id: id2, content: contentOf(offer)}]);
-    await subject.expect(
-      {type: "offerReceived", id: id2, kind: "file", name: "a_", size: 9, held: 9},
-      state(id2, "done"),
-    );
-    const peer = await subject.handshake();
-    peer.tell(offer);
-    await peer.expect(offersEnd, ack(id1));
-    await subject.expect(
-      {type: "offerReceived", id: id1, kind: "file", name: "a_", size: 9, held: 9, replaces: id2},
-      state(id1, "done"),
-    );
+    await next.expect();
   },
 };
 
 const refusalTests = {
   // Refused content
 
-  async failedFileOfferedAgain() {
+  async refusedFilesOfferedAgain() {
     const subject = new Subject({autoDownload: true});
-    const {engine, store} = subject;
+    const {engine, clock} = subject;
     const peer = await subject.handshake();
-    const names = ["failed", "stopped", "declined", "changed"];
-    const offers = await Promise.all(names.map((name, i) => fileOffer(i + 1, name, bytes(100))));
-    store.failures.set("failed", {at: 0, reason: "space"});
-    peer.tell(...offers);
-    await settle();
-    peer.send(1, bytes(100));
+    const offers = await Promise.all(
+      ["failed", "stopped", "declined", "changed", "mate"].map((name, i) => fileOffer(i + 1, name, bytes(100))),
+    );
+    // Each in a pull of its own, but the last two.
+    for (const offer of offers.slice(0, 3)) {
+      peer.tell(offer, offersEnd);
+      await clock.pass(1000);
+    }
+    peer.tell(...offers.slice(3));
+    await clock.pass(1000);
+    peer.end(1);
     engine.stop([id2]);
     engine.dismiss([id3]);
-    peer.tell({type: "fail", id: id4, reason: "changed", stream: 4});
-    equal((await subject.states(id1)).at(-1), "failed:space");
+    peer.tell(fail(id4, "changed", 4));
+    equal((await subject.states(id1)).at(-1), "failed:size");
     peer.link.lose();
 
     // Only the changed file is pulled, also when the switch is used again.
-    const again = offers.map((offer, i) => ({...offer, id: repeatId(i + 5)}));
+    const again = offers.map((offer, i) => ({...offer, id: repeatId(i + 6)}));
+    again[4].id = repeatId("e");
     const next = await subject.handshake("b");
     next.tell(...again, offersEnd);
-    await next.expect(offersEnd, pull([again[3].id, 0, 1]));
+    await clock.pass(1000);
+    await next.expect(offersEnd, pull([again[3].id, 1]));
     engine.setAutoDownload(false);
     engine.setAutoDownload(true);
     await next.expect();
 
-    // A pull of the user ends it.
-    engine.pull(again.slice(0, 3).map(({id}) => id));
-    equal((await next.take()).flatMap(({items}) => items).length, 3);
-    next.link.lose();
-    const last = await subject.handshake("c");
-    engine.stop(again.slice(3).map(({id}) => id));
-    last.tell(...offers.map((offer, i) => ({...offer, id: repeatId("abcd"[i])})), offersEnd);
-    const pulled = (await last.take()).flatMap(({items = []}) => items.map(({id}) => id[0]));
-    equal(pulled, ["a", "b", "c"]);
+    // A pull of the user ends it, whatever becomes of this one.
+    const {id} = again[0];
+    engine.pull([id]);
+    next.tell(withdraw(id), {...offers[0], id: repeatId("f")});
+    await clock.pass(1000);
+    await next.expect(pull([id, 2]), pull([repeatId("f"), 3]));
   },
 
-  async endOfTheSessionIsNoRefusal() {
-    const {subject, engine, offers} = await interrupted();
+  async endOfTheSessionIsARefusal() {
+    const {subject, engine, offers} = await receiving();
     engine.setAutoDownload(true);
     engine.end();
     const peer = await subject.handshake();
-    peer.tell(offersEnd); // the items are gone, and so is their pull
+    peer.tell(offersEnd); // the items are gone
     await peer.expect(offersEnd);
     peer.tell({...offers[0], id: id3});
-    await peer.expect(pull([id3, MiB, 1]));
+    await subject.clock.pass(1000);
+    await peer.expect();
   },
 
   async oldestRefusalsAreForgotten() {
@@ -622,30 +444,33 @@ const refusalTests = {
     const peer = await subject.handshake();
     const offer = await fileOffer(1, "a", bytes(1));
     const ids = Array.from({length: most + 1}, (_, i) => (i + 1).toString(16).padStart(32, "0"));
-    peer.tell(...ids.map((id) => ({...offer, id, name: id})));
+    peer.tell(...ids.map((id) => ({...offer, id, name: id})), offersEnd);
     await settle();
     subject.engine.dismiss(ids);
     await settle();
     subject.engine.setAutoDownload(true);
     peer.tell({...offer, id: repeatId("a"), name: ids[0]}, {...offer, id: repeatId("b"), name: ids[1]});
+    await subject.clock.pass(1000);
     const messages = (await peer.take()).filter(({type}) => type === "pull");
-    equal(messages, [pull([repeatId("a"), 0, 1])]);
+    equal(messages, [pull([repeatId("a"), 1])]);
   },
 
   // A stopped id that is gone at offersEnd is forgotten, its content is not.
   async stoppedItemThatIsGone() {
-    const {subject, engine, peer, offers} = await interrupted(false);
+    const {subject, engine, peer, offers} = await receiving();
     engine.stop([id1]);
     peer.link.lose();
     engine.setAutoDownload(true);
     const next = await subject.handshake("b");
     next.tell({...offers[0], id: id3}, offersEnd);
+    await subject.clock.pass(1000);
     await next.expect(offersEnd);
     engine.pull([id3]);
-    next.tell({type: "withdraw", id: id3});
+    next.tell(withdraw(id3));
     await next.take();
     next.tell(offers[0]);
-    equal((await next.take()).flatMap(({items = []}) => items.map(({id}) => id)), [id1]);
+    await subject.clock.pass(1000);
+    await next.expect(pull([id1, 2]));
   },
 };
 

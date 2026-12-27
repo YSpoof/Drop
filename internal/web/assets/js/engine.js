@@ -58,6 +58,7 @@ const controlPause = 20;
  *   item: {id: string, size: number}}) => void} progress reports the bytes of a
  *   stream with the next tick, if it is still open then
  * @property {() => string} newId
+ * @property {(data: BufferSource) => Promise<string>} hash
  */
 
 /**
@@ -73,29 +74,33 @@ const controlPause = 20;
  *
  * The events have the names and fields of the session feed. offersEnd is not
  * one of them: it says that the peer has sent the offers it had when the link
- * opened. emit must not call the engine.
+ * opened. commandFailed has only the reasons fileLimit and zipLimit of a pull, and
+ * can come long after it. emit must not call the engine.
  *
- * @param {object} config
- * @param {string} config.deviceId
- * @param {boolean} config.autoDownload
- * @param {import("./receiver.js").Store} config.store
- * @param {(event: {type: string, [field: string]: any}) => void} config.emit
- * @param {(data: ArrayBuffer) => Promise<string>} config.hash the lowercase
- *   hexadecimal SHA-256
- * @param {(bytes: Uint8Array<ArrayBuffer>) => Uint8Array} config.random fills
- *   bytes as crypto.getRandomValues does, and returns them
- * @param {import("./batch.js").Timers} config.timers
+ * @param {import("./receiver.js").Downloads & {
+ *   deviceId: string,
+ *   autoDownload: boolean,
+ *   emit: (event: {type: string, [field: string]: any}) => void,
+ *   hash: (data: BufferSource) => Promise<string>,
+ *   random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array,
+ *   timers: import("./batch.js").Timers,
+ * }} config hash gives the lowercase hexadecimal SHA-256, and random fills bytes as
+ *   crypto.getRandomValues does, and returns them
  */
-export function createEngine({deviceId, autoDownload, store, emit, hash, random, timers}) {
+export function createEngine({
+  deviceId, autoDownload, open, now, limit, hasFinished, addFinished, emit, hash, random, timers,
+}) {
   const sessionId = newId();
   const sessions = new Map(); // the last sessionId of each device
   const moved = new Set(); // the streams with progress to report
   let conn = null; // the link with its callbacks
   let isPaused = false; // the timer of isBusy runs
 
-  const context = {emit, tell, isBusy, progress, newId};
-  const sender = createSender({...context, hash});
-  const receiver = createReceiver({...context, store, isOwn: sender.has, autoDownload});
+  const context = {emit, tell, isBusy, progress, newId, hash};
+  const sender = createSender(context);
+  const receiver = createReceiver({
+    ...context, isOwn: sender.has, autoDownload, timers, open, now, limit, hasFinished, addFinished,
+  });
 
   function newId() {
     const bytes = random(new Uint8Array(idLength / 2));
@@ -142,7 +147,7 @@ export function createEngine({deviceId, autoDownload, store, emit, hash, random,
     moved.clear();
   }
 
-  function open(hello) {
+  function openLink(hello) {
     const known = sessions.get(hello.deviceId);
     let peer = "new";
     if (known) peer = known === hello.sessionId ? "returned" : "restarted";
@@ -169,7 +174,7 @@ export function createEngine({deviceId, autoDownload, store, emit, hash, random,
     const {type} = message;
     if (!conn.open) {
       if (type === "hello" && message.v === protocolVersion) {
-        open(message);
+        openLink(message);
       } else {
         closeLink({reason: "version", ...(type === "hello" && {version: message.v})});
       }
@@ -230,10 +235,10 @@ export function createEngine({deviceId, autoDownload, store, emit, hash, random,
     addFiles: sender.addFiles,
     addText: sender.addText,
     remove: sender.remove,
-    addFinished: receiver.addFinished,
     pull: receiver.pull,
     stop: receiver.stop,
     dismiss: receiver.dismiss,
     setAutoDownload: receiver.setAutoDownload,
+    setLimit: receiver.setLimit,
   };
 }

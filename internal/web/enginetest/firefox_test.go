@@ -26,7 +26,7 @@ func TestUnitInFirefox(t *testing.T) {
 		{"names_test.js"},
 		{"pick_test.js"},
 		{"rate_test.js"},
-		{"receiver_test.js", "receiverReturned_test.js"},
+		{"receiver_test.js", "receiverDownloads_test.js", "receiverReturned_test.js"},
 		{"save_test.js"},
 		{"sender_test.js"},
 		{"session_test.js", "sessionServer_test.js", "sessionPage_test.js"},
