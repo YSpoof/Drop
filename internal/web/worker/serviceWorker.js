@@ -1,6 +1,7 @@
-// The service worker of the web app. It keeps the files of its build, takes the
-// files that Android shares to the app, and answers a click on a notification.
-// Pages always come from the network.
+// The service worker of the web app. It keeps the files of its build, streams
+// received files into downloads, takes the files that Android shares to the app,
+// and answers a click on a notification. Pages always come from the network.
+import { createDownloads, holdStreams } from "../worker/downloads.js";
 import { buildFiles, publicFiles, version } from "./serviceWorkerBuild.js";
 
 const buildStore = `dropWeb-${version}`;
@@ -13,12 +14,17 @@ const shareLifetime = 24 * 60 * 60 * 1000;
 const maxSharedFiles = 500;
 const maxSharedBytes = 4 * 1024 ** 3;
 
+const downloads = createDownloads();
+const activated = Promise.withResolvers();
+
 self.addEventListener("install", (event) => event.waitUntil(install()));
-self.addEventListener("activate", (event) => event.waitUntil(activate()));
+self.addEventListener("activate", (event) => event.waitUntil(activate().finally(activated.resolve)));
 
 async function install() {
   const store = await caches.open(buildStore);
   await store.addAll([...buildPaths]);
+  // Firefox ends the streams of a worker that is replaced as finished files.
+  await holdStreams(activated.promise);
   await self.skipWaiting();
 }
 
@@ -36,6 +42,7 @@ self.addEventListener("fetch", (event) => {
   const { origin, pathname } = new URL(url);
   if (origin !== self.location.origin) return;
   if (method === "GET" && buildPaths.has(pathname)) event.respondWith(buildFile(event.request, pathname));
+  if (method === "GET" && downloads.isDownload(pathname)) event.respondWith(downloads.answer(pathname));
   if (method === "POST" && pathname === sharePath) event.respondWith(receiveShare(event.request));
 });
 
@@ -104,9 +111,23 @@ function sharedEntry(file) {
   });
 }
 
-// ui/notify.js puts the id of its window into the notification.
 self.addEventListener("message", (event) => {
-  if (event.data === "windowId") event.ports[0]?.postMessage(event.source.id);
+  const { data, ports, source } = event;
+  // ui/notify.js puts the id of its window into the notification.
+  if (data === "windowId") ports[0]?.postMessage(source.id);
+  // The others come from js/download.js.
+  switch (data?.type) {
+    case "download":
+      downloads.announce(data, ports[0]);
+      break;
+    case "keepalive":
+      downloads.answerKeepalive();
+      break;
+    case "claim":
+      // A page that was loaded past the worker has none until it is claimed.
+      event.waitUntil(self.clients.claim());
+      break;
+  }
 });
 
 self.addEventListener("notificationclick", (event) => {

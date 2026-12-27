@@ -57,6 +57,11 @@ func New(cfg Config) http.Handler {
 	mux.Handle("/", noStore(page)) // the error page
 	mux.Handle(assets.Path, assets.Static)
 	mux.Handle("GET /qr", noStore(qrCode(cfg.Origin)))
+	if cfg.ServiceWorker {
+		// The worker imports it. The browser keeps both, and asks for both again
+		// when it looks for a new worker.
+		mux.Handle("GET /worker/downloads.js", fixedFile("text/javascript; charset=utf-8", []byte(workerDownloads)))
+	}
 	mux.Handle("GET /robots.txt", fixedFile("text/plain; charset=utf-8", []byte(robots)))
 	if cfg.Manifest {
 		mux.Handle("GET /manifest.json", fixedFile("application/manifest+json", manifest()))
@@ -74,6 +79,8 @@ func New(cfg Config) http.Handler {
 var (
 	//go:embed worker/serviceWorker.js
 	serviceWorker string
+	//go:embed worker/downloads.js
+	workerDownloads string
 	//go:embed worker/leaveV1.js
 	leaveV1 string
 )

@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +38,37 @@ func TestWorkerIsOff(t *testing.T) {
 	// Without a wrapper templstack serves a worker that removes itself.
 	if worker := client.Get("/_templstack/serviceWorker.js").Body; strings.Contains(worker, "dropShare") {
 		t.Error("the worker is served although it is off")
+	}
+}
+
+// A worker whose import fails is never installed.
+func TestWorkerImports(t *testing.T) {
+	const worker = "/_templstack/serviceWorker.js"
+	client := uitest.New(t, New(Config{ServiceWorker: true}))
+	base, err := url.Parse(worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imports := regexp.MustCompile(`(?m)^import .* from "(.+)";$`).FindAllStringSubmatch(client.Get(worker).Body, -1)
+	if len(imports) != 2 {
+		t.Fatalf("imports %q", imports)
+	}
+	for _, found := range imports {
+		address, err := base.Parse(found[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer := client.Get(address.Path)
+		kind, cache := answer.Header.Get("Content-Type"), answer.Header.Get("Cache-Control")
+		if answer.Status != http.StatusOK || !strings.HasPrefix(kind, "text/javascript") || cache != "no-cache" {
+			t.Errorf("%s: %d %q, Cache-Control %q", address.Path, answer.Status, kind, cache)
+		}
+		if strings.Contains(answer.Body, "\nimport ") {
+			t.Errorf("%s imports another file", address.Path)
+		}
+	}
+	if answer := uitest.New(t, New(Config{})).Get("/worker/downloads.js"); answer.Status != http.StatusNotFound {
+		t.Errorf("without a worker: %d", answer.Status)
 	}
 }
 

@@ -60,6 +60,13 @@ func NewServer(t testing.TB) *Server {
 	mux.Handle(AssetPath, http.StripPrefix(AssetPath, http.FileServerFS(assets)))
 	mux.Handle(AssetPath+"test/", http.StripPrefix(AssetPath+"test/", http.FileServerFS(os.DirFS("testdata"))))
 	mux.Handle(AssetPath+"harness/", http.StripPrefix(AssetPath, http.FileServerFS(harness)))
+	// The scripts of the service worker, below the address that they import each
+	// other from. A test adds serviceWorkerBuild.js, which the web app makes.
+	worker := http.StripPrefix("/worker/", http.FileServerFS(os.DirFS(filepath.Join(root, "internal/web/worker"))))
+	mux.HandleFunc("/worker/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Service-Worker-Allowed", "/")
+		worker.ServeHTTP(w, r)
+	})
 	for name, file := range vectors {
 		mux.HandleFunc("/vectors/"+name, func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFile(w, r, filepath.Join(root, file))
