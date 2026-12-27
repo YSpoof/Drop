@@ -88,7 +88,7 @@ Data frames arrive on the main thread, and their content is posted to the servic
 
 **Credit follows the acknowledgements of the download.** The worker acknowledges a part when the browser has read it. A `write` of the page is fulfilled while fewer than 4 MiB are not acknowledged, and only then does its content count for `credit`. So a slow disk slows the sender down: at most the 8 MiB of the window wait in the page and 4 MiB more in the worker, over all downloads. The bytes that a zip adds (headers, directory) count for nothing. When a download ends early, its content that was not counted yet counts as dropped at once, and so does what still arrives for it. Every byte must be counted once in one of these ways, or the sender stops for good.
 
-**Content before its turn.** `ctrl` and `data` are not ordered to each other: when the sender fails or withdraws a file, content of the next one can arrive before that message. So the page takes the pulled items strictly in the order of the pull. Content of a later item is held, without `credit`, until the item before it has ended, failed or been withdrawn, inside one zip and between two downloads that follow each other. The window of 8 MiB bounds it. Then the held content goes on, or counts as dropped when its download has failed.
+**Content before its turn.** `ctrl` and `data` are not ordered to each other: when the sender fails or withdraws a file, content of the next one can arrive before that message. So the page takes the pulled items strictly in the order of the pull. Content of a later item is held, without `credit`, until the item before it has ended, failed or been withdrawn, inside one zip and between two downloads that follow each other. The window of 8 MiB bounds it. Then the held content goes on, or counts as dropped when its download has failed. Content that waits is held as few buffers: a small frame is joined to the last waiting buffer of its file while that is below 256 KiB, so a peer that sends frames of one byte cannot make the page hold millions of them; credit still counts the bytes of each frame.
 
 Alternative considered: moving the data channels into a worker (Chrome 130, Firefox 144). Only if measuring shows that the interface becomes slow.
 
@@ -121,20 +121,21 @@ A duplicated tab copies `sessionStorage`. When it continues the session, the fir
 
 A received file goes into a download of the browser while it arrives. The page makes the bytes, and the service worker answers an address with them. Nothing is stored for it on the site.
 
-**Page.** `createDownloads(env)` of `download.js` is called once for a page; `env` holds what a test replaces. `open({name, size, mime})` begins a download and gives a sink. `size` is the exact length, which is always known: that of the file, or `zipLength` of a zip. The engine always gives `application/octet-stream` as `mime`.
+**Page.** `createDownloads(env)` of `download.js` is called once for a page; `env` holds what a test replaces. `open({name, size})` begins a download and gives a sink. The answer always has the type `application/octet-stream` and a policy that allows nothing, whatever the sender says the file is: it is shown in a frame of the site itself. `size` is the exact length, which is always known: that of the file, or `zipLength` of a zip. The engine always gives `application/octet-stream` as `mime`.
 
 | Sink | Meaning |
 |---|---|
 | `write(chunk)` | Copies the chunk and posts it in parts of at most 256 KiB, because larger ones were reported to get lost in Safari. Fulfilled when there is room for more: fewer than 4 MiB are not acknowledged |
 | `end()` | Everything was written. Fulfilled when the browser has taken the whole file |
 | `abort()` | Ends the download as failed |
+| `closed` | A promise that is fulfilled once and never rejects: with nothing when the download is complete, with the reason when it ended early, also while nothing is being written. `batch.js` watches it, so that a download which the user cancels in the browser while the sender is silent ends at once |
 
 After a failure every pending and later call rejects with an error that has one of the reasons below.
 
 **Order between page and worker:**
 
 1. The page takes two web locks and holds them until the download is over: one of its own for this download, and `dropDownloads`, shared by all downloads of all tabs.
-2. Page to worker: `{type: "download", name, size, mime, lock}` with a `MessagePort`. All that follows for this download goes over the port, except the keepalive. Worker: `{address: "/__download__/<random>"}`, and it asks for the lock `lock`. Without an answer in 10 seconds the page uses no worker (D5).
+2. Page to worker: `{type: "download", name, size, lock}` with a `MessagePort`. All that follows for this download goes over the port, except the keepalive. Worker: `{address: "/__download__/<random>"}`, and it asks for the lock `lock`. Without an answer in 10 seconds the page uses no worker (D5).
 3. Page: the parts of the file as `ArrayBuffer`. With the first one it opens the address in a hidden iframe. An empty file has none, so there the iframe comes with `"end"`.
 4. The browser fetches the address, and the worker answers with the stream, once for each address. Worker: `{ack: <bytes>}` for each part that the browser has read. The stream itself keeps nothing ahead (`highWaterMark` 0).
 5. Page: `"end"`. Worker, when the address was fetched and all parts are read: closes the stream, then `"done"`. An empty file has no part, so the fetch decides there. Or page: `"abort"`, and the worker errors the stream. The worker can send `{failed: <reason>}` at any moment. `"done"` and `{failed}` are the last message.

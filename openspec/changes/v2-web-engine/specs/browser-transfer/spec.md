@@ -130,6 +130,13 @@ A stop, a dismissal and the end of the session SHALL end a download at any momen
 - **WHEN** all content of a file has arrived, a dialog of the browser keeps it from being taken, and the user stops it
 - **THEN** within 1 second the file is an offer again, the sender shows it as offered, and the next pulled file is received
 
+### Requirement: Type of a download
+The engine SHALL hand every received file to the browser as a plain binary file, whatever type the sender names, and with a policy that allows the answer nothing, so that no content of a peer is shown or run as part of the site.
+
+#### Scenario: File that claims to be a page
+- **WHEN** a peer offers `nota.html` and names its type as `text/html`
+- **THEN** the browser saves it as a file, and shows none of it
+
 ### Requirement: Beginning of a download
 A download of the browser SHALL begin when the first content of its file or zip arrives, for empty files at their end, and SHALL need no tap. When the browser has not begun it 60 seconds later, the engine SHALL end it as interrupted with reason `refused` and go on with the next pulled file.
 
