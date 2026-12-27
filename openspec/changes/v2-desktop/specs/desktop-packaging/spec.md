@@ -50,7 +50,7 @@ The app SHALL write a log to `desktop.log` in its data directory and keep the lo
 - **THEN** the log names both browsers and the reason
 
 ### Requirement: Entry in the applications menu
-On Linux the settings SHALL offer `Adicionar ao menu`. Only when the user activates it, the app SHALL write an entry and an icon for the current user. The entry SHALL start the executable from where it is and accept files. When the entry exists, the settings SHALL offer to remove it, which deletes both files. On Windows the settings SHALL NOT offer it.
+On Linux the settings SHALL offer `Adicionar ao menu`. Only when the user activates it, the app SHALL write an entry and an icon for the current user. The entry SHALL start the executable from where it is and accept files. When the entry exists, the settings SHALL say so and offer to remove it with a control of its own, which deletes both files; activating `Adicionar ao menu` again SHALL NOT remove it. The entry SHALL carry the name that the browser gives the app's window, so that the desktop shows the window under the name and icon of Drop. On Windows the settings SHALL NOT offer it.
 
 #### Scenario: Never asked
 - **WHEN** the user starts and uses the app without touching this setting
