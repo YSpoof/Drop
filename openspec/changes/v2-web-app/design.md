@@ -177,10 +177,12 @@ The sentences for a download in the browser that ended early belong to the web a
 
 | Reason | Offered file | Finished file (second download) |
 |---|---|---|
-| `interrupted` | `O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, mesmo que o navegador mostre que terminou. Baixe de novo.` | `O novo download não terminou. Se ele deixou um arquivo na pasta de downloads, esse arquivo está incompleto. O do download anterior está completo.` |
-| `refused` | `O navegador não começou o download. Permita vários downloads neste site e baixe de novo.` | the same |
+| `interrupted` | `O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, mesmo que o navegador mostre que terminou.` | `O novo download não terminou. Se ele deixou um arquivo na pasta de downloads, esse arquivo está incompleto. O do download anterior está completo.` |
+| `refused` | `O navegador não começou o download. Permita vários downloads neste site.` | the same |
 
-Other texts that change with it: the message `O download foi interrompido.`; the limit of a window without a service worker and the refusal above it (`web-ui`); in the strip `Se um download foi interrompido, baixe de novo quando a conexão voltar.` in place of `Tudo continua de onde parou.`, which stays for the desktop app. `Salvar de novo`, `Salvar todos`, the words for the share sheet, for files that were never saved and for missing storage are removed. `Salvar` stays for the settings.
+They name no action, because they stay on a row that has none: after the end of the session, or when the file is no longer offered. The button `Baixar` says the rest.
+
+Other texts that change with it: the message `O download foi interrompido.`; the limit of a window without a service worker and the refusals above it, one for a single file and one for several (`web-ui`). They ask for a normal window of an up-to-date browser, because an old browser without module workers has the limit in a normal window too; in the strip `Se um download foi interrompido, baixe de novo quando a conexão voltar.` in place of `Tudo continua de onde parou.`, which stays for the desktop app. `Salvar de novo`, `Salvar todos`, the words for the share sheet, for files that were never saved and for missing storage are removed. `Salvar` stays for the settings.
 
 One Go test keeps sentences out of the scripts: it fails when a string literal in `assets/ui/` holds a space between two letters, except in console output.
 
@@ -234,13 +236,13 @@ After `clear` the feed sends `reset`, the state and `resetEnd` to every listener
 
 All commands for items take `ids`, so one action on a folder is one command, and in the browser one zip. For this reason `Baixar` on a folder leaves out its failed files: a file that cannot be read would fail the zip each time. `Tentar de novo` appears when nothing else is offered in the folder. This holds for the desktop app too, whose files do not depend on each other; the rule is one for both. A received text becomes `done` directly after its offer; it has no state in its row and does not count as a file. The words for states are those of `SentState` and `DownloadState`. Received files that a session leaves unfinished become failed with the local reason `sessionEnded`, for which the catalog needs an entry.
 
-A second `receivedState` with `done`, with or without `again`, changes the actions of the row and nothing else. The number of a folder in transfer counts the files whose bytes have all arrived, because the files of a zip become `done` only with the whole zip.
+A second `receivedState` with `done`, with or without `again`, changes the actions and the sentence of the row and nothing else. The number of a folder in transfer counts the files whose bytes have all arrived, because the files of a zip become `done` only with the whole zip.
 
 During `reconnecting` a pull is allowed: change 2 keeps it as `pulled` until the peer is back. After the session has ended nothing can be pulled.
 
 | `offerRemoved` for a row in | Result |
 |---|---|
-| `available` | the row goes |
+| `available` | the row goes. With a reason it stays as failed with `NoLongerOffered`, and keeps the sentence of its reason: a cut file may lie in the downloads folder |
 | `pulled`, `receiving`, `interrupted` | the row stays as failed with the catalog's `NoLongerOffered` |
 | `failed` | the row stays with its reason. A browser that sends a changed file sends `fail` and then `withdraw`, so this is the usual case |
 | `done`, `dismissed` | does not occur: the engine keeps a finished file and only takes `again` away |
@@ -255,7 +257,7 @@ The engine keeps name and automatic download. The interface keeps the rest in on
 
 The store is given to `start`, because the desktop app cannot use `localStorage`: its port changes with each start. Its Go side counts files and starts by itself and tells the page the results, so its store ignores `countFile`. For this reason the interface asks the store whether the reminder is due and does not calculate it.
 
-A file counts for the statistics when it becomes `delivered` or `done` after `resetEnd`. A received one must have been `pulled` or `receiving` before, so files that the engine remembers as finished after a reload do not count again. A file that the user downloads again does.
+A file counts for the statistics when it becomes `delivered` or `done` after `resetEnd`. A received one must have been `pulled` or `receiving` before, so files that the engine remembers as finished after a reload do not count again. A file that the user downloads again does, once it is complete: a `done` with a reason is a second download that ended early and does not count. An own file counts at its first `delivered`; it counts again only after it was `offered` anew in between, to another or a restarted device.
 
 ### D8. Service workers
 
@@ -266,7 +268,7 @@ A file counts for the statistics when it becomes `delivered` or `done` after `re
 | Files | On `install`: `buildFiles` (style, generated code) and `publicFiles` (the file set without preview image and screenshots) into the store `dropWeb-<version>`. On `fetch`: a `GET` whose path is in these lists is answered from the store, else from the network. Every other request is left alone |
 | Framework modules | Not stored. Their address does not change with our build, so an old worker could give an old runtime to a new page. The browser keeps them for a year anyway |
 | Downloads | `GET /__download__/…`: the stream of change 4a, D4, from the module `downloads.js`; 404 for an address that is not pending. The messages `download` and `keepalive` of a page belong to it, and `claim`, with which a page that was loaded past the worker asks for it |
-| Update | `skipWaiting` at the end of `install`, at a moment in which no tab has a download open: the worker needs the lock `dropDownloads` for itself, which every open download holds shared, and asks for it every second (change 4a, D4). In Firefox a change of the worker cuts a stream and reports it as finished. A browser ends an installation that waits for some minutes and begins it again at a later load. `activate` deletes every store except its own and `dropShare`, turns navigation preload off, calls `clients.claim` |
+| Update | `skipWaiting` at the end of `install`, at a moment in which no tab has a download open: the worker needs the lock `dropDownloads` for itself, which every open download holds shared, asks for it every second, and holds it until its `activate` has ended (change 4a, D4). In Firefox a change of the worker cuts a stream and reports it as finished. A browser ends an installation that waits for some minutes and begins it again at a later load. `activate` deletes every store except its own and `dropShare`, turns navigation preload off, calls `clients.claim` |
 | Share | `POST /web-share-catcher/`: each file into the store `dropShare` with name, type and time in headers, then 303 to `/?shared=1`. More than 500 files or 4 GiB together with unread ones: nothing is stored |
 | Notification | `notificationclick`: close, focus the window whose id is in the data, else open `/` |
 | Window id | A page asks with a message and gets the id of its window, which it puts into the notification |

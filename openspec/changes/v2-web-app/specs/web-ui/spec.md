@@ -312,11 +312,15 @@ A received file SHALL show its name, size and state in the words of the shared c
 - **THEN** its row is failed and says that the session ended, and offers no action to download
 
 ### Requirement: Interrupted download in a row
-An offered file with a reason SHALL say below its state what happened, and SHALL offer `Baixar`. For `interrupted`: `O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, mesmo que o navegador mostre que terminou. Baixe de novo.` For `refused`: `O navegador não começou o download. Permita vários downloads neste site e baixe de novo.`
+An offered file with a reason SHALL say below its state what happened, and SHALL offer `Baixar` while a session runs. The sentence SHALL be true without a session too. For `interrupted`: `O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, mesmo que o navegador mostre que terminou.` For `refused`: `O navegador não começou o download. Permita vários downloads neste site.`
 
 #### Scenario: Link lost during a download
 - **WHEN** the browser engine loses the link while a file is received
 - **THEN** the row is an offer that says that the download was interrupted, and no row says `concluído`
+
+#### Scenario: Session over
+- **WHEN** the session ends after a download was interrupted
+- **THEN** the row keeps its sentence, offers no `Baixar`, and asks for nothing that needs a session
 
 #### Scenario: Cut file that the browser shows as finished
 - **WHEN** the service worker stopped during a download, and the browser lists the cut file as finished
@@ -330,11 +334,15 @@ A finished file with the reason `interrupted` SHALL stay `concluído` and SHALL 
 - **THEN** the row says `concluído`, that the new download did not finish, and that the earlier file is whole
 
 ### Requirement: Interrupted downloads in a folder
-A folder that holds offered files with a reason SHALL show the sentence of the reason, that of `refused` when both occur. When downloads are interrupted, one message SHALL say `O download foi interrompido.`, once for a zip and once for all that end together.
+A folder that holds offered or finished files with a reason SHALL show one sentence: that of `refused` if it occurs, else that of an interrupted offered file, else that of a finished one. When downloads are interrupted, one message SHALL say `O download foi interrompido.`, once for a zip and once for all that end together.
 
 #### Scenario: Folder interrupted
 - **WHEN** the link is lost while a folder of 240 files is downloaded
 - **THEN** the row of the folder is an offer that says that the download was interrupted, and one message appears
+
+#### Scenario: Second download of a folder cut
+- **WHEN** a finished folder is downloaded again and the user cancels it in the browser
+- **THEN** its row says `concluído`, that the new download did not finish, and that the earlier one is whole
 
 ### Requirement: Files of a running zip
 While several files are received as one zip, none of them SHALL be shown as `concluído` before the whole zip is complete. The row of their folder SHALL count the files that have arrived completely, and the summary of the tray SHALL count only finished files.
@@ -344,11 +352,15 @@ While several files are received as one zip, none of them SHALL be shown as `con
 - **THEN** the row of the folder shows `98 de 240`, and the tray says that none of these files is ready
 
 ### Requirement: Files that are no longer offered
-An offer that is withdrawn before it was pulled SHALL disappear. A waiting, running or interrupted download that is withdrawn SHALL stay as failed, saying that the other device no longer offers it. A download that had already failed SHALL keep its own reason. Such rows SHALL offer no `Tentar de novo`, and removing them SHALL send nothing.
+An offer that is withdrawn before it was pulled SHALL disappear. A waiting, running or interrupted download that is withdrawn SHALL stay as failed, saying that the other device no longer offers it. A download that had already failed SHALL keep its own reason, and an offer with a reason SHALL stay as no longer offered with the sentence of its reason. Such rows SHALL offer no `Tentar de novo`, and removing them SHALL send nothing.
 
 #### Scenario: Withdrawn during a download
 - **WHEN** the sender removes a file while it is being received
 - **THEN** the row stays and says that the other device no longer offers the file
+
+#### Scenario: Withdrawn after an interruption
+- **WHEN** a download was interrupted and the sender then removes the file
+- **THEN** the row says that the other device no longer offers the file, and still says that a file left in the downloads folder is incomplete
 
 #### Scenario: File changed on the sending device
 - **WHEN** a download fails with reason `changed` and the offer is then withdrawn
@@ -428,10 +440,10 @@ While a session runs, each offered file SHALL have `Baixar`, and each failed one
 - **THEN** the 7 offered files are pulled and the failed one is not
 
 ### Requirement: Cancelling
-Every waiting, running or interrupted item, and every folder that has some, SHALL have an action to cancel it, on every screen size. A cancelled download SHALL return to the offers, where it can be downloaded again. A cancelled second download of a finished file SHALL leave it finished. A cancelled own item SHALL leave the list. One user action SHALL cause one command, also for a folder.
+Every waiting, running or interrupted item, and every folder that has some, SHALL have an action to cancel it, on every screen size. A cancelled download SHALL return to the offers, where it can be downloaded again. A cancelled second download SHALL leave its file finished. A cancelled own item SHALL leave the list. One user action SHALL cause one command, also for a folder.
 
 #### Scenario: Cancel a download on a phone
-- **WHEN** the user cancels a running download on a phone
+- **WHEN** the user cancels a running download on a phone, also one whose last bytes the browser has not taken
 - **THEN** it stops within 1 second, its row is an offer again, and the next waiting file starts
 
 #### Scenario: Cancel one file of a zip
@@ -476,18 +488,22 @@ When there are items without a session, the home screen SHALL say so above the t
 - **THEN** no copy of them is stored any more, and nothing was sent
 
 ### Requirement: Window that receives only small files
-While `browserInfo` carries a `fileLimit`, the page SHALL say in `Recebendo` up to which size this window can receive at a time, and SHALL name the way out: `Esta janela só recebe até {size} por vez. Para receber mais, use uma janela normal do navegador ou o aplicativo para computador.`
+While `browserInfo` carries a `fileLimit`, the page SHALL say in `Recebendo` up to which size this window can receive at a time, and SHALL name the way out: `Esta janela só recebe até {size} por vez. Para receber mais, use uma janela normal de um navegador atualizado ou o aplicativo para computador.`
 
 #### Scenario: Private window
 - **WHEN** a peer offers files to a private window with a limit of 512 MiB
 - **THEN** `Recebendo` shows the limit `512 MB` and the suggestion before anything is downloaded
 
 ### Requirement: Download that is too large for the window
-When the feed refuses a `pull` with reason `fileLimit`, a message SHALL say `Este download é grande demais para esta janela. Baixe menos arquivos de cada vez, ou use uma janela normal do navegador ou o aplicativo para computador.` The files SHALL stay offers.
+When the feed refuses a `pull`, a message SHALL say for `fileLimit` `Este arquivo é grande demais para esta janela. Use uma janela normal de um navegador atualizado ou o aplicativo para computador.`, and for `zipLimit` `Estes arquivos juntos são grandes demais para esta janela. Baixe menos de cada vez, ou use uma janela normal de um navegador atualizado ou o aplicativo para computador.` The files SHALL stay offers.
 
 #### Scenario: Folder above the limit
 - **WHEN** a user downloads a folder of 2 GiB in a private window with a limit of 512 MiB
-- **THEN** the message appears, no file is shown as failed, and each smaller file of it can be downloaded
+- **THEN** the message for several files appears, no file is shown as failed, and each smaller file of it can be downloaded
+
+#### Scenario: One file above the limit
+- **WHEN** a user downloads a file of 600 MiB there
+- **THEN** the message does not advise to download fewer files
 
 ### Requirement: Long lists stay fast
 With 5,000 items in one tray, also all in one folder, a tray SHALL hold at most 100 rows in the document, plus the one with the focus. Opening a folder, scrolling and progress events SHALL cause no task above 100 milliseconds on the main thread, measured in headless Chrome with the processor slowed down 4 times. Scrolling position and keyboard focus SHALL survive changes of other rows.
@@ -559,11 +575,15 @@ While the user has chosen no name, the app SHALL give the engine a default name 
 - **THEN** the other device shows `Celular Android`
 
 ### Requirement: Statistics
-`Estatísticas` SHALL show files and bytes sent and received on this device since the first use. A file SHALL count once for each transfer that delivered or received it completely. A file that is downloaded again SHALL count again. Texts, cancelled, interrupted and failed transfers SHALL NOT count. Resetting SHALL need a second activation of the same button.
+`Estatísticas` SHALL show files and bytes sent and received on this device since the first use. A received file SHALL count for each complete download, a sent one once, however often the same device downloads it. Texts, cancelled, interrupted and failed transfers SHALL NOT count. Resetting SHALL need a second activation of the same button.
 
 #### Scenario: Reload during a session
 - **WHEN** a page received three files, is reloaded, and the same peer offers them again
 - **THEN** the three files are counted once
+
+#### Scenario: Second download cancelled
+- **WHEN** a finished file is downloaded again and the download is cancelled
+- **THEN** neither device counts anything for it
 
 #### Scenario: Reset
 - **WHEN** the user activates the button once and closes the sheet
