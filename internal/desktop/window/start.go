@@ -30,6 +30,9 @@ const (
 	// over the pipe, because every user of the computer can read arguments.
 	firstPage       = "data:text/html,Drop"
 	profileArgument = "--user-data-dir="
+	// profileDirectory is the profile that a browser uses in its user data
+	// directory.
+	profileDirectory = "Default"
 )
 
 // ErrNoBrowser means that no installed browser is usable. Its text also names
@@ -192,10 +195,28 @@ func arguments(profile string) []string {
 		args = append(args, "--class=br.com.lzart.drop")
 	}
 	// The size would override the one that the browser saved in its settings.
-	if _, err := os.Stat(filepath.Join(profile, "Default", "Preferences")); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(profile, profileDirectory, "Preferences")); errors.Is(err, os.ErrNotExist) {
 		args = append(args, "--window-size=1024,768")
 	}
 	return args
+}
+
+// Identifier returns the name that a browser of this kind itself gives the window
+// of Drop, for the StartupWMClass of the entry in the applications menu. Chrome,
+// Chromium and Edge build it as <constant>-<host>_<path>-<profile directory>
+// from the first address of the window, which stays after a navigation, and
+// write "_" for the characters of host and path that a file name cannot have.
+// Up to Chromium 159 it is the app id on Wayland; from 160 on --class takes its
+// place, and the entry is then found by its file name.
+func Identifier(kind Kind) string {
+	constant := "chrome"
+	if kind == Edge {
+		constant = "msedge"
+	}
+	// A data address has no host, and its path is all after the scheme. Of the
+	// characters of this one only "/" is replaced.
+	_, path, _ := strings.Cut(firstPage, ":")
+	return constant + "-_" + strings.ReplaceAll(path, "/", "_") + "-" + profileDirectory
 }
 
 // probe checks that the browser answers on its pipe and is new enough. It fails

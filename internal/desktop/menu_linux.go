@@ -18,7 +18,8 @@ import (
 const (
 	menuID = "br.com.lzart.drop"
 	// menuMark tells the entry that Drop wrote from one of somebody else.
-	menuMark = "X-Drop-Entry=true"
+	menuMark   = "X-Drop-Entry=true"
+	wmClassKey = "StartupWMClass="
 )
 
 var errForeignEntry = errors.New("desktop: the menu entry or its icon was not written by Drop")
@@ -39,7 +40,8 @@ type MenuEntry struct {
 	Executable string
 	// Icon is a PNG of 512 by 512 pixels.
 	Icon []byte
-	// WMClass is the StartupWMClass of the window. It is left out when empty.
+	// WMClass is the StartupWMClass of the window. It is left out when empty, as
+	// when the app has no window of its own.
 	WMClass string
 }
 
@@ -76,7 +78,7 @@ func (m MenuEntry) Write() error {
 		menuMark,
 	}
 	if m.WMClass != "" {
-		lines = append(lines, "StartupWMClass="+m.WMClass)
+		lines = append(lines, wmClassKey+m.WMClass)
 	}
 	// The icon comes first, so that an entry never lacks it.
 	if err := writeMenuFile(m.iconPath(), m.Icon); err != nil {
@@ -105,7 +107,8 @@ func (m MenuEntry) Remove() error {
 }
 
 // Correct writes the entry again when it starts another program than
-// Executable, which has then been moved. It adds no entry.
+// Executable, which has then been moved, or when its StartupWMClass is not
+// WMClass, as after another browser showed the window. It adds no entry.
 func (m MenuEntry) Correct() error {
 	lines, err := m.read()
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errForeignEntry) {
@@ -114,8 +117,14 @@ func (m MenuEntry) Correct() error {
 	if err != nil {
 		return err
 	}
+	var class string
+	for _, line := range lines {
+		if value, ok := strings.CutPrefix(line, wmClassKey); ok {
+			class = value
+		}
+	}
 	exec, err := m.execLine()
-	if err != nil || slices.Contains(lines, exec) {
+	if err != nil || slices.Contains(lines, exec) && class == m.WMClass {
 		return err
 	}
 	return m.Write()

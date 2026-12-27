@@ -80,6 +80,7 @@ const (
 
 func TestMenuEntryIsNotWrittenByItself(t *testing.T) {
 	m := testEntry(t, "/opt/Drop-linux_x64")
+	m.WMClass = "chrome-_text_html,Drop-Default"
 
 	correct(t, m)
 
@@ -90,7 +91,7 @@ func TestMenuEntryIsNotWrittenByItself(t *testing.T) {
 
 func TestMenuEntryAdded(t *testing.T) {
 	m := testEntry(t, "/home/ana/Drop-linux_x64")
-	m.WMClass = "br.com.lzart.drop"
+	m.WMClass = "chrome-_text_html,Drop-Default"
 
 	write(t, m)
 
@@ -104,7 +105,7 @@ Terminal=false
 Categories=Network;FileTransfer;
 MimeType=application/octet-stream;
 X-Drop-Entry=true
-StartupWMClass=br.com.lzart.drop
+StartupWMClass=chrome-_text_html,Drop-Default
 `
 	if got := read(t, filepath.Join(m.DataDir, entryName)); got != want {
 		t.Errorf("entry =\n%s", got)
@@ -204,8 +205,40 @@ func TestMenuEntryOfAMovedExecutable(t *testing.T) {
 	}
 }
 
+// An earlier build wrote another StartupWMClass, or another browser showed the
+// window then.
+func TestMenuEntryForAnotherWindow(t *testing.T) {
+	const chrome, edge = "chrome-_text_html,Drop-Default", "msedge-_text_html,Drop-Default"
+	for _, test := range []struct{ name, before, now string }{
+		{"of an earlier build", "br.com.lzart.drop", chrome},
+		{"of another browser", chrome, edge},
+		{"without a class", "", chrome},
+		{"no window any more", chrome, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			m := testEntry(t, "/opt/Drop")
+			m.WMClass = test.before
+			write(t, m)
+			m.WMClass = test.now
+
+			correct(t, m)
+
+			var got []string
+			for line := range strings.Lines(read(t, m.entryPath())) {
+				if class, ok := strings.CutPrefix(line, "StartupWMClass="); ok {
+					got = append(got, strings.TrimSuffix(class, "\n"))
+				}
+			}
+			if want := strings.Fields(test.now); !slices.Equal(got, want) {
+				t.Errorf("StartupWMClass = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestMenuEntryThatIsRightIsLeftAlone(t *testing.T) {
 	m := testEntry(t, `/opt/a "b" 100%/Drop`)
+	m.WMClass = "chrome-_text_html,Drop-Default"
 	write(t, m)
 	edited := read(t, m.entryPath()) + "NoDisplay=true\n"
 	if err := os.WriteFile(m.entryPath(), []byte(edited), 0o644); err != nil {
@@ -221,6 +254,7 @@ func TestMenuEntryThatIsRightIsLeftAlone(t *testing.T) {
 
 func TestMenuEntryDeletedByTheUserStaysAway(t *testing.T) {
 	m := testEntry(t, "/opt/Drop")
+	m.WMClass = "chrome-_text_html,Drop-Default"
 	write(t, m)
 	if err := os.Remove(m.entryPath()); err != nil {
 		t.Fatal(err)
@@ -236,6 +270,7 @@ func TestMenuEntryDeletedByTheUserStaysAway(t *testing.T) {
 
 func TestMenuEntryOfSomebodyElse(t *testing.T) {
 	m := testEntry(t, "/opt/Drop")
+	m.WMClass = "chrome-_text_html,Drop-Default"
 	const foreign = "[Desktop Entry]\nType=Application\nName=Drop\nExec=/usr/bin/other\n"
 	for path, content := range map[string]string{m.entryPath(): foreign, m.iconPath(): "foreign icon"} {
 		if err := writeMenuFile(path, []byte(content)); err != nil {

@@ -9,6 +9,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"drop/internal/desktop/dialog"
+	"drop/internal/desktop/window"
 	"drop/internal/text"
 )
 
@@ -56,9 +57,11 @@ func (a *app) connectMenu(cfg *feedConfig) {
 	if err != nil {
 		a.log.Warn("path of the program", "err", text.ErrorDetail(err)) // no entry can be written
 	}
-	menu := MenuEntry{
-		DataDir: filepath.Dir(a.dataDir), Executable: executable, Icon: menuIcon,
-		WMClass: menuID, // the argument --class of the browser
+	menu := MenuEntry{DataDir: filepath.Dir(a.dataDir), Executable: executable, Icon: menuIcon}
+	// Without a window the page is in the default browser, whose windows are not
+	// Drop's.
+	if a.window != nil {
+		menu.WMClass = window.Identifier(a.window.Kind())
 	}
 	if err := menu.Correct(); err != nil {
 		a.log.Warn("menu entry", "err", text.ErrorDetail(err))

@@ -70,6 +70,7 @@ const (
 // the goroutine in run, and after the end of that goroutine to Close.
 type Window struct {
 	options Options
+	kind    Kind // never changes: a new start uses the same browser
 	running *running
 	reloads reloads
 
@@ -93,10 +94,13 @@ func Open(ctx context.Context, browsers []Browser, options Options) (*Window, er
 	if err != nil {
 		return nil, err
 	}
-	w := &Window{options: options, running: r, current: make(chan *running), done: make(chan struct{})}
+	w := &Window{options: options, kind: r.browser.Kind, running: r, current: make(chan *running), done: make(chan struct{})}
 	w.stopped, w.stop = context.WithCancel(context.Background())
 	return w, nil
 }
+
+// Kind returns the kind of the browser that shows the window.
+func (w *Window) Kind() Kind { return w.kind }
 
 // Load sets the cookie and loads the page. From then on the window reports its
 // events. It fails when the server refuses the page. Load is called once, and

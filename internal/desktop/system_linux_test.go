@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bufio"
+	"log/slog"
 	"net"
 	"path/filepath"
 	"strings"
@@ -73,5 +74,22 @@ func TestWholeAppWithASessionBusThatDoesNotAnswer(t *testing.T) {
 	wa.ends(0, "")
 	if log := wa.log(); !strings.Contains(log, "no session bus") {
 		t.Errorf("log = %s", log)
+	}
+}
+
+// Without a window of the app the page is in the default browser, whose windows
+// the entry must not claim.
+func TestMenuEntryWithoutWindow(t *testing.T) {
+	data := t.TempDir()
+	a := &app{dataDir: filepath.Join(data, "Drop"), log: slog.New(slog.DiscardHandler)}
+	var cfg feedConfig
+	a.connectMenu(&cfg)
+
+	if err := cfg.setMenuEntry(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := read(t, filepath.Join(data, entryName)); strings.Contains(got, "StartupWMClass") {
+		t.Errorf("entry =\n%s", got)
 	}
 }
