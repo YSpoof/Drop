@@ -5,7 +5,7 @@ import {namesIn} from "./downloadDouble.js";
 import {settle} from "./memLink.js";
 import {
   ack, bytes, decline, doneAgain, equalBytes, fail, fileOffer, keyOf, offerRemoved, offersEnd, pull, refusedPull,
-  repeatId, state, stop, Subject,
+  repeatId, state, stop, Subject, withdraw,
 } from "./scriptPeer.js";
 
 // Each read of a Blob takes milliseconds on a loaded computer.
@@ -487,14 +487,22 @@ const finishedTests = {
     await subject.expect(state(id1, "done", "interrupted"));
   },
 
-  // A second pull that waits for the limit does not wait for the next link.
+  // A second pull that waits for the limit ends with its offer.
   async secondPullWithoutTheLimit() {
-    const offer = await fileOffer(1, "a", small);
-    const {subject, engine, peer} = await receiving([offer], {limit: null, finished: new Set([await keyOf(offer)])});
-    engine.pull([id1]);
-    await subject.expect(state(id1, "pulled"));
-    peer.link.lose();
-    await subject.expect(state(id1, "done", "interrupted"));
+    const ends = {
+      lost: (peer) => peer.link.lose(),
+      withdrawn: (peer) => peer.tell(withdraw(id1)),
+    };
+    for (const end of Object.values(ends)) {
+      const offer = await fileOffer(1, "a", small);
+      const {subject, engine, peer} = await receiving([offer], {limit: null, finished: new Set([await keyOf(offer)])});
+      engine.pull([id1]);
+      await subject.expect(state(id1, "pulled"));
+      end(peer);
+      await subject.expect(state(id1, "done", "interrupted"));
+      engine.setLimit(Infinity);
+      await subject.expect();
+    }
   },
 };
 

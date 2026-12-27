@@ -293,6 +293,11 @@ export function createReceiver({
     else setState(item, "done", reason === "refused" ? reason : interrupted);
   }
 
+  function endWaitingSecond(item) {
+    leaveWaiting(item);
+    endSecond(item, "available");
+  }
+
   function endFirst(item, state, reason) {
     if (state !== "withdrawn" && reason !== failReasons.changed) refuse(item);
     if (state === "dismissed") {
@@ -405,6 +410,7 @@ export function createReceiver({
     // step then decides.
     if (item.stream) pulls.fail(item.stream.id, "withdrawn");
     else if (item.again) setState(item, "done", item.reason);
+    else if (item.waiting && item.finished) endWaitingSecond(item);
     else if (!item.finished && item.state !== "dismissed") remove(item);
   }
 
@@ -504,9 +510,12 @@ export function createReceiver({
       pulls.abort(pulledIds(running), "available");
       for (const item of running) {
         if (!item.waiting) continue;
-        leaveWaiting(item);
-        if (item.finished) endSecond(item, "available");
-        else endFirst(item, "available");
+        if (item.finished) {
+          endWaitingSecond(item);
+        } else {
+          leaveWaiting(item);
+          endFirst(item, "available");
+        }
       }
     },
 
@@ -603,8 +612,7 @@ export function createReceiver({
         if (item.again) {
           setState(item, "done", item.reason);
         } else if (item.waiting && item.finished) {
-          leaveWaiting(item);
-          endSecond(item, "available");
+          endWaitingSecond(item);
         } else if (item.waiting && isSessionOver) {
           leaveWaiting(item);
           endFirst(item, "failed", sessionEnded);
