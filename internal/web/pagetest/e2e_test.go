@@ -158,7 +158,7 @@ func TestEndToEndLeave(t *testing.T) {
 }
 
 // The user leaves at the moment in which the row says that the last file is
-// complete.
+// complete. The browser can still be saving it then, and it arrives whole.
 func TestEndToEndLeaveRightAfterATransfer(t *testing.T) {
 	atBothSizes(t, func(p *livePage) {
 		p.site.slow(mib)
@@ -177,6 +177,8 @@ func TestEndToEndLeaveRightAfterATransfer(t *testing.T) {
 		p.do("")
 		p.wantVisible(leaveSheet, false)
 		p.wantScreen("home")
+		// The end of the test closes the browser, which cancels a running download.
+		p.saved("deles.bin", filepath.Join(dir, "deles.bin"))
 	})
 }
 
