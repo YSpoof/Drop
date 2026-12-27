@@ -37,7 +37,13 @@ const (
 	LeaveWaiting   = "Sair"
 	LeaveSession   = "Sair da sessão"
 	Continues      = "Tudo continua de onde parou."
+	// DownloadsStopped stands in place of Continues with the browser engine,
+	// whose downloads do not continue.
+	DownloadsStopped = "Se um download foi interrompido, baixe de novo quando a conexão voltar."
 )
+
+// DownloadInterrupted is the message when downloads end early.
+const DownloadInterrupted = "O download foi interrompido."
 
 // Words are the words for a code of the feed. A template hands a list of them to
 // the browser, because templstack translates no function that writes numbers.
@@ -133,20 +139,21 @@ var filesFailed = Plural{"{n} arquivo falhou.", "{n} arquivos falharam."}
 func NewShellTexts() ShellTexts {
 	return ShellTexts{
 		Notices: map[string]Notice{
-			"linkCopied":    {"success", LinkCopied},
-			"linkNotCopied": {"error", "Não foi possível copiar o link."},
-			"codeCopied":    {"success", CodeCopied},
-			"codeNotCopied": {"error", "Não foi possível copiar o código."},
-			"shareFailed":   {"error", "Os arquivos compartilhados não chegaram. Compartilhe de novo."},
-			"textNotSent":   {"error", "O texto não foi enviado. Tente de novo."},
-			"pixCopied":     {"success", PixKeyCopied},
-			"pixNotCopied":  {"error", "Não foi possível copiar a chave PIX. Selecione a chave e copie."},
-			"settingsSaved": {"success", "Configurações salvas"},
-			"statsReset":    {"success", StatsReset},
-			"notifyOn":      {"success", "O Drop avisa quando as transferências terminarem."},
-			"notifyBlocked": {"error", NotifyBlocked},
-			"developerOn":   {"info", "Modo de desenvolvedor ativado"},
-			"developerOff":  {"info", "Modo de desenvolvedor desativado"},
+			"linkCopied":          {"success", LinkCopied},
+			"linkNotCopied":       {"error", "Não foi possível copiar o link."},
+			"codeCopied":          {"success", CodeCopied},
+			"codeNotCopied":       {"error", "Não foi possível copiar o código."},
+			"shareFailed":         {"error", "Os arquivos compartilhados não chegaram. Compartilhe de novo."},
+			"textNotSent":         {"error", "O texto não foi enviado. Tente de novo."},
+			"downloadInterrupted": {"error", DownloadInterrupted},
+			"pixCopied":           {"success", PixKeyCopied},
+			"pixNotCopied":        {"error", "Não foi possível copiar a chave PIX. Selecione a chave e copie."},
+			"settingsSaved":       {"success", "Configurações salvas"},
+			"statsReset":          {"success", StatsReset},
+			"notifyOn":            {"success", "O Drop avisa quando as transferências terminarem."},
+			"notifyBlocked":       {"error", NotifyBlocked},
+			"developerOn":         {"info", "Modo de desenvolvedor ativado"},
+			"developerOff":        {"info", "Modo de desenvolvedor desativado"},
 		},
 		NewCode: "O código mudou. O novo é {code}.",
 		ChooseAgain: Plural{

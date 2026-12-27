@@ -12,11 +12,38 @@ func Advice(reason string) string {
 	case "changed":
 		return "Adicione o arquivo de novo."
 	case "inUse":
-		return "Feche a outra aba ou o outro programa que recebe o arquivo."
+		return "Feche o outro programa que recebe o arquivo."
 	case "share":
 		return "Receba o arquivo no navegador Safari."
 	default:
 		return ""
+	}
+}
+
+// OfferedNote is what the web app says below a file that is offered again
+// after its download ended early, for the reason of receivedState, and empty
+// without such a reason.
+func OfferedNote(reason string) string {
+	switch reason {
+	case "interrupted":
+		return "O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, " +
+			"mesmo que o navegador mostre que terminou. Baixe de novo."
+	case "refused":
+		return "O navegador não começou o download. Permita vários downloads neste site e baixe de novo."
+	default:
+		return ""
+	}
+}
+
+// DoneNote is OfferedNote below a finished file, whose second download ended
+// early.
+func DoneNote(reason string) string {
+	switch reason {
+	case "interrupted":
+		return "O novo download não terminou. Se ele deixou um arquivo na pasta de downloads, " +
+			"esse arquivo está incompleto. O do download anterior está completo."
+	default:
+		return OfferedNote(reason)
 	}
 }
 
@@ -32,6 +59,9 @@ func CommandFailed(reason string) string {
 		return cannotRun
 	case "share":
 		return "Este dispositivo não aceita compartilhar este arquivo."
+	case "fileLimit":
+		return "Este download é grande demais para esta janela. Baixe menos arquivos de cada vez, " +
+			"ou use uma janela normal do navegador ou o aplicativo para computador."
 	case "invalid":
 		return "O Drop não reconheceu o pedido."
 	default:
@@ -77,7 +107,11 @@ type Scripts struct {
 	// noLongerOffered of the interface.
 	Fail map[string]string `json:"fail"`
 	// Advice has no unknown: a reason without an entry has no advice.
-	Advice   map[string]string `json:"advice"`
+	Advice map[string]string `json:"advice"`
+	// Note holds what a row says below an offered file whose download ended
+	// early, and NoteDone the same below a finished one. Neither has unknown.
+	Note     map[string]string `json:"note"`
+	NoteDone map[string]string `json:"noteDone"`
 	Sent     map[string]string `json:"sent"`
 	Download map[string]string `json:"download"`
 	// Command holds the reasons of commandFailed.
@@ -98,6 +132,11 @@ func ScriptTexts() Scripts {
 		advice[reason] = Advice(reason)
 	}
 
+	note, noteDone := map[string]string{}, map[string]string{}
+	for _, reason := range []string{"interrupted", "refused"} {
+		note[reason], noteDone[reason] = OfferedNote(reason), DoneNote(reason)
+	}
+
 	added := func(reason string) string { return AddedProblem(reason, "{path}") }
 	return Scripts{
 		SizeProgress: strings.NewReplacer(Size(0), "{done}", Size(1), "{total}").Replace(SizeProgress(0, 1)),
@@ -106,11 +145,13 @@ func ScriptTexts() Scripts {
 		Items:        Plural{numberPlace(Items(1), "1"), numberPlace(Items(2), "2")},
 		Fail:         fail,
 		Advice:       advice,
+		Note:         note,
+		NoteDone:     noteDone,
 		Sent: words(SentState,
 			"offered", "queued", "sending", "sent", "delivered", "declined", "failed"),
 		Download: words(DownloadState,
 			"available", "pulled", "receiving", "interrupted", "done", "failed", "dismissed"),
-		Command: words(CommandFailed, "state", "text", "unsupported", "share", "invalid"),
+		Command: words(CommandFailed, "state", "text", "unsupported", "share", "fileLimit", "invalid"),
 		Missing: words(BrowserMissing, "secureContext", "webRtc", "language", "storage"),
 		Added:   words(added, "read", "name", "watch", "duplicate"),
 	}

@@ -24,12 +24,14 @@ const (
 	ActionRetry       = "Tentar de novo"
 	ActionCancel      = "Cancelar"
 	ActionSaveAgain   = "Salvar de novo"
-	ActionSaveAll     = "Salvar todos"
-	ActionCopy        = "Copiar"
-	ActionRemove      = "Remover"
-	ActionFolderBack  = "Voltar uma pasta"
-	ActionShowAll     = "Mostrar tudo"
-	ActionShowLess    = "Mostrar menos"
+	// ActionDownloadAgain is for a finished file or folder that is still offered.
+	ActionDownloadAgain = "Baixar de novo"
+	ActionSaveAll       = "Salvar todos"
+	ActionCopy          = "Copiar"
+	ActionRemove        = "Remover"
+	ActionFolderBack    = "Voltar uma pasta"
+	ActionShowAll       = "Mostrar tudo"
+	ActionShowLess      = "Mostrar menos"
 
 	ActionAdd       = "Adicionar"
 	ActionAddFiles  = "Arquivos"
@@ -74,7 +76,7 @@ type TrayTexts struct {
 	Undo          string `json:"undo"`
 	Copied        string `json:"copied"`
 	CopyFailed    string `json:"copyFailed"`
-	// MemoryLimit warns of a browser window without storage on disk.
+	// MemoryLimit says how much a window without a service worker takes at once.
 	MemoryLimit string `json:"memoryLimit"`
 }
 
@@ -99,8 +101,8 @@ func NewTrayTexts() TrayTexts {
 		Undo:          "Desfazer",
 		Copied:        TextCopied,
 		CopyFailed:    "Não foi possível copiar o texto.",
-		MemoryLimit: "Esta janela só recebe arquivos de até {size}. " +
-			"Para arquivos maiores, use uma janela normal do navegador ou o aplicativo para computador.",
+		MemoryLimit: "Esta janela só recebe até {size} por vez. " +
+			"Para receber mais, use uma janela normal do navegador ou o aplicativo para computador.",
 	}
 }
 

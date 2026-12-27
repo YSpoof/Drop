@@ -33,7 +33,7 @@ func TestScriptCodes(t *testing.T) {
 		{"download", texts.Download, []string{
 			"available", "pulled", "receiving", "interrupted", "done", "failed", "dismissed",
 		}},
-		{"command", texts.Command, []string{"state", "text", "unsupported", "share", "invalid"}},
+		{"command", texts.Command, []string{"state", "text", "unsupported", "share", "fileLimit", "invalid"}},
 		{"missing", texts.Missing, []string{"secureContext", "webRtc", "language"}},
 		{"added", texts.Added, []string{"read", "name", "watch", "duplicate"}},
 	} {
@@ -56,6 +56,35 @@ func TestScriptCodes(t *testing.T) {
 	check(t, "Advice(unknown)", Advice("unknown"), "")
 }
 
+// TestStreamedDownloadWords compares with the sentences of web-ui and
+// design.md D5 of the change v2-web-app.
+func TestStreamedDownloadWords(t *testing.T) {
+	const refused = "O navegador não começou o download. Permita vários downloads neste site e baixe de novo."
+	texts, trays := ScriptTexts(), NewTrayTexts()
+	check(t, "note[interrupted]", texts.Note["interrupted"],
+		"O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, "+
+			"mesmo que o navegador mostre que terminou. Baixe de novo.")
+	check(t, "noteDone[interrupted]", texts.NoteDone["interrupted"],
+		"O novo download não terminou. Se ele deixou um arquivo na pasta de downloads, "+
+			"esse arquivo está incompleto. O do download anterior está completo.")
+	check(t, "note[refused]", texts.Note["refused"], refused)
+	check(t, "noteDone[refused]", texts.NoteDone["refused"], refused)
+	check(t, "OfferedNote(unknown)", OfferedNote("unknown"), "")
+	check(t, "DoneNote(unknown)", DoneNote("unknown"), "")
+
+	check(t, "ActionDownloadAgain", ActionDownloadAgain, "Baixar de novo")
+	check(t, "DownloadsStopped", DownloadsStopped,
+		"Se um download foi interrompido, baixe de novo quando a conexão voltar.")
+	check(t, "notices[downloadInterrupted]", NewShellTexts().Notices["downloadInterrupted"].Text,
+		"O download foi interrompido.")
+	check(t, "memoryLimit", trays.MemoryLimit, "Esta janela só recebe até {size} por vez. "+
+		"Para receber mais, use uma janela normal do navegador ou o aplicativo para computador.")
+	check(t, "command[fileLimit]", texts.Command["fileLimit"],
+		"Este download é grande demais para esta janela. Baixe menos arquivos de cada vez, "+
+			"ou use uma janela normal do navegador ou o aplicativo para computador.")
+	check(t, "advice[inUse]", texts.Advice["inUse"], "Feche o outro programa que recebe o arquivo.")
+}
+
 func TestScriptPlaces(t *testing.T) {
 	texts := ScriptTexts()
 	check(t, "SizeProgress", texts.SizeProgress, "{done} de {total}")
@@ -71,15 +100,17 @@ func TestScriptPlaces(t *testing.T) {
 	}
 }
 
-func TestNoAparelho(t *testing.T) {
+func TestForbiddenWords(t *testing.T) {
 	for name, literals := range catalogLiterals(t) {
 		for _, literal := range literals {
-			if strings.Contains(strings.ToLower(literal), "aparelho") {
-				t.Errorf("%s: %q says aparelho, Drop says dispositivo", name, literal)
+			if forbidden.MatchString(literal) {
+				t.Errorf("%s: %q: Drop says dispositivo and código, never aparelho or PIN", name, literal)
 			}
 		}
 	}
 }
+
+var forbidden = regexp.MustCompile(`(?i)aparelho|\bpins?\b`)
 
 // TestWebRepeatsNothing keeps the files of the web app from writing a sentence
 // of the shared catalog a second time.
