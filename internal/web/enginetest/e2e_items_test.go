@@ -14,6 +14,7 @@ import (
 
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/storage"
 	"github.com/chromedp/chromedp"
 
 	"drop/internal/transfer"
@@ -25,6 +26,18 @@ import (
 var itemsOld = time.Date(2019, 3, 14, 15, 9, 26, 0, time.Local)
 
 const itemsZipName = `^Drop-\d{4}-\d{2}-\d{2}-\d{4}\.zip$`
+
+const storeMiB = 1 << 20
+
+// setQuota limits what the site may store.
+func setQuota(t *testing.T, server *enginetest.Server, p *enginetest.Page, bytes float64) {
+	t.Helper()
+	_, err := chromedp.Call(p.Context(), storage.OverrideQuotaForOrigin,
+		storage.OverrideQuotaForOriginParams{Origin: server.URL, QuotaSize: &bytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 
 // itemsPair starts both clients on a server of their own and connects them.
 func itemsPair(t *testing.T) (enginePair, *enginetest.Browser, *enginetest.Profile) {

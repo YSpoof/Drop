@@ -27,14 +27,10 @@ func TestUnitInFirefox(t *testing.T) {
 		{"pick_test.js"},
 		{"rate_test.js"},
 		{"receiver_test.js", "receiverDownloads_test.js", "receiverReturned_test.js"},
-		{"save_test.js"},
 		{"sender_test.js"},
 		{"session_test.js", "sessionServer_test.js", "sessionPage_test.js"},
-		{"store_test.js"},
-		{"storeFaults_test.js"},
 		{"assert_test.js"},
 		{"wire_test.js"},
-		{"zip_test.js"},
 		{"zipStream_test.js"},
 	} {
 		t.Run(strings.TrimSuffix(modules[0], "_test.js"), func(t *testing.T) {

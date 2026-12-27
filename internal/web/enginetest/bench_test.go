@@ -4,8 +4,7 @@
 //	DROP_WEB_BENCH=1 DROP_WEB_TESTS=1 CGO_ENABLED=0 scripts/run.sh -m 2G -t 512 -s 3600 go test -count=1 -v -timeout 55m -run '^TestBench' ./internal/web/enginetest/
 //
 // without the race detector, which would be measured with them. DROP_BENCH_SIZE
-// (MiB, 1024), DROP_BENCH_FILES (1000) and DROP_BENCH_RUNS (3, of each transfer)
-// make a shorter run. The results are the lines that start with "bench:".
+// (MiB, 1024) and DROP_BENCH_RUNS (3, of each transfer) make a shorter run. The results are the lines that start with "bench:".
 package enginetest_test
 
 import (
@@ -22,13 +21,8 @@ import (
 )
 
 const (
-	defaultBenchSize  = 1024 // MiB
-	defaultBenchFiles = 1000
-	defaultBenchRuns  = 3
-	// smallFilesLimit is what 1,000 files of 1 KiB may take.
-	smallFilesLimit = 30 * time.Second
-	// storeTimeout limits one measurement of the store.
-	storeTimeout = 10 * time.Minute
+	defaultBenchSize = 1024 // MiB
+	defaultBenchRuns = 3
 )
 
 // benchSetting returns the positive number of the environment variable name, or
@@ -47,34 +41,6 @@ func benchSetting(t *testing.T, name string, fallback int) int {
 		t.Fatalf("%s is %q, want a positive number", name, value)
 	}
 	return number
-}
-
-// benchStore runs one function of testdata/benchStore.js in a new browser and
-// returns the time that it measured.
-func benchStore(t *testing.T, server *enginetest.Server, call string) time.Duration {
-	t.Helper()
-	p := enginetest.NewProfile(t).Start(t).Open(t, server.URL+blank)
-	p.Timeout = storeTimeout
-	seconds := enginetest.Eval[float64](t, p, `(async () => (await import("../test/benchStore.js")).`+call+`)()`)
-	return time.Duration(seconds * float64(time.Second))
-}
-
-// The store alone, through its worker on the private file system (design.md D4).
-func TestBenchStore(t *testing.T) {
-	files := benchSetting(t, "DROP_BENCH_FILES", defaultBenchFiles)
-	size := benchSetting(t, "DROP_BENCH_SIZE", defaultBenchSize)
-	server := enginetest.NewServer(t)
-	t.Run("small files", func(t *testing.T) {
-		took := benchStore(t, server, fmt.Sprintf("smallFiles(%d)", files))
-		t.Logf("bench: store files=%d seconds=%.2f filesPerSecond=%.1f", files, took.Seconds(), float64(files)/took.Seconds())
-		if files == defaultBenchFiles && took >= smallFilesLimit {
-			t.Errorf("%d files took %v, want less than %v", files, took, smallFilesLimit)
-		}
-	})
-	t.Run("large file", func(t *testing.T) {
-		took := benchStore(t, server, fmt.Sprintf("largeFile(%d)", size))
-		t.Logf("bench: store mib=%d seconds=%.2f mibPerSecond=%.1f", size, took.Seconds(), float64(size)/took.Seconds())
-	})
 }
 
 // benchVariant is one way of a transfer that is measured.

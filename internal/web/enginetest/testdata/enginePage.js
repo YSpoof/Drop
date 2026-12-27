@@ -1,7 +1,6 @@
 // The page of the end-to-end tests: a feed of the real modules, which also counts
 // the received content on its way to the storage.
 import {createLink} from "../js/link.js";
-import {openStore} from "../js/store.js";
 import {frameHeaderSize} from "../js/wire.js";
 import {feed, seen, start} from "./feedTab.js";
 
@@ -41,22 +40,9 @@ function countingLink(config) {
   return Object.create(link, {listen: {value: listen}, framesPerRead: {get: () => sending.framesPerRead}});
 }
 
-async function countingStore(config) {
-  const store = await openStore(config);
-  return {
-    ...store,
-    async write(id, bytes) {
-      const size = bytes.length; // the worker takes over the memory
-      count("handedOver", size);
-      await store.write(id, bytes);
-      count("stored", size);
-    },
-  };
-}
-
 /** Starts the feed of this page. */
 export function startEngine() {
-  start({defaultName: "Browser", parts: {createLink: countingLink, openStore: countingStore}});
+  start({defaultName: "Browser", parts: {createLink: countingLink}});
 }
 
 /**
