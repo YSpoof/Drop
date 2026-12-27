@@ -34,6 +34,7 @@ func TestUnitInFirefox(t *testing.T) {
 		{"assert_test.js"},
 		{"wire_test.js"},
 		{"zip_test.js"},
+		{"zipStream_test.js"},
 	} {
 		t.Run(strings.TrimSuffix(modules[0], "_test.js"), func(t *testing.T) {
 			server := NewServer(t)
