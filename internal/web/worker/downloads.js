@@ -135,8 +135,8 @@ export function createDownloads({timers = globalThis} = {}) {
         fail("size");
         return;
       }
-      // The page asks the browser for the address together with its first message.
-      if (waiting.has(address)) timer ??= setTimeout(() => fail("refused"), fetchTime);
+      // The page opens the address as soon as a chunk can be handed out.
+      if (waiting.has(address) && (complete || received < file.size)) timer ??= setTimeout(() => fail("refused"), fetchTime);
       serve();
     }
 

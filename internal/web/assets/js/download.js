@@ -135,7 +135,9 @@ export function createDownloads({
     const found = Promise.withResolvers();
     const timer = setTimeout(found.resolve, controllerTime);
     serviceWorker.addEventListener("controllerchange", found.resolve);
-    // A page that was loaded past the worker, with Shift, has to ask for it.
+    // A page that was loaded past the worker, with Shift, has to ask for it. In
+    // Firefox its frames go past the worker all the same, so there its downloads
+    // end as refused until the page is loaded again.
     serviceWorker.ready.then(({active}) => active.postMessage({type: "claim"}), () => {});
     await found.promise;
     clearTimeout(timer);
@@ -164,6 +166,7 @@ export function createDownloads({
     let worker = null;
     let address;
     let frame;
+    let sent = 0;
     let unread = 0;
     let room = null;
     let ending = false;
@@ -253,8 +256,8 @@ export function createDownloads({
       }
     };
 
-    // Not before the first bytes are there: an error in front of them makes
-    // Firefox show a dialog.
+    // Not before the worker can hand out a part, which for the last one is the end:
+    // an error in front of the first byte can make Firefox show a dialog.
     function openFrame() {
       if (frame) return;
       frame = document.createElement("iframe");
@@ -270,8 +273,9 @@ export function createDownloads({
         for (let at = 0; at < chunk.length; at += maxChunk) {
           const {buffer} = chunk.slice(at, at + maxChunk);
           unread += buffer.byteLength;
+          sent += buffer.byteLength;
           port.postMessage(buffer, [buffer]);
-          openFrame();
+          if (sent < size) openFrame();
         }
         if (unread < maxUnread) return;
         room ??= Promise.withResolvers();

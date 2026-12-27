@@ -139,6 +139,17 @@ export const tests = {
     equal(page.frames, 0);
   },
 
+  // The worker holds the last part back until the end, so the browser would wait for
+  // its first byte, and an abort would then make Firefox show a dialog.
+  async frameOfAFileWithOnePart() {
+    const {page, sink} = await openStream(8);
+    await sink.write(content(0, 8));
+    equal(page.opened, []);
+    void sink.end().catch(() => {});
+    equal(page.opened, ["/__download__/1"]);
+    page.downloads.close();
+  },
+
   async emptyFile() {
     const {worker, page, sink, received} = await openStream(0);
     const end = watch(sink.end());

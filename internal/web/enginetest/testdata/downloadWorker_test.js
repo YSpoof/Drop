@@ -132,10 +132,10 @@ export const tests = {
 
   async tooManyBytes() {
     const site = join();
-    const sink = await site.open(8);
+    const sink = await site.open(12);
     await sink.write(content(0, 8));
     const reading = readAll(readerOf(site));
-    await sink.write(content(0, 4));
+    await sink.write(content(0, 8));
     const end = watch(sink.end());
     equal((await reading).end, "error: size");
     await until(() => end.state === "size");
@@ -179,8 +179,8 @@ export const tests = {
     const site = join();
     const sink = await site.open(8);
     await sink.write(content(0, 8));
-    const reader = readerOf(site);
     const end = watch(sink.end());
+    const reader = readerOf(site);
     await reader.read(); // all bytes, but not the end
     sink.abort();
     await pause(30);
@@ -250,6 +250,21 @@ export const tests = {
     await site.page.pass(1);
     await until(() => end.state === "refused");
     equal(site.answers.answer(site.page.opened[0]).status, 404);
+  },
+
+  // The page opens the address only when the browser can get a part of the file.
+  async onePartWaitsForTheEnd() {
+    const site = join();
+    const sink = await site.open(8);
+    await sink.write(content(0, 8));
+    await pause(20);
+    await site.page.pass(300_000);
+    const end = watch(sink.end());
+    await pause(20);
+    await site.page.pass(59_999);
+    equal(end.state, "pending");
+    await site.page.pass(1);
+    await until(() => end.state === "refused");
   },
 
   // The browser asked, and then waits for the user.
