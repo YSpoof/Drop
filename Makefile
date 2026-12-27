@@ -55,7 +55,7 @@ test-web:
 bench:
 	DROP_BENCH=1 CGO_ENABLED=0 $(RUN) -m 2G -s 7200 go test -count=1 -v -timeout 115m -run '^TestSpeed$$' ./internal/rtc/
 
-# The speed of the store and of a transfer in the browser engine. Only when the
+# The speed of a transfer between the browser engine and the Go engine. Only when the
 # computer is free.
 bench-web:
 	DROP_WEB_BENCH=1 DROP_WEB_TESTS=1 CGO_ENABLED=0 $(RUN) -m 2G -t 512 -s 3600 go test -count=1 -v -timeout 55m -run '^TestBench' ./internal/web/enginetest/
