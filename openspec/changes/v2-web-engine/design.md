@@ -59,6 +59,7 @@ All files are in `internal/web/assets/js/`. Each one is an ES module with relati
 | `receiver.js` | Offers, streams, credit, completion, what was finished before | 560 | yes |
 | `engine.js` | One link: handshake, returned, restarted or new peer, dispatch to sender and receiver | 150 | yes |
 | `session.js` | Host and guest: pairing, reconnect, limits, outcomes | 270 | yes |
+| `kept.js` | The entry that a tab keeps of its session, with the keys of finished content | 110 | yes |
 | `signaling.js` | One WebSocket: hello, public address, ping | 110 | no |
 | `link.js` | One `RTCPeerConnection`: negotiation, channels, buffer marks | 170 | no |
 | `download.js` | The page's side of a download: through the service worker, or in memory (D4, D5) | 400 | no |
