@@ -30,9 +30,9 @@ const clickTime = 60_000;
 
 /**
  * Why a download failed. `canceled`: the user or the browser ended it.
- * `refused`: the browser never asked for the file. `worker`: the service worker is
- * gone or was replaced, and the browser may show a cut file as finished. `size`:
- * the content has not the announced size, or that is no number of bytes.
+ * `refused`: the browser never asked the worker for the file. `worker`: the service
+ * worker is gone or was replaced, and the browser may show a cut file as finished.
+ * `size`: the content has not the announced size, or that is no number of bytes.
  * `aborted`: this page ended it. `memory`: the file is too large to be held in
  * memory.
  *
@@ -117,7 +117,8 @@ export function createDownloads({
   let closed = false;
   // A worker that did not answer an announcement, and one that did not answer the
   // next one either, such as the worker that ends version 1. A single silence can
-  // be a computer that slept meanwhile.
+  // be a computer that slept meanwhile. A worker that the frames of this page do not
+  // reach is useless too.
   let doubtful = null;
   let useless = null;
 
@@ -140,8 +141,8 @@ export function createDownloads({
     const timer = setTimeout(found.resolve, controllerTime);
     serviceWorker.addEventListener("controllerchange", found.resolve);
     // A page that was loaded past the worker, with Shift, has to ask for it. In
-    // Firefox its frames go past the worker all the same, so there its downloads
-    // end as refused until the page is loaded again.
+    // Firefox its frames go past the worker all the same, which its first download
+    // finds out.
     serviceWorker.ready.then(({active}) => active.postMessage({type: "claim"}), () => {});
     await found.promise;
     clearTimeout(timer);
@@ -263,6 +264,17 @@ export function createDownloads({
       }
     };
 
+    // A download loads nothing into its frame, and neither does a stream that fails.
+    // The worker answers 404 without content for an address that it has dropped. So
+    // a text comes from the server, and a document that this page cannot read is an
+    // error page of the browser: the policy of the site forbids to show the answer.
+    function checkFrame() {
+      if (!sinks.has(sink) || frame.contentDocument?.body?.textContent === "") return;
+      useless = worker;
+      fail("refused");
+      updateMode();
+    }
+
     // Not before the worker can hand out a part, which for the last one is the end:
     // an error in front of the first byte can make Firefox show a dialog.
     function openFrame() {
@@ -270,6 +282,7 @@ export function createDownloads({
       frame = document.createElement("iframe");
       frame.hidden = true;
       frame.src = address;
+      frame.onload = checkFrame;
       document.body.append(frame);
     }
 
@@ -387,7 +400,8 @@ export function createDownloads({
      * DownloadError: `size` for a size that is no number of bytes, `memory` for a
      * file above `memoryLimit` without a worker, or whose worker did not answer,
      * `aborted` when the page closes meanwhile. After one such silence `mode` is
-     * still `stream`, and the next call asks the worker again.
+     * still `stream`, and the next call asks the worker again. After a download whose
+     * request went past the worker, `mode` is `memory` until another one takes over.
      *
      * @param {DownloadFile} file
      * @returns {Promise<Sink>}

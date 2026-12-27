@@ -342,8 +342,15 @@ func (p *firefoxTab) eval(t *testing.T, expression string) string {
 	return EvalFirefox[string](t, p.browser.Firefox, "Promise.resolve("+expression+").then((value) => JSON.stringify(value) ?? 'null')")
 }
 
-// reload is that of the button. The one of Marionette is a reload with Shift, after
-// which the frames of the page go past the worker.
+// reloadPastWorker loads the page again as a reload with Shift does. The frames of
+// the page go past the worker from then on.
+func (p *firefoxTab) reloadPastWorker(t *testing.T) {
+	t.Helper()
+	p.focus(t)
+	p.browser.must(t, "WebDriver:Refresh", struct{}{})
+}
+
+// reload is that of the button: the one of Marionette goes past the worker.
 func (p *firefoxTab) reload(t *testing.T) {
 	t.Helper()
 	p.eval(t, "globalThis.isOld = true")

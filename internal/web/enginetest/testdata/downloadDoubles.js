@@ -50,6 +50,7 @@ export function createPage(worker) {
     ready: Promise.withResolvers().promise,
   });
   const window = new EventTarget();
+  let frame;
   const page = {
     /** The addresses that the page opened in a frame. */
     opened: [],
@@ -66,6 +67,11 @@ export function createPage(worker) {
       serviceWorker.controller = next;
       serviceWorker.dispatchEvent(new Event("controllerchange"));
     },
+    /** The newest frame loads a document, null for one that the page cannot read. */
+    load(contentDocument) {
+      frame.contentDocument = contentDocument;
+      frame.onload?.();
+    },
     hide: () => window.dispatchEvent(new Event("pagehide")),
   };
   const document = {
@@ -76,8 +82,9 @@ export function createPage(worker) {
       remove: () => page.frames--,
     }),
     body: {
-      append({src}) {
-        page.opened.push(src);
+      append(element) {
+        frame = element;
+        page.opened.push(frame.src);
         page.frames++;
       },
     },

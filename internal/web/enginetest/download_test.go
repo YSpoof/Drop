@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"drop/internal/web"
 )
 
 const mib = 1 << 20
@@ -31,6 +33,8 @@ type downloadSite struct {
 	*Server
 	// version is a part of the worker, so another one is a deployment.
 	version atomic.Int64
+	// passable says that requests for a download may go past the worker.
+	passable atomic.Bool
 }
 
 func newDownloadSite(t *testing.T) *downloadSite {
@@ -49,9 +53,12 @@ func newDownloadSite(t *testing.T) *downloadSite {
 	}
 	script("/worker/serviceWorker.js", string(worker))
 	script("/worker/serviceWorkerBuild.js", `export const version = "testBuild", buildFiles = [], publicFiles = [];`)
+	app := web.Headers(web.Config{}, web.New(web.Config{}))
 	s.Handle("/__download__/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("the server was asked for %s", r.URL.Path)
-		http.NotFound(w, r)
+		if !s.passable.Load() {
+			t.Errorf("the server was asked for %s", r.URL.Path)
+		}
+		app.ServeHTTP(w, r)
 	}))
 	return s
 }
@@ -96,6 +103,13 @@ func waitForSink(t *testing.T, tab downloadTab, id, want string, limit time.Dura
 		t.Errorf("%s: the page got the end %q, want %q", id, got, want)
 	}
 	return took
+}
+
+func checkMode(t *testing.T, tab downloadTab, want string) {
+	t.Helper()
+	if mode := strings.Trim(tab.eval(t, "modeOf()"), `"`); mode != want {
+		t.Errorf("the mode is %s, want %s", mode, want)
+	}
 }
 
 func stateOf(t *testing.T, d downloader, name string) string {
@@ -184,9 +198,6 @@ func TestDownloadArrives(t *testing.T) {
 			waitForState(t, d, want, "completed", defaultTimeout)
 			checkContent(t, d, want, 5*mib+4)
 		}
-		if mode := tab.eval(t, "modeOf()"); mode != `"stream"` {
-			t.Errorf("mode %s", mode)
-		}
 
 		// The browser has read these before it has made a download of them.
 		for i := range 10 {
@@ -214,6 +225,7 @@ func TestDownloadArrives(t *testing.T) {
 			waitForState(t, d, name, "completed", defaultTimeout)
 			checkContent(t, d, name, 6*mib)
 		}
+		checkMode(t, tab, "stream")
 	})
 }
 
@@ -315,6 +327,7 @@ func TestDownloadThatFails(t *testing.T) {
 			}
 			checkNothingWhole(t, d, "tiny.bin")
 		})
+		checkMode(t, tab, "stream") // no end was taken for an answer of the server
 		t.Run("page closed", func(t *testing.T) {
 			tab = site.load(t, d)
 			send(t, tab, moving("closed.bin"))
@@ -508,9 +521,39 @@ func TestDownloadOfAPageLoadedPastTheWorker(t *testing.T) {
 	}
 	send(t, tab, file{ID: "a", Name: "a.bin", Size: mib})
 	waitForSink(t, tab, "a", "done", defaultTimeout)
-	if mode := tab.eval(t, "modeOf()"); mode != `"stream"` {
-		t.Errorf("mode %s", mode)
+	checkMode(t, tab, "stream")
+}
+
+// In Firefox the page is claimed too, but the server gets the requests of its
+// frames. The page sees that and goes on without the worker.
+func TestDownloadThatPassesTheWorker(t *testing.T) {
+	d := startFirefoxDownloads(t)
+	site := newDownloadSite(t)
+	tab := site.load(t, d)
+	site.passable.Store(true)
+	tab.(*firefoxTab).reloadPastWorker(t)
+	waitUntil(t, "the page", defaultTimeout, func() bool { return tab.eval(t, "globalThis.ready") == "true" })
+	if tab.eval(t, "controlledAtStart") != "false" {
+		t.Fatal("the page has a worker")
 	}
+	send(t, tab, file{ID: "passed", Name: "passed.bin", Size: 5 * mib})
+	t.Logf("refused after %v", waitForSink(t, tab, "passed", "refused", 2*time.Second))
+	checkNothingWhole(t, d, "passed.bin")
+	checkMode(t, tab, "memory")
+
+	send(t, tab, file{ID: "small", Name: "small.bin", Size: 5 * mib})
+	waitForSink(t, tab, "small", "done", defaultTimeout)
+	waitForState(t, d, "small.bin", "completed", defaultTimeout)
+	checkContent(t, d, "small.bin", 5*mib)
+	send(t, tab, file{ID: "large", Name: "large.bin", Size: 512*mib + 4})
+	waitForSink(t, tab, "large", "memory", 2*time.Second)
+
+	site.passable.Store(false)
+	tab.reload(t)
+	waitUntil(t, "the page", defaultTimeout, func() bool { return tab.eval(t, "globalThis.ready") == "true" })
+	send(t, tab, file{ID: "next", Name: "next.bin", Size: mib})
+	waitForSink(t, tab, "next", "done", defaultTimeout)
+	checkMode(t, tab, "stream")
 }
 
 // The dialog of Firefox for a new type of file. A known limit: the browser reads

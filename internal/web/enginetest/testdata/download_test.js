@@ -308,6 +308,50 @@ export const tests = {
     equal(count(), 6);
   },
 
+  // As after a reload with Shift in Firefox: the server answers in place of the
+  // worker, and its policy lets no page read the answer in a frame.
+  async frameLoadsTheAnswerOfTheServer() {
+    for (const answer of [null, {body: {textContent: "404 page not found\n"}}]) {
+      const {worker, page, sink} = await openStream(8);
+      await sink.write(content(0, 4));
+      const [write, end] = [watch(sink.write(content(4, 8))), watch(sink.end())];
+      page.load(answer);
+      equal([page.modes, page.frames], [["stream", "memory"], 0]);
+      equal(await sink.closed, "refused");
+      await until(() => end.state !== "pending");
+      equal([write.state, end.state], ["done", "refused"]);
+
+      const small = await page.downloads.open(file(8));
+      await small.write(content(0, 8));
+      await small.end();
+      equal(await handedOver(page.links[0]), content(0, 8));
+      equal((await throws(() => page.downloads.open(file(memoryLimit + 1)))).reason, "memory");
+      equal([worker.ports.length, page.opened.length], [1, 1]);
+
+      page.control(new ScriptWorker());
+      equal(page.modes, ["stream", "memory", "stream"]);
+      (await page.downloads.open(file(memoryLimit + 1))).abort();
+    }
+  },
+
+  // The worker itself answers 404 without content for an address that it has
+  // dropped, and a browser could tell of the empty document before the download.
+  async frameWithoutAnAnswerOfTheServer() {
+    for (const load of [() => {}, (page) => page.load({body: {textContent: ""}})]) {
+      const {worker, page, sink} = await openStream(8);
+      await sink.write(content(0, 4));
+      load(page);
+      await sink.write(content(4, 8));
+      const end = watch(sink.end());
+      await pause(20);
+      equal([end.state, page.frames, page.modes], ["pending", 1, ["stream"]]);
+      worker.say("done");
+      await until(() => end.state === "done");
+      page.load(null); // nothing that happens to the frame later counts
+      equal([page.downloads.mode, await sink.closed], ["stream", undefined]);
+    }
+  },
+
   // The worker for version 1 does not know downloads, and ours replaces it.
   async workerThatDoesNotAnswer() {
     const old = new ScriptWorker();
