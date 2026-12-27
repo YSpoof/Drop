@@ -52,10 +52,9 @@ function headersOf({name, size}) {
  * running meanwhile, so no event has to wait for a stream.
  *
  * @param {object} [env]
- * @param {LockManager} [env.locks]
  * @param {import("../assets/js/batch.js").Timers} [env.timers]
  */
-export function createDownloads({locks = navigator.locks, timers = globalThis} = {}) {
+export function createDownloads({timers = globalThis} = {}) {
   const {setTimeout, clearTimeout} = timers;
   // The announced files that the browser has not asked for, by their address.
   const waiting = new Map();
@@ -165,7 +164,7 @@ export function createDownloads({locks = navigator.locks, timers = globalThis} =
     port.onmessage = ({data}) => {
       if (!over) take(data);
     };
-    locks.request(file.lock, () => fail("aborted"));
+    navigator.locks.request(file.lock, () => fail("aborted"));
     port.postMessage({address});
   }
 
