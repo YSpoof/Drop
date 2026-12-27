@@ -4,8 +4,8 @@
 import {noteOf} from "../ui/trayModel.js";
 import {equal} from "../harness/assert.js";
 import {
-  browserInfo, checkConsistency, offer, own, ownState, progress, range, received, reset, resetEnd, session, sessionEnded,
-  start, withdrawn,
+  browserInfo, checkConsistency, offer, own, ownState, progress, range, received, refusedPull, reset, resetEnd, session,
+  sessionEnded, start, withdrawn,
 } from "./trayFeed.js";
 
 const interrupted = (id) => received(id, "available", {reason: "interrupted"});
@@ -49,23 +49,23 @@ export const tests = {
   },
 
   // "Interrupted second download in a row", and "Second download cancelled" of "Statistics"
-  secondDownloadCancelled() {
+  async secondDownloadCancelled() {
     const test = startBrowser(offer("r1", "a", 1000), ...running("r1"), done("r1"));
     const {moved} = test.model.row("received", "");
     test.apply(...running("r1"), progress("r1", 0, 1000), progress("r1", 300, 1000), cut("r1", {again: true}));
     equal(seen(test, "r1"), ["finished", "interruptedAgain", ["downloadAgain", "remove"]]);
     test.totals({finished: 1, bytes: 1000});
-    equal([test.finished, test.model.row("received", "").moved], [[["received", 1000]], moved + 300]);
+    equal([await test.counted(), test.model.row("received", "").moved], [[["received", 1000]], moved + 300]);
     // The link is lost later: only the action goes.
     test.apply(cut("r1"));
     equal(seen(test, "r1"), ["finished", "interruptedAgain", ["remove"]]);
-    equal(test.finished.length, 1);
+    equal((await test.counted()).length, 1);
   },
-  secondDownloadRefused() {
+  async secondDownloadRefused() {
     const test = startBrowser(offer("r1", "a"), done("r1"), received("r1", "pulled"),
       received("r1", "done", {again: true, reason: "refused"}));
     equal(seen(test, "r1"), ["finished", "refused", ["downloadAgain", "remove"]]);
-    equal(test.finished, []);
+    equal(await test.counted(), []);
   },
 
   // "Interrupted downloads in a folder"
@@ -199,7 +199,7 @@ export const tests = {
   },
 
   // "Downloading a file again"
-  deletedByMistake() {
+  async deletedByMistake() {
     const test = startBrowser(offer("r1", "a", 7), ...running("r1"), done("r1"));
     equal(test.actions("r1"), ["downloadAgain", "remove"]);
     test.model.act("received", "r1", "downloadAgain");
@@ -209,14 +209,14 @@ export const tests = {
     test.apply(received("r1", "receiving"), done("r1"));
     equal(seen(test, "r1"), ["finished", undefined, ["downloadAgain", "remove"]]);
     // "Statistics": each complete download of a received file counts.
-    equal(test.finished, [["received", 7], ["received", 7]]);
+    equal(await test.counted(), [["received", 7], ["received", 7]]);
   },
-  otherDeviceGone() {
+  async otherDeviceGone() {
     const test = startBrowser(offer("r1", "a"), ...running("r1"), done("r1"), received("r1", "done"));
     equal(seen(test, "r1"), ["finished", undefined, ["remove"]]);
     test.model.act("received", "r1", "downloadAgain");
     test.sent();
-    equal(test.finished.length, 1);
+    equal((await test.counted()).length, 1);
   },
   folderAgain() {
     const test = startBrowser(...ids(4).map((id) => offer(id, `f/${id}`)), done("r0"), done("r1"), received("r2", "done"));
@@ -266,15 +266,61 @@ export const tests = {
   },
 
   // "Statistics"
-  statistics() {
+  async statistics() {
     const test = start(offer("r1", "a", 7), received("r1", "pulled"), received("r1", "receiving"), received("r1", "done"));
-    equal(test.finished, [["received", 7]]);
+    equal(await test.counted(), [["received", 7]]);
     // Held already, so nothing was transferred.
     test.apply(offer("r2", "b", 7), received("r2", "done"), own("o1", "c", 9), ownState("o1", "delivered"));
     test.apply(own("o2", "d", 9), ownState("o2", "sent"), ownState("o2", "offered"));
-    equal(test.finished.length, 1);
+    equal((await test.counted()).length, 1);
     test.apply(ownState("o2", "delivered"), ownState("o2", "delivered"));
     equal(test.finished, [["received", 7], ["own", 9]]);
+  },
+  // The worker does not answer: the page learns it before the content comes, or
+  // only when it opens the download, and the files are as they were.
+  async statisticsOfARefusedSecondDownload() {
+    for (const before of [[received("r1", "pulled")], running("r1")]) {
+      const test = startBrowser(offer("r1", "a", 7), ...running("r1"), done("r1"));
+      equal(await test.counted(), [["received", 7]]);
+      test.apply(...before, done("r1"), refusedPull("fileLimit"));
+      equal(seen(test, "r1"), ["finished", undefined, ["downloadAgain", "remove"]]);
+      equal((await test.counted()).length, 1);
+      test.apply(...running("r1"), progress("r1", 3, 7), done("r1"));
+      equal((await test.counted()).length, 2);
+    }
+  },
+  // The empty file of the zip has all its content before the zip is refused.
+  async statisticsOfARefusedZip() {
+    const list = ids(3);
+    const test = startBrowser(offer("r0", "f/r0", 0), offer("r1", "f/r1"), offer("r2", "f/r2"), offer("x", "x", 7),
+      ...list.flatMap(running), ...list.map(done));
+    equal((await test.counted()).length, 3);
+    test.apply(...running("x"), done("x"));
+    await test.counted();
+    test.apply(...running("r0"), ...running("r1"), received("r2", "pulled"), ...list.map(done), refusedPull("zipLimit"));
+    equal((await test.counted()).slice(3), [["received", 7]]);
+  },
+  async statisticsOfAnEmptyFile() {
+    const test = startBrowser(offer("r1", "a", 0), ...running("r1"), done("r1"));
+    equal(await test.counted(), [["received", 0]]);
+    test.apply(done("r1"), received("r1", "done"));
+    equal((await test.counted()).length, 1);
+  },
+  // Its first download was cut, or waited for the link, when another item with the
+  // same content was finished.
+  async statisticsOfARememberedFile() {
+    for (const last of [received("r1", "pulled"), interrupted("r1")]) {
+      const test = startBrowser(offer("r1", "a", 7), ...running("r1"), last, offer("n1", "a", 7, {replaces: "r1"}), done("n1"));
+      equal([await test.counted(), test.status("r1")], [[], "finished"]);
+      test.apply(...running("n1"), done("n1"));
+      equal(await test.counted(), [["received", 7]]);
+    }
+  },
+  // Its last step runs while the peer offers it again.
+  async statisticsOfAFileOfferedInItsLastStep() {
+    const test = startBrowser(offer("r1", "a", 7), ...running("r1"), offer("n1", "a", 7, {replaces: "r1"}),
+      received("n1", "receiving"), done("n1"));
+    equal(await test.counted(), [["received", 7]]);
   },
   // A second pull of a delivered file does not count, however it ends.
   statisticsOfASecondPull() {
@@ -287,12 +333,12 @@ export const tests = {
     test.apply(ownState("o1", "offered"), ...pull);
     equal(test.finished, [["own", 9], ["own", 9]]);
   },
-  reloadDuringASession() {
+  async reloadDuringASession() {
     const list = ids(3);
     const first = start(...list.flatMap((id) => [offer(id, id), received(id, "receiving"), received(id, "done")]));
-    equal(first.finished.length, 3);
+    equal((await first.counted()).length, 3);
     const second = start(reset, ...list.flatMap((id) => [offer(id, id), received(id, "done")]), resetEnd, session,
       ...list.flatMap((id) => [offer(`new-${id}`, id, 100, {replaces: id}), received(`new-${id}`, "done")]));
-    equal([second.finished, second.keys()], [[], list]);
+    equal([await second.counted(), second.keys()], [[], list]);
   },
 };

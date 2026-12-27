@@ -57,7 +57,7 @@
  * @property {Note} [note]
  * @property {boolean} again finished and still offered, so that it can be downloaded again
  * @property {unknown} [removal] set while the row is hidden, only for the model
- * @property {boolean} [transferred] pulled and not finished yet, only for the model
+ * @property {boolean} [transferred] pulled since its offer and not finished yet, only for the model
  * @property {boolean} [delivered] the peer has it, also while it pulls it again, only for the model
  * @property {boolean} [started] whether this attempt had a progress, only for the model
  */
@@ -193,7 +193,8 @@ const newChanges = () => ({all: false, own: newSideChanges(), received: newSideC
  * @param {(command: FeedCommand) => void} config.send
  * @param {() => void} config.onChange called at the first change after `takeChanges`, while the
  *   model still works: the view reads it later, in its next frame
- * @param {(side: Side, bytes: number) => void} config.onFinished a file for the statistics
+ * @param {(side: Side, bytes: number) => void} config.onFinished a file for the statistics. A
+ *   received one is told in a microtask after its event
  */
 export function createTrayModel({timers, send, onChange, onFinished}) {
   const {setTimeout, clearTimeout} = timers;
@@ -203,6 +204,8 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
   let changes;
   // The removals that can be undone.
   const removals = new Set();
+  // The sizes of the received files that wait to be counted.
+  const received = [];
 
   function changed() {
     // Until `resetEnd` the view keeps what it has, and then everything is new.
@@ -281,6 +284,8 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
       id, addedId, kind, name: names.join("/"), text, size, bytes: held, withdrawn: false,
       state: side === "own" ? "offered" : "available",
       reason: undefined, note: undefined, again: false, removal: undefined,
+      // The state that follows says so again. A file that is only confirmed has none.
+      transferred: false,
     });
     // An item can leave and return while its removal waits. Under a new id it is
     // the same content after a new link, or a changed file of a removed folder.
@@ -303,6 +308,16 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
     } while (row.parent && row.children.size === 0);
   }
 
+  // A browser that cannot take a second download reports its files as done too. Only
+  // the failed command says so, which follows before any other work. No earlier event
+  // tells them apart: such a file can be `receiving`, an empty one with all it has.
+  function countReceived(size) {
+    received.push(size);
+    queueMicrotask(() => {
+      for (const each of received.splice(0)) onFinished("received", each);
+    });
+  }
+
   function changeState(item, {state, reason, again = false, note = noteFor(state, reason)}) {
     const status = statuses[state];
     if (!status) return;
@@ -321,7 +336,10 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
       // transfer was a second one that ended early.
       if (item.transferred && !item.delivered && !reason) {
         moved = item.size - item.bytes;
-        if (item.kind === "file" && !draft) onFinished(item.side, item.size);
+        if (item.kind === "file" && !draft) {
+          if (item.side === "own") onFinished("own", item.size);
+          else countReceived(item.size);
+        }
       }
       item.transferred = false;
       item.delivered = state === "delivered";
@@ -470,6 +488,9 @@ export function createTrayModel({timers, send, onChange, onFinished}) {
           break;
         case "browserInfo":
           target.inBrowser = true;
+          break;
+        case "commandFailed":
+          if (event.command === "pull") received.length = 0;
           break;
       }
     },

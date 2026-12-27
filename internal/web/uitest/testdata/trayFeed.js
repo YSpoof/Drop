@@ -8,6 +8,8 @@ export const own = (id, name, size = 100, addedId = `added-${id}`) => ({type: "o
 export const ownState = (id, state, reason) => ({type: "ownState", id, addedId: `added-${id}`, state, ...(reason && {reason})});
 export const offer = (id, name, size = 100, fields) => ({type: "offerReceived", id, kind: "file", name, size, held: 0, ...fields});
 export const received = (id, state, fields) => ({type: "receivedState", id, state, ...fields});
+/** What follows at once when a browser cannot take what was pulled. */
+export const refusedPull = (reason) => ({type: "commandFailed", command: "pull", reason});
 export const withdrawn = (id) => ({type: "offerRemoved", id});
 export const progress = (id, bytes, size = 100, isOwn = false) => ({type: "progress", id, own: isOwn, bytes, size});
 export const text = (id) => [{type: "offerReceived", id, kind: "text", text: "olá"}, received(id, "done")];
@@ -34,6 +36,11 @@ export function start(...first) {
   const test = {
     clock,
     finished,
+    /** The files for the statistics, after the events so far. */
+    async counted() {
+      await null;
+      return finished;
+    },
     model,
     get notices() {
       return notices;
