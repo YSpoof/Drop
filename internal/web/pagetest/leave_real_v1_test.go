@@ -254,13 +254,12 @@ func TestMoveFromRealV1(t *testing.T) {
 		// ahead of the registration of a page of v2: the browser does one after the
 		// other, so it would wait behind the script that is held back. The page does
 		// not wait for the end of the check, which may only come after it is gone.
-		asked := d.asked("GET " + v1Worker)
 		enginetest.Eval[any](t, first.Page, `void navigator.serviceWorker.getRegistration().then((found) => found.update())`)
-		for limit := time.Now().Add(eventTimeout); d.asked("GET "+v1Worker) == asked; time.Sleep(20 * time.Millisecond) {
-			if time.Now().After(limit) {
-				t.Fatal("the browser did not ask for the worker for v1")
-			}
-		}
+		// The new tab opens while the worker for v1 becomes active: the stores are
+		// gone, and it waits for the answers of the pages. A tab that opens a moment
+		// earlier can wake the worker of v1 while Chrome stops it. That worker then
+		// stays for about a minute, and the open tabs move only after that.
+		first.until(t, noV1Stores)
 		start := d.last("GET " + v1Worker)
 		third.visit(t, "/")
 		moved := true

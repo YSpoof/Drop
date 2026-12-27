@@ -16,6 +16,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/serviceworker"
+	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 
 	"drop/internal/web"
@@ -144,6 +145,10 @@ func (d *deployment) tab(t *testing.T) *tab {
 		t.Fatal(err)
 	}
 	call(t, p, serviceworker.Enable, cdp.Empty{})
+	// The harness pauses each new worker and releases it when Chrome reports it.
+	// Chrome does not report a service worker that it starts again while it stops:
+	// that one would stay paused, and every page of the site would wait for it.
+	call(t, p, target.SetAutoAttach, target.SetAutoAttachParams{AutoAttach: true, Flatten: new(true)})
 	return p
 }
 
