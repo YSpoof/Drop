@@ -29,13 +29,14 @@ Abra <https://drop.lzart.com.br> nos dois dispositivos. Não há cadastro.
 | Enviar | **Adicionar**: **Arquivos**, **Pasta**, **Texto** ou **Colar o que copiei**. No computador, também arrastando para a página ou colando |
 | Enviar uma pasta | Seguem os arquivos que ela tem no momento. Não há essa opção no Android, no iPhone e no iPad |
 | Enviar um texto | Até 16.384 bytes; um texto maior vai como arquivo |
-| Receber | **Baixar** ou **Baixar todos**. Com **Baixar tudo automaticamente**, nas **Configurações**, não é preciso tocar |
-| Guardar o que chegou | O navegador salva sozinho quando o que foi pedido termina; vários arquivos vêm em um zip. No app aberto pela tela de início do iPhone ou do iPad, toque em **Salvar** ou **Salvar todos** |
-| Salvar outra vez | **Salvar de novo**, por 1 hora. Um arquivo recebido e nunca salvo fica guardado por até 7 dias |
+| Receber | **Baixar** ou **Baixar todos**. Com **Baixar tudo automaticamente**, nas **Configurações**, não é preciso tocar; o navegador pode perguntar, uma vez, sobre vários downloads: permita vários downloads neste site |
+| Onde fica o que chega | Nos downloads do navegador, para onde vai direto enquanto chega. Vários arquivos pedidos juntos (uma pasta, **Baixar todos**) formam um zip só, que falha inteiro se um deles falhar, for cancelado ou for retirado |
+| Baixar outra vez | **Baixar de novo** transfere outra vez um arquivo terminado, enquanto a conexão não cair e o outro dispositivo ainda o oferecer |
 | Encerrar | **Sair da sessão** |
 
 - O código vale enquanto quem o gerou estiver conectado e, depois de uma queda, fica reservado por 10 minutos. Depois de 5 códigos errados em um minuto, é preciso esperar.
-- Ao recarregar a página, a sessão volta, mas o navegador esquece os arquivos escolhidos para envio: escolha-os de novo, e o download continua de onde parou.
+- Ao recarregar a página, a sessão volta, mas o navegador esquece os arquivos escolhidos para envio: escolha-os de novo. Quem recebe no cliente ou no aplicativo desktop continua de onde parou.
+- No navegador, um download em andamento falha se a página for recarregada ou fechada, ou se a conexão cair. Ele não recomeça sozinho: toque em **Baixar**, e o arquivo vem do zero. Um arquivo que tenha sobrado dele na pasta de downloads está incompleto.
 - Se os dois não se alcançarem diretamente, conecte-os à mesma rede: não há servidor que retransmita os arquivos.
 - Para mostrar o selo **LAN** (mesma rede), o navegador pergunta seu endereço público a `api.ipify.org`. O site publicado conta as visitas com o Google Analytics, sem códigos, nomes de arquivos nem textos.
 
@@ -52,7 +53,7 @@ Em **Instalar o Drop**, toque em **Instalar**. No iPhone e no iPad, use o botão
 
 ### Navegadores
 
-Chrome ou Edge 119, Firefox 121, Safari 17.4, ou mais novos, em um endereço `https://` ou em `localhost`. Os testes automáticos usam o Chrome e, para a transferência e a página, também o Firefox no computador; Safari e celulares de verdade ainda não foram conferidos. Uma janela anônima pode aceitar apenas arquivos menores, e a página avisa o limite.
+Chrome ou Edge 119, Firefox 121, Safari 17.4, ou mais novos, em um endereço `https://` ou em `localhost`. Os testes automáticos usam o Chrome e, para a transferência e a página, também o Firefox no computador; Safari e celulares de verdade ainda não foram conferidos. Algumas janelas anônimas não têm service worker e recebem até 512 MiB por vez: a página avisa o limite e indica uma janela normal do navegador ou o aplicativo para computador.
 
 ## Cliente de linha de comando
 
@@ -309,7 +310,7 @@ Os alvos do `make` passam por `scripts/run.sh`, que limita memória, processador
 | `make test-web` | Roda os testes de `internal/web`, inclusive os de navegador |
 | `make test-desktop` | Roda os testes do aplicativo desktop, inclusive os de navegador |
 | `make bench` | Mede a velocidade entre dois clientes neste computador (24 transferências de 1 GiB); só com o computador livre |
-| `make bench-web` | Mede o armazenamento e a transferência no navegador; só com o computador livre |
+| `make bench-web` | Mede a transferência no navegador; só com o computador livre |
 | `make vet` | Verifica o código e a formatação e falha se um arquivo gerado estava desatualizado |
 
 Com `DROP_FIREFOX=/caminho/do/firefox`, `make test-web` e `make test-desktop` rodam também os testes que usam o Firefox. Com `DROP_V1_BUILD=/caminho/da/compilação`, `make test-web` testa a passagem a partir da página compilada da versão 1 (o `build` do frontend do ramo `main`).
