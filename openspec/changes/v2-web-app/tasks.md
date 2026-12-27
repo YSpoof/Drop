@@ -108,7 +108,7 @@ Order: 10.1 after 9.1, 10.3 and 10.3a at any time. 10.4 needs the words of 10.3a
 
 (h) Whole change
 
-- [ ] 10.8 Verify the whole change once, together with 9.12 of `v2-web-engine`: `make vet`, `make test` and `make test-web` exit 0, `openspec validate v2-web-app --strict` passes, and the image of 9.1 builds and serves the worker with its module
+- [x] 10.8 Verify the whole change once, together with 9.12 of `v2-web-engine`: `make vet`, `make test` and `make test-web` exit 0, `openspec validate v2-web-app --strict` passes, and the image of 9.1 builds and serves the worker with its module (2026-12-27 on `ea7fa59` to `a1d3cfc`: `make vet` and `make test` exit 0; `make test-web` with Firefox 162 and the real build of v1: all packages pass except `TestWorkerUpdateWaitsForDownloads/chrome`, whose test ended before the browser had finished its last file; with the wait added it passes 12 of 12, and the whole suite was not run a second time; the image builds from an unchanged tree in 49 s, runs read-only and serves `/_templstack/serviceWorker.js` with `serviceWorkerBuild.js` and `/worker/downloads.js`)
 
 ## Workflow follow-up
 

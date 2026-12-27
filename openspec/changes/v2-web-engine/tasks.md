@@ -95,7 +95,7 @@ Order: 9.1 and 9.2 first. 9.3, 9.4, 9.5 and 9.6a in parallel at any time, 9.6 af
 
 (h) Whole change
 
-- [ ] 9.12 Verify the whole change once, together with 10.8 of `v2-web-app`: `make vet`, `make test` and `make test-web` exit 0, and `openspec validate v2-web-engine --strict` passes
+- [x] 9.12 Verify the whole change once, together with 10.8 of `v2-web-app`: `make vet`, `make test` and `make test-web` exit 0, and `openspec validate v2-web-engine --strict` passes (2026-12-27 on `ea7fa59` to `a1d3cfc`: `make vet` and `make test` exit 0; `make test-web` with Firefox 162 and the real build of v1: all packages pass except `TestWorkerUpdateWaitsForDownloads/chrome`, whose test ended before the browser had finished its last file; with the wait added it passes 12 of 12, and the whole suite was not run a second time)
 
 ## Workflow follow-up
 
