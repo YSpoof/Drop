@@ -122,6 +122,8 @@ github.com/yspoof/templstack v0.0.0-20261226112235-632813959b85 h1:BHs21GrsIB6ji
 github.com/yspoof/templstack v0.0.0-20261226112235-632813959b85/go.mod h1:Gzjz3Ljd7K0EQ5YXNE9K74zkf+Hm6LNlmRrrMPfwaAU=
 github.com/yspoof/templstack v0.0.0-20261227101544-4c3f6783131f h1:lGrgvcuQsCC9Z8U6uohI6KFwewkoJqI3lfO9B0dIzjI=
 github.com/yspoof/templstack v0.0.0-20261227101544-4c3f6783131f/go.mod h1:Gzjz3Ljd7K0EQ5YXNE9K74zkf+Hm6LNlmRrrMPfwaAU=
+github.com/yspoof/templstack v0.0.0-20261227151122-7cc5e6bb0c5f h1:5d1w2szWKyZ8dBLsEyWJTkoH1L+Z+keZaiYAMTOQTaU=
+github.com/yspoof/templstack v0.0.0-20261227151122-7cc5e6bb0c5f/go.mod h1:Gzjz3Ljd7K0EQ5YXNE9K74zkf+Hm6LNlmRrrMPfwaAU=
 go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
 go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 golang.org/x/crypto v0.48.0 h1:/VRzVqiRSggnhY7gNRxPauEQ5Drw9haKdM0jqfcCFts=

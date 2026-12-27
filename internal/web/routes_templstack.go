@@ -353,7 +353,8 @@ func templstackE(templstackS []string, templstackStatus int) templstackc.Compone
 }
 
 // templstackString reads a string path value: any but . and .., which would
-// stand for a directory, and one holding a slash, a backslash or a NUL byte.
+// stand for a directory, one holding a slash, a backslash or a NUL byte, and
+// one that is not valid UTF-8, which no string of the browser holds.
 func templstackString(s string) (string, bool) {
-	return s, s != "." && s != ".." && !strings.ContainsAny(s, "/\\\x00")
+	return s, s != "." && s != ".." && !strings.ContainsAny(s, "/\\\x00") && strings.ToValidUTF8(s, "") == s
 }
