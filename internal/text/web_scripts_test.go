@@ -33,7 +33,9 @@ func TestScriptCodes(t *testing.T) {
 		{"download", texts.Download, []string{
 			"available", "pulled", "receiving", "interrupted", "done", "failed", "dismissed",
 		}},
-		{"command", texts.Command, []string{"state", "text", "unsupported", "share", "fileLimit", "invalid"}},
+		{"command", texts.Command, []string{
+			"state", "text", "unsupported", "share", "fileLimit", "zipLimit", "invalid",
+		}},
 		{"missing", texts.Missing, []string{"secureContext", "webRtc", "language"}},
 		{"added", texts.Added, []string{"read", "name", "watch", "duplicate"}},
 	} {
@@ -59,11 +61,11 @@ func TestScriptCodes(t *testing.T) {
 // TestStreamedDownloadWords compares with the sentences of web-ui and
 // design.md D5 of the change v2-web-app.
 func TestStreamedDownloadWords(t *testing.T) {
-	const refused = "O navegador não começou o download. Permita vários downloads neste site e baixe de novo."
+	const refused = "O navegador não começou o download. Permita vários downloads neste site."
 	texts, trays := ScriptTexts(), NewTrayTexts()
 	check(t, "note[interrupted]", texts.Note["interrupted"],
 		"O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, "+
-			"mesmo que o navegador mostre que terminou. Baixe de novo.")
+			"mesmo que o navegador mostre que terminou.")
 	check(t, "noteDone[interrupted]", texts.NoteDone["interrupted"],
 		"O novo download não terminou. Se ele deixou um arquivo na pasta de downloads, "+
 			"esse arquivo está incompleto. O do download anterior está completo.")
@@ -78,10 +80,13 @@ func TestStreamedDownloadWords(t *testing.T) {
 	check(t, "notices[downloadInterrupted]", NewShellTexts().Notices["downloadInterrupted"].Text,
 		"O download foi interrompido.")
 	check(t, "memoryLimit", trays.MemoryLimit, "Esta janela só recebe até {size} por vez. "+
-		"Para receber mais, use uma janela normal do navegador ou o aplicativo para computador.")
+		"Para receber mais, use uma janela normal de um navegador atualizado ou o aplicativo para computador.")
 	check(t, "command[fileLimit]", texts.Command["fileLimit"],
-		"Este download é grande demais para esta janela. Baixe menos arquivos de cada vez, "+
-			"ou use uma janela normal do navegador ou o aplicativo para computador.")
+		"Este arquivo é grande demais para esta janela. "+
+			"Use uma janela normal de um navegador atualizado ou o aplicativo para computador.")
+	check(t, "command[zipLimit]", texts.Command["zipLimit"],
+		"Estes arquivos juntos são grandes demais para esta janela. Baixe menos de cada vez, "+
+			"ou use uma janela normal de um navegador atualizado ou o aplicativo para computador.")
 	check(t, "advice[inUse]", texts.Advice["inUse"], "Feche o outro programa que recebe o arquivo.")
 }
 

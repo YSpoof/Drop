@@ -394,6 +394,6 @@ func TestSaving(t *testing.T) {
 		p.push(attach(event{"type": "browserInfo", "storage": "memory", "fileLimit": 512 * mib, "saveByTap": false, "missing": []string{}})...)
 		p.push(offer("r1", "a.pdf", 1))
 		p.wantText("#receivedTray [data-part=memoryLimit]", "Esta janela só recebe até 512,0 MB por vez. "+
-			"Para receber mais, use uma janela normal do navegador ou o aplicativo para computador.")
+			"Para receber mais, use uma janela normal de um navegador atualizado ou o aplicativo para computador.")
 	})
 }

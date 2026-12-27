@@ -27,9 +27,9 @@ func OfferedNote(reason string) string {
 	switch reason {
 	case "interrupted":
 		return "O download foi interrompido. Se um arquivo ficou na pasta de downloads, ele está incompleto, " +
-			"mesmo que o navegador mostre que terminou. Baixe de novo."
+			"mesmo que o navegador mostre que terminou."
 	case "refused":
-		return "O navegador não começou o download. Permita vários downloads neste site e baixe de novo."
+		return "O navegador não começou o download. Permita vários downloads neste site."
 	default:
 		return ""
 	}
@@ -60,8 +60,11 @@ func CommandFailed(reason string) string {
 	case "share":
 		return "Este dispositivo não aceita compartilhar este arquivo."
 	case "fileLimit":
-		return "Este download é grande demais para esta janela. Baixe menos arquivos de cada vez, " +
-			"ou use uma janela normal do navegador ou o aplicativo para computador."
+		return "Este arquivo é grande demais para esta janela. " +
+			"Use uma janela normal de um navegador atualizado ou o aplicativo para computador."
+	case "zipLimit":
+		return "Estes arquivos juntos são grandes demais para esta janela. Baixe menos de cada vez, " +
+			"ou use uma janela normal de um navegador atualizado ou o aplicativo para computador."
 	case "invalid":
 		return "O Drop não reconheceu o pedido."
 	default:
@@ -151,7 +154,7 @@ func ScriptTexts() Scripts {
 			"offered", "queued", "sending", "sent", "delivered", "declined", "failed"),
 		Download: words(DownloadState,
 			"available", "pulled", "receiving", "interrupted", "done", "failed", "dismissed"),
-		Command: words(CommandFailed, "state", "text", "unsupported", "share", "fileLimit", "invalid"),
+		Command: words(CommandFailed, "state", "text", "unsupported", "share", "fileLimit", "zipLimit", "invalid"),
 		Missing: words(BrowserMissing, "secureContext", "webRtc", "language", "storage"),
 		Added:   words(added, "read", "name", "watch", "duplicate"),
 	}
