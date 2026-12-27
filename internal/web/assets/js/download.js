@@ -6,7 +6,10 @@
 // Firefox shows a file as finished whose worker died, so only the end that a sink
 // reports counts.
 
-/** The largest file that is held in memory. */
+/**
+ * The largest file that is held in memory, and the most that one file and those
+ * before it which the browser still holds can have together.
+ */
 export const memoryLimit = 512 * 1024 ** 2;
 
 const streamsLock = "dropDownloads"; // also in worker/downloads.js
@@ -118,11 +121,12 @@ export function createDownloads({
   onMode = () => {},
 } = {}) {
   const {setTimeout, clearTimeout} = timers;
-  /** The open downloads. */
+  /** The open downloads, and those that wait for room in memory. */
   const sinks = new Set();
   /** What hands over the files that are complete in memory, in the order of their ends. */
   const handOvers = new Set();
   let handOverTimer; // runs for a pause after each click
+  let handedOver = 0; // the bytes behind the object URLs that are not revoked yet
   /** @type {DownloadMode | undefined} */
   let mode;
   let closed = false;
@@ -371,6 +375,31 @@ export function createDownloads({
     handOver();
   }
 
+  // An object URL keeps its file in memory. Fulfilled when so many bytes more are
+  // within the limit.
+  async function waitForRoom(size) {
+    const room = Promise.withResolvers();
+    const wait = {
+      abort: () => room.reject(new DownloadError("aborted")),
+      checkRoom() {
+        if (handedOver + size <= memoryLimit) room.resolve();
+      },
+    };
+    sinks.add(wait);
+    wait.checkRoom();
+    try {
+      await room.promise;
+    } finally {
+      sinks.delete(wait);
+    }
+  }
+
+  function revoke(url, size) {
+    URL.revokeObjectURL(url);
+    handedOver -= size;
+    for (const sink of sinks) sink.checkRoom?.();
+  }
+
   function createMemory({name, size}) {
     let parts = [];
     let buffer = null; // for small chunks, with `filled` bytes that are in no part
@@ -423,7 +452,8 @@ export function createDownloads({
       link.download = name;
       link.click();
       release();
-      setTimeout(() => URL.revokeObjectURL(link.href), clickTime);
+      handedOver += size;
+      setTimeout(() => revoke(link.href, size), clickTime);
       done.resolve();
       closed.resolve();
     }
@@ -468,6 +498,8 @@ export function createDownloads({
      * `aborted` when the page closes meanwhile. After one such silence `mode` is
      * still `stream`, and the next call asks the worker again. After a download whose
      * request went past the worker, `mode` is `memory` until another one takes over.
+     * In memory it waits, for about a minute at most, while the files that were
+     * handed over before leave no room.
      *
      * @param {DownloadFile} file
      * @returns {Promise<Sink>}
@@ -480,6 +512,7 @@ export function createDownloads({
       if (stream) return stream;
       updateMode();
       if (file.size > memoryLimit) throw new DownloadError("memory");
+      await waitForRoom(file.size);
       return createMemory(file);
     },
 

@@ -1,5 +1,6 @@
 // js/download.js with a worker that the test speaks for, and without one.
 import {equal, throws} from "../harness/assert.js";
+import {createPulls} from "../js/batch.js";
 import {createDownloads, memoryLimit} from "../js/download.js";
 import {content, createPage, kib, mib, pause, until, watch} from "./downloadDoubles.js";
 
@@ -74,6 +75,20 @@ async function openInMemory(count) {
 // What the user would get from the memory path.
 async function handedOver({href}) {
   return new Uint8Array(await (await fetch(href)).arrayBuffer());
+}
+
+// Stands for so many bytes without holding them: a Blob takes it for a short text.
+const bulk = (length) => ({length, subarray: () => bulk(length)});
+
+// A page without a worker that has just handed over a file of 300 MiB.
+async function withALargeFile() {
+  const page = createPage(null);
+  const opening = page.downloads.open(file(300 * mib));
+  await page.pass(10_000);
+  const sink = await opening;
+  await sink.write(bulk(300 * mib));
+  await sink.end();
+  return page;
 }
 
 export const tests = {
@@ -653,6 +668,67 @@ export const tests = {
     await page.pass(10_000);
     equal(large.state, "memory");
     await page.downloads.open(file(memoryLimit));
+  },
+
+  // The browser holds what was handed over until its address is revoked.
+  async memoryWaitsForRoom() {
+    const page = await withALargeFile();
+    const large = watch(page.downloads.open(file(212 * mib + 1)));
+    // These fit, up to exactly the limit, and do not wait behind the large one.
+    for (const size of [8, 8, 8, 212 * mib - 24]) {
+      const sink = await page.downloads.open(file(size));
+      await sink.write(bulk(size));
+      void sink.end();
+      await page.pass(200);
+    }
+    await page.pass(59_199);
+    equal([large.state, page.links.length], ["pending", 5]);
+    await page.pass(1); // the first address is revoked
+    equal(large.state, "done");
+    page.downloads.close();
+  },
+
+  async closeWhileWaitingForRoom() {
+    for (const act of [(page) => page.downloads.close(), (page) => page.hide()]) {
+      const page = await withALargeFile();
+      const open = watch(page.downloads.open(file(300 * mib)));
+      await page.pass(1000);
+      equal(open.state, "pending");
+      act(page);
+      await pause();
+      equal(open, {state: "aborted", ends: 1});
+      await page.pass(60_000);
+      equal([open.ends, page.links.length], [1, 1]);
+    }
+  },
+
+  // What was pulled next begins at once, and nothing counts for the one that ended.
+  async endWhileWaitingForRoom() {
+    for (const act of [(pulls) => pulls.abort(["large"], "available"), (pulls) => pulls.linkLost()]) {
+      const page = await withALargeFile();
+      const ended = [];
+      const pulls = createPulls({open: page.downloads.open, now: () => 0, onEnd: ([{id, state}]) => ended.push([id, state])});
+      const send = (id, size) => {
+        pulls.pull([{id, name: id, size, mtime: 0}]);
+        return watch(pulls.write(id, bulk(size)));
+      };
+      const isTaken = send("large", 300 * mib);
+      await page.pass(1000);
+      equal([isTaken.state, ended], ["pending", []]);
+      act(pulls);
+      await pause();
+      equal([isTaken.state, ended], ["done", [["large", "available"]]]);
+      send("small", 212 * mib);
+      pulls.end("small");
+      await until(() => ended.length === 2);
+      equal([ended[1], page.links.length], [["small", "done"], 2]);
+      await page.pass(60_000);
+      send("next", memoryLimit);
+      pulls.end("next");
+      await until(() => ended.length === 3);
+      equal([ended[2], page.links.length], [["next", "done"], 3]);
+      page.downloads.close();
+    }
   },
 
   async memoryHandsNothingOver() {
