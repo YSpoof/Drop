@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"drop/internal/desktop/window"
 	"drop/internal/text"
 )
 
@@ -37,8 +38,8 @@ func TestEndToEndMenuEntry(t *testing.T) {
 	ua.reads(remove, text.RemoveFromMenu)
 	wantFiles("added", true)
 	ua.reads(added, text.MenuEntryAdded)
-	// The test runs Chrome or Chromium.
-	if got := read(t, filepath.Join(data, entryName)); !strings.Contains(got, "\nStartupWMClass=chrome-_text_html,Drop-Default\n") {
+	class := window.Identifier(ua.options.browsers()[0].Kind)
+	if got := read(t, filepath.Join(data, entryName)); !strings.Contains(got, "\nStartupWMClass="+class+"\n") {
 		t.Errorf("entry =\n%s", got)
 	}
 
