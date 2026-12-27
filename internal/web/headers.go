@@ -19,8 +19,9 @@ func Headers(cfg Config, next http.Handler) http.Handler {
 	})
 }
 
-// policy returns the Content Security Policy for a page at origin. Saving a
-// file and WebRTC need no entry.
+// policy returns the Content Security Policy for a page at origin. The frames are
+// those that open a download of the service worker. Saving a file from memory and
+// WebRTC need no entry.
 func policy(analytics bool, origin string) string {
 	scripts, images, connections := "'self'", "'self' data:", "'self'"
 	if origin != "" {
@@ -42,6 +43,7 @@ func policy(analytics bool, origin string) string {
 		"font-src 'self'",
 		"connect-src " + connections,
 		"worker-src 'self'",
+		"frame-src 'self'",
 		"manifest-src 'self'",
 		"base-uri 'none'",
 		"form-action 'self'",
