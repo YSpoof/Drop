@@ -560,6 +560,9 @@ func TestWorkerUpdateWaitsForDownloads(t *testing.T) {
 		}))
 		send(t, tab, file{ID: "next", Name: "next.bin", Size: mib})
 		waitForSink(t, tab, "next", "done", defaultTimeout)
+		// The browser finishes the file a moment after the page: wait, or its end cancels it.
+		waitForState(t, d, "next.bin", "completed", defaultTimeout)
+		checkContent(t, d, "next.bin", mib)
 	})
 }
 
@@ -590,6 +593,9 @@ func TestWorkerUpdateAfterALongDownload(t *testing.T) {
 		waitUntil(t, "the page", defaultTimeout, func() bool { return tab.eval(t, "globalThis.ready") == "true" })
 		send(t, tab, file{ID: "next", Name: "next.bin", Size: mib})
 		waitForSink(t, tab, "next", "done", defaultTimeout)
+		// The browser finishes the file a moment after the page: wait, or its end cancels it.
+		waitForState(t, d, "next.bin", "completed", defaultTimeout)
+		checkContent(t, d, "next.bin", mib)
 	}
 	t.Run("chrome", func(t *testing.T) { test(t, startChromeDownloads(t)) })
 	t.Run("firefox", func(t *testing.T) {
@@ -610,6 +616,9 @@ func TestDownloadOfAPageLoadedPastTheWorker(t *testing.T) {
 	}
 	send(t, tab, file{ID: "a", Name: "a.bin", Size: mib})
 	waitForSink(t, tab, "a", "done", defaultTimeout)
+	// The browser finishes the file a moment after the page: wait, or its end cancels it.
+	waitForState(t, d, "a.bin", "completed", defaultTimeout)
+	checkContent(t, d, "a.bin", mib)
 	checkMode(t, tab, "stream")
 }
 
@@ -642,6 +651,9 @@ func TestDownloadThatPassesTheWorker(t *testing.T) {
 	waitUntil(t, "the page", defaultTimeout, func() bool { return tab.eval(t, "globalThis.ready") == "true" })
 	send(t, tab, file{ID: "next", Name: "next.bin", Size: mib})
 	waitForSink(t, tab, "next", "done", defaultTimeout)
+	// The browser finishes the file a moment after the page: wait, or its end cancels it.
+	waitForState(t, d, "next.bin", "completed", defaultTimeout)
+	checkContent(t, d, "next.bin", mib)
 	checkMode(t, tab, "stream")
 }
 
