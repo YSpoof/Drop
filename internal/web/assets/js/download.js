@@ -305,7 +305,8 @@ export function createDownloads({
         if (!error && !ending) {
           ending = true;
           port.postMessage("end");
-          openFrame();
+          // The worker fails any other file, perhaps before its first byte.
+          if (sent === size) openFrame();
         }
         await done.promise;
       },

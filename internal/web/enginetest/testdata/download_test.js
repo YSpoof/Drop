@@ -160,6 +160,19 @@ export const tests = {
     await until(() => end.state === "done");
   },
 
+  // The worker fails it before its first byte, and Firefox would show a dialog.
+  async noFrameForAFileThatIsKnownToBeCut() {
+    for (const bytes of [0, 12]) {
+      const {worker, page, sink, received} = await openStream(8);
+      if (bytes) await sink.write(content(0, bytes));
+      const end = watch(sink.end());
+      await until(() => received.includes("end"));
+      worker.say({failed: "size"});
+      await until(() => end.state !== "pending");
+      equal([page.opened, end.state, await sink.closed, page.modes], [[], "size", "size", ["stream"]]);
+    }
+  },
+
   // The browser may wait for the user for as long as it likes.
   async endWaitsForDone() {
     const {worker, page, sink} = await openStream(4);
