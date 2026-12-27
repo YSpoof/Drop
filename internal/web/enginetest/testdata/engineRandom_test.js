@@ -286,7 +286,21 @@ function world() {
     await settle();
   }
 
-  return {sides, step, quietEnd, protocolErrors};
+  // Both users pull all that is offered. A file that cannot be read ends its zip
+  // and is not pulled again, so each round leaves fewer files. Then they pull what
+  // is finished once more.
+  async function pullTheRest() {
+    const available = ({received}) => [...received.keys()].filter((id) => received.get(id).state === "available");
+    for (let i = 0; i < mostItems && sides.some((side) => available(side).length > 0); i++) {
+      for (const side of sides) side.pull(available(side));
+      await clock.pass(60_000);
+    }
+    equal(sides.map((side) => available(side)), [[], []]);
+    for (const side of sides) side.pull([...side.received.keys()].filter((id) => side.received.get(id).again));
+    await clock.pass(60_000);
+  }
+
+  return {sides, step, quietEnd, pullTheRest, protocolErrors};
 }
 
 const open = ["queued", "sending", "sent", "pulled", "receiving"];
@@ -344,28 +358,37 @@ async function downloaded({pages}) {
   return {found, zips: whole.filter(({name}) => name.endsWith(".zip")).length};
 }
 
-async function check(sender, receiver) {
+function checkStates(sender, receiver) {
   for (const id of new Set([...sender.own.keys(), ...receiver.received.keys()])) {
     const [own, received] = [sender.own.get(id), receiver.received.get(id)];
     if (!agree(own, received)) throw new Error(`${JSON.stringify(own)} against ${JSON.stringify(received)}`);
   }
+  // Every byte was counted once.
+  equal(receiver.credited, receiver.arrived);
+}
+
+// Returns the number of zips.
+async function checkDownloads(receiver) {
   const {found, zips} = await downloaded(receiver);
   for (const {kind, name, state} of receiver.received.values()) {
     if (kind === "file" && state === "done") equal([name, found.has(name.split("/").at(-1))], [name, true]);
   }
-  // Every byte was counted once.
-  equal(receiver.credited, receiver.arrived);
   return zips;
 }
 
 export const tests = {
   async twoEngines() {
     try {
-      const {sides: [a, b], step, quietEnd, protocolErrors} = world();
+      const {sides: [a, b], step, quietEnd, pullTheRest, protocolErrors} = world();
       for (let i = 0; i < steps; i++) await step();
       await quietEnd();
       equal([a.linked, b.linked], [true, true]);
-      const zips = (await check(a, b)) + (await check(b, a));
+      checkStates(a, b);
+      checkStates(b, a);
+      await pullTheRest();
+      checkStates(a, b);
+      checkStates(b, a);
+      const zips = (await checkDownloads(a)) + (await checkDownloads(b));
       equal(protocolErrors, []);
       // Without them the test would show little.
       equal([zips > 0, a.secondPulls + b.secondPulls > 0], [true, true]);

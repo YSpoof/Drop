@@ -286,6 +286,8 @@ const offlineTests = {
     other.link.lose();
     const next = await subject.handshake();
     next.tell(offers[2], offers[0]);
+    await settle();
+    engine.setLimit(Infinity);
     await next.expect(offersEnd);
     next.tell(offersEnd);
     // One download, in the order of the command.

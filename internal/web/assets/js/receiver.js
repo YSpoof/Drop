@@ -400,7 +400,6 @@ export function createReceiver({
     const item = items.get(id);
     if (!item || !isOffered(item)) return;
     item.withdrawn = true;
-    gathering.remove([id]);
     // Without effect when the last step of its download runs. The result of this
     // step then decides.
     if (item.stream) pulls.fail(item.stream.id, "withdrawn");
@@ -508,7 +507,6 @@ export function createReceiver({
      * @param {string[]} ids
      */
     dismiss(ids) {
-      gathering.remove(ids);
       const dismissed = listed(ids);
       pulls.abort(pulledIds(dismissed), "dismissed");
       for (const item of dismissed) {
