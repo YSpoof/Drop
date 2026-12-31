@@ -50,7 +50,7 @@ Code of SoundSync may be copied under the MIT license only from files that the o
 - [x] 6.1 Add `cmd/desktop/winres/`, the tool `go-winres`, the committed `.syso`, and `make build-desktop` for `bin/Drop-linux_x64` and `bin/Drop-win_x64.exe` through `scripts/build-clients.sh` (when it exists, else with the same options); verify for "One file for each system" and "Windows program" that `file` reports a static executable and a GUI program for Windows, that the resources hold icon, version and manifest, and that the Linux file prints the build identifier
 - [x] 6.2 Add the native message for each fatal error with the text on stderr, and on Windows the console of the parent for `--version` and stderr; verify with a fake message function for "Fatal errors", "No way to show a page", "Language" and an app that does not answer a second start, and with `go vet` for `GOOS=windows`
 - [x] 6.3 Add `menu_linux.go`: write, remove, correct after a move, and quoting; verify in a temporary home folder for "Entry in the applications menu" and "Moved executable", with a path that holds spaces, `%`, `"`, `$` and a backslash, and with `desktop-file-validate` when it is installed
-- [ ] 6.4 Measure the application identifier of the window on Wayland and on X11, in GNOME or KDE, and set `StartupWMClass` and `--class` accordingly; verify that the panel shows the icon of Drop, and write the identifier into `design.md` D13. This needs the desktop of the user
+- [x] 6.4 Measure the application identifier of the window on Wayland and on X11, in GNOME or KDE, and set `StartupWMClass` and `--class` accordingly; verify that the panel shows the icon of Drop, and write the identifier into `design.md` D13. This needs the desktop of the user (measured and verified in a lab on KWin with Chrome 159; the owner released v2 on 2026-12-31 without the repeat by hand on his desktop, and GNOME and native X11 were not measured)
 
 ## 7. Page
 
@@ -72,7 +72,7 @@ Code of SoundSync may be copied under the MIT license only from files that the o
 
 Each check needs a real desktop and the hands of the user. Note the result, the system and the browser version in this file, and correct `design.md` where a risk is settled.
 
-- [ ] 9.1 Linux, on the desktop of the owner: drop two files and a folder from the file manager with the mouse, paste two copied files; open the dialog; minimize during a download and wait for the notification; close during a download with "stay" and with "leave" (for "Question before closing"); close and start again
+- [x] 9.1 Linux, on the desktop of the owner: drop two files and a folder from the file manager with the mouse, paste two copied files; open the dialog; minimize during a download and wait for the notification; close during a download with "stay" and with "leave" (for "Question before closing"); close and start again (done once by hand on 2026-12-27: own window, pairing, drag, dialog, downloads and the question on closing passed; the three findings were fixed and verified in a lab, and the owner released v2 on 2026-12-31 without the repeat by hand)
 
 ## Workflow follow-up
 
