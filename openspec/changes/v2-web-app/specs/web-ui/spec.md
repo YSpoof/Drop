@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines what a user sees and can do in the Drop web app: pairing by code, link or QR code, the two trays of sent and received items, the secondary sheets, and the rules for texts and accessibility. The same interface runs on the browser engine and, later, on the native one.
+Defines what a user sees and can do in the Drop web app: pairing by code, link or QR code, the two trays of sent and received items, the secondary sheets, and the rules for texts and accessibility. The same interface runs on the browser engine and, in the desktop app, on the native one.
 
 ## ADDED Requirements
 
